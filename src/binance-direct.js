@@ -1,5 +1,6 @@
 // Browser-side access to Binance's official public market-data-only endpoints.
 // Used only on static Vercel deployment where Cloudflare egress is refused by Binance.
+import {rankHotlists,normalizeHotlistQuery} from './hotlists-model.js';
 const BASE='https://data-api.binance.vision';
 const STREAM='wss://data-stream.binance.vision:443';
 const periods={'1m':60,'3m':180,'5m':300,'15m':900,'30m':1800,'1h':3600,'2h':7200,'4h':14400,'1d':86400,'1w':604800};
@@ -47,6 +48,13 @@ export async function binanceTickers(ids){
   symbol:'BINANCE:'+x.symbol,last:Number(x.lastPrice),change:Number(x.priceChangePercent),
   marketState:'open',stale:false,source:'BINANCE'
  }));
+}
+let hotlistCache=null;
+export async function binanceHotlists(query={}){
+ const {quote,limit}=normalizeHotlistQuery(query);
+ if(!hotlistCache||Date.now()-hotlistCache.at>60000){const rows=await json(BASE+'/api/v3/ticker/24hr');if(!Array.isArray(rows))throw Error('Binance 24h ticker response invalid');hotlistCache={at:Date.now(),rows}}
+ let tradable=null;try{const items=await binanceCatalog();tradable=new Set(items.filter(x=>x.status==='TRADING').map(x=>x.symbol))}catch{}
+ return {provider:'BINANCE',source:'Binance Spot 24h ticker (browser)',quote,limit,updatedAt:Math.floor(hotlistCache.at/1000),stale:false,tradableFilter:Boolean(tradable),...rankHotlists(hotlistCache.rows,{quote,limit,tradable})};
 }
 export function binanceSocket(id,interval,onCandle,onStatus){
  const symbol=id.split(':')[1],url=STREAM+'/ws/'+symbol.toLowerCase()+'@kline_'+interval;

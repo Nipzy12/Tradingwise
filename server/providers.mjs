@@ -1,4 +1,5 @@
 // Public read-only market data adapters. No synthetic candles or hidden proxy fallbacks.
+import {rankHotlists,normalizeHotlistQuery} from '../src/hotlists-model.js';
 export const INTERVALS = Object.freeze(['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w']);
 export const BIQUOTE_NATIVE = new Set(['1m','5m','15m','30m','1h','4h','1d']);
 export const BINANCE_NATIVE = new Set(['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w']);
@@ -156,4 +157,30 @@ export async function readTickers({ids=[],catalog,fetchFn=fetch,bases=DEFAULT_BA
  })());
  const outcomes=await Promise.allSettled(jobs);const errors=outcomes.filter(r=>r.status==='rejected').map(r=>r.reason.message);
  return {items:result,errors};
+}
+// Hotlists: Binance Spot public 24h statistics, ranked server-side and cached briefly.
+// The full 24h ticker is a heavy request (weight 80), so it is shared by all users for ttlMs.
+export class HotlistReader{
+ constructor({catalog,fetchFn=fetch,bases=DEFAULT_BASES,ttlMs=60000}={}){this.catalog=catalog;this.fetchFn=fetchFn;this.bases=bases;this.ttlMs=ttlMs;this.cache=null;this.pending=null}
+ async rows(){
+  if(this.cache&&Date.now()-this.cache.at<this.ttlMs)return this.cache;
+  if(this.pending)return this.pending;
+  this.pending=(async()=>{
+   try{
+    const body=await getJson(`${this.bases.BINANCE_REST}/api/v3/ticker/24hr`,this.fetchFn,12000);
+    if(!Array.isArray(body))throw Object.assign(Error('Binance 24h ticker response invalid'),{status:502});
+    this.cache={at:Date.now(),rows:body};return this.cache;
+   }catch(e){if(this.cache)return {...this.cache,stale:true,error:e.message};throw e}
+   finally{this.pending=null}
+  })();
+  return this.pending;
+ }
+ async read(query={}){
+  const {quote,limit}=normalizeHotlistQuery(query);
+  const data=await this.rows();
+  let tradable=null;
+  try{const items=await this.catalog?.load('BINANCE');if(items?.length)tradable=new Set(items.filter(x=>x.status==='TRADING').map(x=>x.symbol))}catch{}
+  const ranked=rankHotlists(data.rows,{quote,limit,tradable});
+  return {provider:'BINANCE',source:'Binance Spot 24h ticker',quote,limit,updatedAt:Math.floor(data.at/1000),stale:Boolean(data.stale),tradableFilter:Boolean(tradable),...ranked};
+ }
 }

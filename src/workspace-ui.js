@@ -8,6 +8,7 @@ import {TOOL_CATALOG,isVariablePath} from './drawing-model.js';
 import {DESKTOP_GROUPS,desktopGroupItems} from './drawing-desktop-model.js';
 import {mountDesktopDrawingToolbar} from './drawing-desktop.js';
 import {mountDrawingPalette} from './drawing-palette.js';
+import {normalizeRightPanel} from './right-panels-model.js';
 
 const el=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -189,6 +190,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   });
  }
  function setLayout(key,value){
+  if(key==='rightPanel'){prefs.rightPanel=normalizeRightPanel(value);save();return}
   if(!['sidebarCollapsed','panelCollapsed'].includes(key))return;
   prefs[key]=Boolean(value);save();
  }
@@ -230,6 +232,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   setDrawingFavoritesVisible(value){prefs.showDrawingFavorites=Boolean(value);save();render()},
   setChartPreference(key,value){if(key in prefs.settings){prefs.settings[key]=value;save();apply()}},
   get panelCollapsed(){return prefs.panelCollapsed},
-  get sidebarCollapsed(){return prefs.sidebarCollapsed}
+  get sidebarCollapsed(){return prefs.sidebarCollapsed},
+  get rightPanel(){return prefs.rightPanel}
  };
 }

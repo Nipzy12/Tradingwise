@@ -1,6 +1,8 @@
 import {favoriteWheel,supportsTimeframe,nativeQuote,tfLabel,CURRENCIES,readRate,makeDisplay} from './mobile-preferences.js';
 import {TOOL_CATALOG} from './drawing-model.js';
 import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js';
+import {HUB_LAYOUT,HUB_BROKER,HUB_SECTIONS} from './analysis-hub-model.js';
+import {PAPER_DEFAULT_BALANCE,PAPER_LEVERAGES,unrealizedPnl} from './paper-trading.js';
 const $=id=>document.getElementById(id);
 export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
 const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -39,7 +41,7 @@ function wheel(root,{items,selected,label,choose,open}){
   root.scrollTop=Math.max(0,values.indexOf(current))*rowHeight;
  }};
 }
-export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator}){
+export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,connectBroker,symbolDetail,technical}){
  let pairWheel,tfWheel,display=null,quote=null,quoteRequest=0,quoteAbort=null,lastSymbol='',installed=false,queued=false,previousMobile=false,fxCache=new Map();
  const prefs=()=>ui.exportPrefs();
  let page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
@@ -128,21 +130,71 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(id==='import'){$('workspaceFile').click();return}
   click(id);refreshMenu()
  }
+ function hubAction(id){
+  if(id==='drawing'){drawings();return}
+  if(id==='paper'){paperSheet();return}
+  if(id==='broker'){connectBroker();return}
+  if(id==='symbolDetail'){symbolDetail();return}
+  if(id==='technical'){technical();return}
+  if(id==='toolstrip'){ui.setDrawingFavoritesVisible(!favoritesOpen());renderToolStrip();return}
+  if(id==='exportWorkspace'){click('exportWorkspace');return}
+  menuAction(id)
+ }
+ // "Pusat analisa": every tile calls an existing handler (see analysis-hub-model.js).
  function analysis(){
-  const shortcuts=[['indicatorsBtn','Indikator','activity'],['chartTypeBtn','Jenis chart','candles'],['compareBtn','Bandingkan','plus'],['alertBtn','Buat alert','bell'],['replayBtn','Bar replay','rewind'],['objects','Object tree','grid'],['pine','Pine Editor','activity'],['tester','Strategy Tester','chart'],['trade','Paper trading','candles'],['chartSettingsBtn','Pengaturan','settings']];
-  const icons='<div class="mobile-analysis-grid">'+shortcuts.map(([id,label,ic])=>'<button type="button" data-hub-action="'+id+'">'+svg(ic)+'<span>'+label+'</span></button>').join('')+'</div>';
+  const tile=(it,cls='')=>'<button type="button" class="hub-tile'+cls+'" data-hub-action="'+esc(it.id)+'">'+svg(it.icon)+'<span>'+esc(it.id==='toolstrip'?it.label+(favoritesOpen()?' · aktif':''):it.label)+'</span></button>';
+  const layout='<div class="hub-grid hub-grid-3">'+HUB_LAYOUT.map(it=>tile(it,' hub-tile-compact')).join('')+'</div>';
+  const broker='<button type="button" class="hub-broker" data-hub-action="'+HUB_BROKER.id+'">'+svg(HUB_BROKER.icon)+'<span><strong>'+esc(HUB_BROKER.label)+'</strong><small>'+esc(HUB_BROKER.sub)+'</small></span></button>';
+  const sections=HUB_SECTIONS.map(sec=>'<div class="hub-heading">'+esc(sec.title)+'</div><div class="hub-grid">'+sec.items.map(it=>tile(it)).join('')+'</div>').join('');
   const favorites=prefs().favorites.indicators.map(id=>CATALOG.find(c=>c.id===id)).filter(Boolean);
-  openModal('Pusat analisis','<div id="analysisHub">'+icons+'<div class="mobile-hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+(state.enabled.includes(c.id)?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>')+'<div class="mobile-hub-heading">Drawing</div><button type="button" class="mobile-hub-indicator" data-hub-action="drawing"><span>Drawing Studio</span><strong>›</strong></button><button type="button" class="mobile-hub-indicator" data-hub-action="toolstrip"><span>Toolbar drawing favorit</span><strong>'+(favoritesOpen()?'Aktif':'Tampilkan')+'</strong></button></div>',root=>{
-   root.onclick=e=>{const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();if(id==='drawing')drawings();else if(id==='toolstrip'){ui.setDrawingFavoritesVisible(!favoritesOpen());renderToolStrip()}else menuAction(id)};
+  const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+(state.enabled.includes(c.id)?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
+  openModal('Pusat analisa','<div id="analysisHub">'+layout+broker+sections+favHtml+'</div>',root=>{
+   root.onclick=e=>{const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();hubAction(id)};
   })
+ }
+ // Paper trading sheet. Prices come only from the live chart feed / watchlist tickers.
+ let paperForm={side:'buy',qty:'0.01',leverage:1,sl:'',tp:''};
+ const money=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const signed=n=>(n>=0?'+':'−')+money(Math.abs(n));
+ function paperOpenSheet(){return !$('modalBackdrop').classList.contains('hidden')&&$('paperSheet')}
+ function paperRefresh(){
+  const root=paperOpenSheet();if(!root)return;
+  const acc=paper.account(),sum=paper.summary(),price=paper.priceOf(state.symbol),name=marketInfo(state.symbol).symbol||state.symbol.split(':').at(-1);
+  root.querySelector('#paperStats').innerHTML=[['Saldo',money(sum.balance)],['Equity',money(sum.equity)],['P&L terbuka',signed(sum.openPnl),sum.openPnl>=0?'up':'down'],['Margin bebas',money(sum.freeMargin)]].map(([k,v,c])=>'<div><span>'+k+'</span><strong class="'+(c||'')+'">'+v+'</strong></div>').join('');
+  root.querySelector('#paperQuote').innerHTML='<strong>'+esc(name)+'</strong><span>'+(price?esc(paper.format(price,state.symbol)):'Harga live belum tersedia')+'</span>';
+  for(const b of root.querySelectorAll('[data-paper-side]')){b.disabled=!price;b.querySelector('small').textContent=price?paper.format(price,state.symbol):'–'}
+  root.querySelector('#paperOpenCount').textContent=String(acc.positions.length);
+  root.querySelector('#paperOpenList').innerHTML=acc.positions.map(p=>{const mark=paper.priceOf(p.symbol),pnl=mark?unrealizedPnl(p,mark):null,sym=marketInfo(p.symbol).symbol||p.symbol.split(':').at(-1);return '<div class="paper-row"><div><strong>'+esc(sym)+' <em class="'+(p.side==='buy'?'up':'down')+'">'+(p.side==='buy'?'LONG':'SHORT')+'</em> '+esc(p.qty)+(p.leverage>1?' · '+p.leverage+'x':'')+'</strong><small>Entry '+esc(paper.format(p.entry,p.symbol))+' → '+(mark?esc(paper.format(mark,p.symbol)):'–')+(p.sl!==null?' · SL '+esc(paper.format(p.sl,p.symbol)):'')+(p.tp!==null?' · TP '+esc(paper.format(p.tp,p.symbol)):'')+'</small></div><b class="'+(pnl===null?'':pnl>=0?'up':'down')+'">'+(pnl===null?'–':signed(pnl))+'</b><button type="button" data-paper-close="'+esc(p.id)+'">Tutup</button></div>'}).join('')||'<p class="settings-note">Belum ada posisi terbuka.</p>';
+  const hist=acc.history.slice(-20).reverse();
+  root.querySelector('#paperHistory').innerHTML=hist.map(h=>{const sym=marketInfo(h.symbol).symbol||h.symbol.split(':').at(-1);return '<div class="paper-row paper-row-history"><div><strong>'+esc(sym)+' <em class="'+(h.side==='buy'?'up':'down')+'">'+(h.side==='buy'?'LONG':'SHORT')+'</em> '+esc(h.qty)+'</strong><small>'+esc(paper.format(h.entry,h.symbol))+' → '+esc(paper.format(h.exit,h.symbol))+' · '+({sl:'Stop loss',tp:'Take profit',manual:'Manual'}[h.reason]||esc(h.reason))+'</small></div><b class="'+(h.pnl>=0?'up':'down')+'">'+signed(h.pnl)+'</b></div>'}).join('')||'<p class="settings-note">Belum ada riwayat.</p>';
+ }
+ function paperSheet(){
+  showChart();
+  const levers=PAPER_LEVERAGES.map(l=>'<option value="'+l+'"'+(Number(paperForm.leverage)===l?' selected':'')+'>'+l+'x</option>').join('');
+  openModal('Trading simulasi','<div id="paperSheet"><div class="paper-banner">Simulasi — bukan uang sungguhan. Tanpa spread, biaya, swap atau slippage.</div><div class="paper-stats" id="paperStats"></div><div class="paper-quote" id="paperQuote"></div><div class="paper-form"><label>Qty (unit)<input id="paperFormQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0.01" value="'+esc(paperForm.qty)+'"></label><label>Leverage<select id="paperFormLev">'+levers+'</select></label><label>Stop loss<input id="paperFormSl" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.sl)+'"></label><label>Take profit<input id="paperFormTp" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.tp)+'"></label></div><div class="paper-actions"><button type="button" class="paper-sell" data-paper-side="sell">Jual / Short<small>–</small></button><button type="button" class="paper-buy" data-paper-side="buy">Beli / Long<small>–</small></button></div><div class="hub-heading">Posisi terbuka (<span id="paperOpenCount">0</span>)</div><div id="paperOpenList"></div><div class="hub-heading">Riwayat</div><div id="paperHistory"></div><button type="button" class="paper-reset" id="paperResetBtn">Reset akun ke '+money(PAPER_DEFAULT_BALANCE)+'</button><p class="settings-note">Akun simulasi disimpan di browser ini saja. Harga dari feed chart yang aktif; P&amp;L dalam mata uang quote simbol tanpa konversi.</p></div>',root=>{
+   const read=()=>{paperForm={side:paperForm.side,qty:root.querySelector('#paperFormQty').value,leverage:Number(root.querySelector('#paperFormLev').value)||1,sl:root.querySelector('#paperFormSl').value,tp:root.querySelector('#paperFormTp').value}};
+   root.oninput=read;root.onchange=read;
+   root.onclick=e=>{
+    const side=e.target.closest('[data-paper-side]'),close=e.target.closest('[data-paper-close]');
+    if(side){read();try{paper.open({side:side.dataset.paperSide,qty:Number(paperForm.qty),leverage:paperForm.leverage,sl:paperForm.sl,tp:paperForm.tp});paperForm.sl='';paperForm.tp='';root.querySelector('#paperFormSl').value='';root.querySelector('#paperFormTp').value=''}catch(err){toast(err.message,'error')}paperRefresh();return}
+    if(close){paper.close(close.dataset.paperClose);paperRefresh();return}
+    if(e.target.closest('#paperResetBtn')){if(confirm('Reset akun simulasi? Semua posisi dan riwayat simulasi dihapus.')){paper.reset();paperRefresh()}}
+   };
+   paperRefresh();
+  })
+ }
+ // Drag a sheet down by its grip or header to close it.
+ function installSheetDrag(){
+  const back=$('modalBackdrop'),modal=back.querySelector('.modal');let start=null,dy=0;
+  const handle=e=>isMobileLayout()&&e.target.closest('.mobile-sheet-grip,.modal-header')&&!e.target.closest('button');
+  modal.addEventListener('pointerdown',e=>{if(!handle(e))return;start=e.clientY;dy=0;modal.style.transition='none';modal.setPointerCapture?.(e.pointerId)});
+  modal.addEventListener('pointermove',e=>{if(start===null)return;dy=Math.max(0,e.clientY-start);modal.style.transform=dy?'translateY('+dy+'px)':''});
+  const end=()=>{if(start===null)return;start=null;modal.style.transition='';if(dy>90){modal.style.transform='';closeModal()}else modal.style.transform='';dy=0};
+  modal.addEventListener('pointerup',end);modal.addEventListener('pointercancel',end);
  }
  function listModal(title,items){openModal(title,'<div class="modal-list mobile-menu-list">'+items.map((it,i)=>'<button type="button" class="modal-symbol" data-mobile-menu="'+i+'"><strong>'+esc(it[0])+'</strong><span class="right-tag">›</span></button>').join('')+'</div>',root=>{root.onclick=e=>{const b=e.target.closest('[data-mobile-menu]');if(!b)return;const item=items[Number(b.dataset.mobileMenu)];if(item){closeModal();item[1]()}}})}
  function drawings(){showChart();ui.drawingToolsModal()}
 
- function more(){listModal('Opsi chart',[
- ['Drawing Studio',drawings],['Jenis chart',()=>click('chartTypeBtn')],['Chart settings',()=>click('chartSettingsBtn')],['Kelola favorit',()=>ui.favoritesModal()],['Bandingkan simbol',()=>click('compareBtn')],['Alert',()=>click('alertBtn')],['Bar replay',()=>click('replayBtn')],['Object tree',()=>showSidebar('objects')],
- ['Pine Editor',()=>{showChart();setPanel('pine')}],['Strategy Tester',()=>{showChart();setPanel('tester')}],['Trading Panel (paper)',()=>{showChart();setPanel('trade')}],['Ganti tema',()=>click('themeBtn')],['Simpan workspace',()=>click('saveBtn')],['Tentang Tradingwise',()=>click('infoBtn')]
- ])}
  async function chooseCurrency(target){
   const base=quote;if(!base)return;
   const request=++quoteRequest;quoteAbort?.abort();
@@ -177,7 +229,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileLegendToggle').onclick=()=>{const open=$('chartWindow').classList.toggle('mobile-info-open');$('mobileLegendToggle').setAttribute('aria-expanded',String(open))};
   $('mobileAuto').onclick=()=>{chart.autoScale();$('mobileAuto').setAttribute('aria-pressed','true')};
   $('mobileLog').onclick=()=>{const current=prefs().settings.priceScale;ui.setChartPreference('priceScale',current==='logarithmic'?'normal':'logarithmic')};
-  $('mobileActions').addEventListener('click',e=>{const b=e.target.closest('[data-mobile-action]');if(!b)return;const id=b.dataset.mobileAction;if(id==='drawing')drawings();else if(id==='analysis')analysis();else if(id==='more')more();else if(id==='focus'){const active=$('app').classList.toggle('mobile-focus');b.setAttribute('aria-pressed',String(active));chart.resize()}else click(id)});
+  $('mobileActions').addEventListener('click',e=>{const b=e.target.closest('[data-mobile-action]');if(!b)return;const id=b.dataset.mobileAction;if(id==='drawing')drawings();else if(id==='analysis')analysis();else if(id==='paper')paperSheet();else if(id==='focus'){const active=$('app').classList.toggle('mobile-focus');b.setAttribute('aria-pressed',String(active));chart.resize()}else click(id)});
   document.querySelector('.mobile-nav').addEventListener('click',e=>{const b=e.target.closest('[data-mobile-nav]');if(b)changePage(b.dataset.mobileNav)});
   $('mobilePanelBack').onclick=()=>showChart();
   $('mobileWatchFilters').onclick=e=>{const b=e.target.closest('[data-watch-filter]');if(!b)return;watchFilter=b.dataset.watchFilter;for(const el of $('mobileWatchFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));updateWatchCount()};
@@ -188,6 +240,8 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileMenuPage').onclick=e=>{const b=e.target.closest('[data-mobile-menu-action]');if(b)menuAction(b.dataset.mobileMenuAction)};
   $('mobileToolFavorites').onclick=e=>{const b=e.target.closest('[data-mobile-tool]');if(!b)return;if(b.dataset.mobileTool==='all')drawings();else drawingLayer.setTool(b.dataset.mobileTool);renderToolStrip()};
   window.addEventListener('tw:draw-tool',renderToolStrip);
+  window.addEventListener('tw:paper',paperRefresh);
+  installSheetDrag();
   window.addEventListener('tw:ui-render',schedule);
   const mq=window.matchMedia('(max-width: 760px)');previousMobile=mq.matches;
   mq.addEventListener?.('change',()=>{if(mq.matches&&!previousMobile){showChart(false);render()}else if(!mq.matches){showChart(false);if(display)setDisplay(null)}previousMobile=mq.matches});

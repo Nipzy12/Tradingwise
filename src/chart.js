@@ -2,7 +2,7 @@ import {displayNum} from './market.js';
 import {CHART_TYPES,displayCandles,toSeriesData} from './chart-display.js';
 import {initialVisibleBars} from './mobile-shell-model.js';
 const $=id=>document.getElementById(id);
-const themes={dark:{background:'#090b0e',grid:'#1c2026',minor:'#171a20',text:'#959ba7',up:'#089981',down:'#f23645',line:'#5580f6',cursor:'#8d9cbd'},light:{background:'#ffffff',grid:'#eff2f6',minor:'#f4f6f9',text:'#7b8698',up:'#079d81',down:'#e75267',line:'#416def',cursor:'#a0aabc'}};
+const themes={dark:{background:'#131722',grid:'#1e222d',minor:'#191d28',text:'#b2b5be',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#2a2e39',label:'#363a45'},light:{background:'#ffffff',grid:'#f0f3fa',minor:'#f5f7fb',text:'#131722',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#e0e3eb',label:'#131722'}};
 export class ChartEngine{
  constructor(stage,{getSymbol,onMove}){
   this.stage=stage;this.getSymbol=getSymbol;this.onMove=onMove;this.candles=[];this.lines=[];this.priceDisplay=null;this.type='candles';this.theme='dark';this.preferences={grid:true,crosshair:true,lastPrice:true,barSpacing:8,rightOffset:7,priceScale:'normal',upColor:'#089981',downColor:'#f23645'};this.isLW=!!window.LightweightCharts?.createChart;
@@ -15,6 +15,8 @@ export class ChartEngine{
  setPriceDisplay(display){this.priceDisplay=display;this.engine.setPriceDisplay?.();}
  formatPrice(value){const n=Number(value);if(!Number.isFinite(n))return '–';return this.priceDisplay?this.priceDisplay.format(n):displayNum(n,this.getSymbol())}
  autoScale(){this.engine.autoScale?.();}
+ // Paper-trading entry / SL / TP levels. Lightweight Charts only; the offline canvas fallback skips them.
+ setPriceMarkers(markers){this.markers=Array.isArray(markers)?markers:[];this.engine.setPriceMarkers?.(this.markers)}
 
  setTheme(theme){this.theme=theme;this.engine.setTheme(theme);this.engine.setPreferences?.(this.preferences)}
  setPreferences(prefs){this.preferences={...this.preferences,...prefs};this.engine.setPreferences?.(this.preferences)}
@@ -33,7 +35,7 @@ class LWChart{
  constructor(stage,outer){this.stage=stage;this.outer=outer;this.host=$('lightweightHost');this.container=$('fallbackCanvas');this.series=[];}
  init(){
   const L=window.LightweightCharts,t=themes[this.outer.theme];this.container.style.display='none';this.host.style.display='block';
-  this.chart=L.createChart(this.host,{autoSize:true,layout:{background:{type:'solid',color:t.background},textColor:t.text,fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",fontSize:11},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:'#303a4b',scaleMargins:{top:.10,bottom:.06}},timeScale:{borderColor:'#303a4b',timeVisible:true,secondsVisible:false,rightOffset:7,barSpacing:8},crosshair:{mode:L.CrosshairMode?.Normal??0,vertLine:{color:'#59677e',style:2,labelBackgroundColor:'#526181'},horzLine:{color:'#59677e',style:2,labelBackgroundColor:'#526181'}},handleScroll:true,handleScale:true});
+  this.chart=L.createChart(this.host,{autoSize:true,layout:{background:{type:'solid',color:t.background},textColor:t.text,fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,Ubuntu,sans-serif",fontSize:12},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border,scaleMargins:{top:.10,bottom:.06}},timeScale:{borderColor:t.border,timeVisible:true,secondsVisible:false,rightOffset:7,barSpacing:8},crosshair:{mode:L.CrosshairMode?.Normal??0,vertLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label},horzLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label}},handleScroll:true,handleScale:true});
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
   this.chart.timeScale().subscribeVisibleLogicalRangeChange(()=>this.onVisible?.());
@@ -52,24 +54,31 @@ class LWChart{
     const kind=line.kind==='histogram'?L.HistogramSeries:L.LineSeries;
     const series=this.chart.addSeries(kind,opts,p);
     if(line.pane==='volume'){series.priceScale().applyOptions({scaleMargins:{top:.78,bottom:0},visible:false});}
-    series.setData(line.values.map(x=>({...x,...(line.kind==='histogram'&&line.pane==='macd'?{color:x.value>=0?'#14a38d':'#e05c71'}:{})})));
+    const volDir=line.pane==='volume'?new Map((this.outer.candles||[]).map(c=>[c.time,c.close>=c.open])):null;
+    series.setData(line.values.map(x=>({...x,...(line.kind==='histogram'&&line.pane==='macd'?{color:x.value>=0?'#089981':'#f23645'}:volDir&&volDir.has(x.time)?{color:volDir.get(x.time)?'#08998166':'#f2364566'}:{})})));
     this.series.push(series);if(line.pane==='main'){this.priceSeries.push(series);if(this.outer.priceDisplay)series.applyOptions({priceFormat:this.priceFormat()})}
    }catch(e){console.warn('Indicator render:',line.key,e)}
   }
   try{if(this.chart.panes().length>1){for(let i=1;i<this.chart.panes().length;i++)this.chart.panes()[i].setHeight(100)}}catch{}
  }
+ setPriceMarkers(markers){
+  for(const line of this.markerLines||[]){try{this.main.removePriceLine(line)}catch{}}
+  const colors={entry:'#2962ff',sl:'#f23645',tp:'#089981'};
+  this.markerLines=(markers||[]).filter(m=>Number.isFinite(m.price)).map(m=>{try{return this.main.createPriceLine({price:m.price,color:colors[m.kind]||'#787b86',lineWidth:1,lineStyle:m.kind==='entry'?2:1,axisLabelVisible:true,title:m.title||''})}catch{return null}}).filter(Boolean);
+ }
  setType(type){
   const L=window.LightweightCharts,p=this.outer.preferences,ohlc=type==='candles'||type==='heikin';
   const range=this.chart.timeScale().getVisibleLogicalRange();
   const series=type==='line'?L.LineSeries:type==='area'?L.AreaSeries:type==='bars'?L.BarSeries:L.CandlestickSeries;
-  const options=ohlc?{upColor:p.upColor,downColor:p.downColor,borderVisible:false,wickUpColor:p.upColor,wickDownColor:p.downColor}:type==='bars'?{upColor:p.upColor,downColor:p.downColor,openVisible:true,thinBars:true}:type==='area'?{lineColor:'#628dfc',topColor:'#4167b075',bottomColor:'#42517a10',lineWidth:2}:{color:'#6e97fa',lineWidth:2};
+  const options=ohlc?{upColor:p.upColor,downColor:p.downColor,borderVisible:false,wickUpColor:p.upColor,wickDownColor:p.downColor}:type==='bars'?{upColor:p.upColor,downColor:p.downColor,openVisible:true,thinBars:true}:type==='area'?{lineColor:'#2962ff',topColor:'#2962ff47',bottomColor:'#2962ff05',lineWidth:2}:{color:'#2962ff',lineWidth:2};
   // Add before removing, so the time scale does not collapse mid-switch.
   const prior=this.main;const next=this.chart.addSeries(series,options);this.main=next;
   this.setCandles(this.outer.candles,false);try{this.chart.removeSeries(prior)}catch{}
+  this.markerLines=[];this.setPriceMarkers(this.outer.markers||[]);
   if(range&&this.outer.candles.length)this.chart.timeScale().setVisibleLogicalRange(range);
   this.setPreferences(p);
  }
- setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.grid},timeScale:{borderColor:t.grid}});if(['candles','heikin'].includes(this.outer.type))this.main.applyOptions({upColor:t.up,downColor:t.down,wickUpColor:t.up,wickDownColor:t.down});}
+ setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});if(['candles','heikin'].includes(this.outer.type))this.main.applyOptions({upColor:t.up,downColor:t.down,wickUpColor:t.up,wickDownColor:t.down});}
  setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});this.main.applyOptions({priceLineVisible:p.lastPrice,lastValueVisible:p.lastPrice,...(['candles','heikin'].includes(this.outer.type)?{upColor:p.upColor,downColor:p.downColor,wickUpColor:p.upColor,wickDownColor:p.downColor}:this.outer.type==='bars'?{upColor:p.upColor,downColor:p.downColor}:{})});}
  priceFormat(){return this.outer.priceDisplay?{type:'custom',minMove:0.00000001,formatter:v=>this.outer.formatPrice(v)}:{type:'price',precision:2,minMove:0.01}}
  setPriceDisplay(){const format=this.priceFormat();this.main.applyOptions({priceFormat:format});for(const s of this.priceSeries||[])s.applyOptions({priceFormat:format});}
@@ -119,7 +128,7 @@ class CanvasChart{
   ctx.lineWidth=1;ctx.font='11px -apple-system,Segoe UI,Arial';ctx.textBaseline='middle';
   for(let row=0;row<6;row++){const y=this.marginTop+(this.mainHeight-this.marginTop)*row/5;if(this.outer.preferences.grid){ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,Math.round(y)+.5);ctx.lineTo(w-this.marginRight,y+.5);ctx.stroke()}const val=this.coordinateToPrice(y);ctx.fillStyle=t.text;ctx.fillText(this.outer.formatPrice(val),w-this.marginRight+7,y)}
   let ticks=Math.max(5,Math.ceil(105/this.step));for(let i=Math.floor(this.first/ticks)*ticks;i<end;i+=ticks){if(i<0)continue;const x=this.logicalToCoordinate(i);if(x<0||x>w-this.marginRight)continue;if(this.outer.preferences.grid){ctx.strokeStyle=t.minor;ctx.beginPath();ctx.moveTo(Math.round(x)+.5,this.marginTop);ctx.lineTo(x,h-this.marginBottom);ctx.stroke()}if(cs[i]){const d=new Date(cs[i].time*1000);ctx.fillStyle=t.text;ctx.textAlign='center';ctx.fillText(`${String(d.getUTCDate()).padStart(2,'0')} ${d.toLocaleString('en',{month:'short',timeZone:'UTC'})}`,x,h-12);ctx.textAlign='left'}}
-  const volumeOn=this.outer.lines.some(l=>l.pane==='volume');if(volumeOn&&vals.length){const maxVol=Math.max(...vals.map(x=>x.volume||0),1);for(let i=start;i<end;i++){const d=cs[i];const x=this.logicalToCoordinate(i);if(x<0||x>w-this.marginRight)continue;const height=(d.volume||0)/maxVol*Math.min(90,this.mainHeight*.22);ctx.fillStyle=d.close>=d.open?'#12857076':'#bb4e6070';ctx.fillRect(x-Math.max(1,this.step*.36),this.mainHeight-height,Math.max(1.5,this.step*.72),height)}}
+  const volumeOn=this.outer.lines.some(l=>l.pane==='volume');if(volumeOn&&vals.length){const maxVol=Math.max(...vals.map(x=>x.volume||0),1);for(let i=start;i<end;i++){const d=cs[i];const x=this.logicalToCoordinate(i);if(x<0||x>w-this.marginRight)continue;const height=(d.volume||0)/maxVol*Math.min(90,this.mainHeight*.22);ctx.fillStyle=d.close>=d.open?'#08998166':'#f2364566';ctx.fillRect(x-Math.max(1,this.step*.36),this.mainHeight-height,Math.max(1.5,this.step*.72),height)}}
   if(['candles','heikin','bars'].includes(this.outer.type)){
    for(let i=start;i<end;i++){const d=cs[i],x=this.logicalToCoordinate(i);if(x<0||x>=w-this.marginRight)continue;const up=d.close>=d.open;ctx.strokeStyle=ctx.fillStyle=up?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.lineWidth=Math.max(1,Math.min(1.3,this.step*.12));const hy=this.priceToCoordinate(d.high),ly=this.priceToCoordinate(d.low),oy=this.priceToCoordinate(d.open),cy=this.priceToCoordinate(d.close);ctx.beginPath();ctx.moveTo(x,hy);ctx.lineTo(x,ly);ctx.stroke();const width=Math.max(1,Math.min(22,this.step*.72));if(this.outer.type==='bars'){ctx.beginPath();ctx.moveTo(x-width/2,oy);ctx.lineTo(x,oy);ctx.moveTo(x,cy);ctx.lineTo(x+width/2,cy);ctx.stroke()}else ctx.fillRect(x-width/2,Math.min(oy,cy),width,Math.max(1.1,Math.abs(oy-cy)))}
   }else{

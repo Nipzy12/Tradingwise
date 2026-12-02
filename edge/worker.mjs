@@ -1,6 +1,7 @@
 // Tradingwise edge market gateway. Read-only, no simulated market data.
-import {MarketCatalog,DEFAULT_BASES,parseMarketId,validateInterval,readCandles,readTickers,candleFromBinance,tickFromBiquote} from '../server/providers.mjs';
+import {MarketCatalog,DEFAULT_BASES,parseMarketId,validateInterval,readCandles,readTickers,candleFromBinance,tickFromBiquote,HotlistReader} from '../server/providers.mjs';
 const catalog=new MarketCatalog({ttlMs:300000});
+let hotlists=null;
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const bases=env=>({...DEFAULT_BASES,...Object.fromEntries(Object.keys(DEFAULT_BASES).filter(k=>env[k]).map(k=>[k,env[k]]))});
 const bad=(message,status=400)=>reply({error:message},status);
@@ -20,6 +21,11 @@ async function market(path,params,env){
  if(path==='/api/market/tickers'){
   const ids=(params.get('symbols')||'').split(',').filter(Boolean);if(ids.length>60)return bad('Max 60 symbols');
   ids.forEach(parseMarketId);return reply(await readTickers({ids,catalog,bases:b}));
+ }
+ if(path==='/api/market/hotlists'){
+  // Binance may refuse Cloudflare egress; the static build therefore tries the browser-direct path first.
+  hotlists??=new HotlistReader({catalog,bases:b});
+  return reply(await hotlists.read({quote:params.get('quote'),limit:params.get('limit')}));
  }
  return bad('Unknown API',404);
 }
