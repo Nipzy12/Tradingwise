@@ -1,0 +1,89 @@
+/* Tradingwise desktop right sidebar: icon rail + panels (watchlist, alerts, object tree & data window,
+   hotlists, calendar, news, notifications). Original CSS; uses the --tw-* variables from tv-theme.css.
+   Desktop-only rules live inside the min-width query so the mobile layout is unchanged. */
+.rail{position:relative}
+.rail-sep{display:block;width:24px;height:1px;margin:4px auto;background:var(--tw-line)}
+.rail-badge{position:absolute;top:3px;right:2px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--tw-down);color:#fff;font:600 10px/15px var(--tw-font);text-align:center;pointer-events:none}
+.rail-badge.hidden{display:none}
+.data-window-table{display:none}
+
+@media (min-width:761px){
+ .right-icons{gap:2px!important;padding:6px 4px!important}
+ .right-icons .rail{width:36px;height:36px;display:grid;place-items:center;border-radius:4px}
+ .right-icons .rail svg{width:20px!important;height:20px!important;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+ .right-icons .rail:focus-visible{outline:2px solid var(--tw-accent);outline-offset:-2px}
+ .right-icons .rail.active{background:var(--tw-accent-soft);color:var(--tw-accent-text)}
+ /* Tooltip to the left of the rail (text from data-tip; aria-label carries the same text). */
+ .right-icons .rail[data-tip]:hover::after,.right-icons .rail[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:5px 8px;border-radius:4px;background:var(--tw-text-strong);color:var(--tw-bg);font:500 12px/1.2 var(--tw-font);box-shadow:var(--tw-shadow);z-index:60;pointer-events:none}
+ #rightbar.shrunk .right-icons .rail.active{background:transparent;color:var(--tw-text)}
+
+ /* Shared panel pieces */
+ .side-view{font-family:var(--tw-font);font-size:13px}
+ .side-tabs{display:flex;gap:2px;padding:8px 10px 6px;border-bottom:1px solid var(--tw-line-soft)}
+ .side-tabs button{height:26px;padding:0 10px;border-radius:4px;border:0;background:transparent;color:var(--tw-muted);font:500 12px var(--tw-font);cursor:pointer;white-space:nowrap}
+ .side-tabs button:hover{background:var(--tw-hover);color:var(--tw-text)}
+ .side-tabs button[aria-selected="true"]{background:var(--tw-hover);color:var(--tw-text-strong)}
+ .side-tabs button:focus-visible{outline:2px solid var(--tw-accent);outline-offset:-2px}
+ .side-foot{padding:8px 14px;color:var(--tw-muted);font-size:11px;border-top:1px solid var(--tw-line-soft);margin-top:auto}
+ .side-empty{display:grid;justify-items:center;gap:8px;padding:48px 24px;text-align:center;color:var(--tw-muted)}
+ .side-empty svg{width:40px!important;height:40px!important;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+ .side-empty strong{color:var(--tw-text-strong);font-size:14px;font-weight:600}
+ .side-empty p{margin:0;font-size:12px;line-height:1.55;max-width:260px}
+ #hotlistsView:not(.hidden),#notificationsView:not(.hidden){display:flex;flex-direction:column;min-height:0;height:100%}
+
+ #alertsView h4{padding:0 14px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:var(--tw-text-strong)}
+ #alertsView .outlined-full{width:calc(100% - 28px);margin-left:14px;margin-right:14px}
+
+ /* Hotlists */
+ .hotlist-toolbar{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 14px;color:var(--tw-muted);font-size:12px}
+ .hotlist-toolbar label{display:flex;align-items:center;gap:6px}
+ .hotlist-toolbar select{height:24px;background:var(--tw-bg);color:var(--tw-text);border:1px solid var(--tw-line);border-radius:4px;font:12px var(--tw-font);padding:0 4px}
+ .hotlist-meta{flex:1;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .hotlist-toolbar .iconbtn{width:26px;height:26px}
+ .hotlist-toolbar .iconbtn svg{width:15px;height:15px}
+ .watch-head.hotlist-head,.hotlist-rows .hotlist-row{display:grid;grid-template-columns:minmax(0,1fr) 82px 68px 58px!important;gap:4px;padding-left:14px;padding-right:10px;align-items:center}
+ .watch-head.hotlist-head span:not(:first-child){text-align:right}
+ .hotlist-rows{flex:1;min-height:0;overflow:auto}
+ .hotlist-row{height:30px;cursor:pointer}
+ .hotlist-row:focus-visible{outline:2px solid var(--tw-accent);outline-offset:-2px}
+ .hotlist-row.active{background:var(--tw-accent-soft);box-shadow:inset 2px 0 0 var(--tw-accent)}
+ .hotlist-row:hover{background:var(--tw-hover)}
+ .hot-sym{display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap}
+ .hot-base{font-weight:600;font-size:13px;color:var(--tw-text-strong);overflow:hidden;text-overflow:ellipsis;min-width:0}
+ .hot-rank{display:inline-block;flex:none;width:20px;color:var(--tw-muted);font-size:11px;font-variant-numeric:tabular-nums}
+ .hotlist-row .num{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .hotlist-row .num.up{color:var(--tw-up)}
+ .hotlist-row .num.down{color:var(--tw-down)}
+ .hotlist-row .num.muted{color:var(--tw-muted)}
+ @container twside (max-width:300px){
+  .watch-head.hotlist-head,.hotlist-rows .hotlist-row{grid-template-columns:minmax(0,1fr) 76px 60px!important}
+  .watch-head.hotlist-head span:nth-child(4),.hotlist-row .num.muted{display:none}
+ }
+
+ /* Data window (object tree panel) */
+ .drawing-data-window #drawingDataValues{display:none}
+ .data-window-table{display:grid;gap:0;margin-top:2px}
+ .dw-row{display:flex;justify-content:space-between;gap:10px;height:22px;align-items:center;font-size:12px}
+ .dw-row span{color:var(--tw-muted);display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .dw-row span i{width:8px;height:8px;border-radius:2px;flex:none}
+ .dw-row b{font-weight:500;color:var(--tw-text);font-variant-numeric:tabular-nums}
+ .dw-row b.up{color:var(--tw-up)}
+ .dw-row b.down{color:var(--tw-down)}
+ .dw-row.dw-ind:first-of-type,.dw-row:not(.dw-ind)+.dw-ind{margin-top:6px;padding-top:6px;border-top:1px solid var(--tw-line-soft);height:28px}
+ .drawing-data-window{padding:10px 14px!important;gap:2px!important}
+ .drawing-data-window>strong{font-size:12px;font-weight:600;color:var(--tw-text-strong);text-transform:uppercase;letter-spacing:.4px}
+ .drawing-data-window small{font-size:11px!important}
+
+ /* Notifications */
+ .notif-list{flex:1;min-height:0;overflow:auto}
+ .notif-item{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 12px 9px 14px;border-bottom:1px solid var(--tw-line-soft)}
+ .notif-item strong{display:block;font-weight:600;font-size:13px;color:var(--tw-text-strong);overflow-wrap:anywhere}
+ .notif-item small{display:block;margin-top:2px;color:var(--tw-muted);font-size:12px;overflow-wrap:anywhere}
+ .notif-item time{color:var(--tw-muted);font-size:11px;font-variant-numeric:tabular-nums;padding-top:2px}
+ .notif-dot{width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--tw-muted)}
+ .notif-item.success .notif-dot{background:var(--tw-up)}
+ .notif-item.warning .notif-dot{background:var(--tw-star)}
+ .notif-item.error .notif-dot{background:var(--tw-down)}
+ .notif-item.info .notif-dot{background:var(--tw-accent)}
+ .notif-actions{display:flex;gap:6px;justify-content:flex-end;padding:8px 10px;border-top:1px solid var(--tw-line-soft)}
+}

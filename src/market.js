@@ -1,5 +1,5 @@
 import {ctraderSymbols,ctraderCandles,pollCtrader} from './ctrader.js';
-import {binanceSearch,binanceCandles,binanceTickers,binanceSocket} from './binance-direct.js';
+import {binanceSearch,binanceCandles,binanceTickers,binanceSocket,binanceHotlists} from './binance-direct.js';
 // Browser market-data adapter. All prices and symbol metadata come from the Node gateway.
 export const MARKETS=[];
 export const PERIODS={'1m':60,'3m':180,'5m':300,'15m':900,'30m':1800,'1h':3600,'2h':7200,'4h':14400,'1d':86400,'1w':604800};
@@ -9,6 +9,14 @@ const metaCache=new Map();
 export const EDGE_ORIGIN = (typeof location!=='undefined' && /\.vercel\.app$/i.test(location.hostname)) ? 'https://tradingwise-market.nexoraz.workers.dev' : '';
 export function legacyId(value){if(typeof value!=='string')return '';if(value.includes(':'))return value.toUpperCase();const s=value.toUpperCase();return /^(XAU|XAG|EUR|GBP|USD|AUD|NZD|CAD|CHF|JPY)/.test(s)?'BIQUOTE:'+s:'BINANCE:'+s}
 export function marketInfo(id){return metaCache.get(id)||{id,provider:id.split(':')[0]||'UNKNOWN',symbol:id.split(':')[1]||id,name:id.split(':')[1]||id,market:'Unknown',exchange:id.split(':')[0]||'',source:'Unverified',icon:(id.split(':')[1]||'?').slice(0,1),quoteAsset:id.endsWith('USDT')?'USDT':/^(?:USD|EUR|GBP|AUD|NZD|CAD|CHF|JPY)$/.test(id.slice(-3))?id.slice(-3):'USD'};}
+export function hasMarketInfo(id){return metaCache.has(id)}
+// The initial catalog page is alphabetical, so watchlist symbols such as BTCUSDT/XAUUSD are often missing from it.
+// Look each uncached id up by exact symbol so Market/Source/name come from provider metadata instead of the 'Unknown' fallback.
+export async function hydrateMarketInfo(ids){
+ const wanted=[...new Set(ids)].filter(id=>typeof id==='string'&&id.includes(':')&&!id.startsWith('CTRADER:')&&!metaCache.has(id));
+ await Promise.all(wanted.slice(0,40).map(async id=>{const [provider,symbol]=id.split(':');try{const data=await searchSymbols({provider,q:symbol,limit:20});const hit=(data.items||[]).find(x=>x.id===id);if(hit)storeMarketInfo([hit])}catch(e){console.warn('Market metadata lookup failed for',id,e.message)}}));
+ return wanted.filter(id=>metaCache.has(id)).length;
+}
 export function storeMarketInfo(items){for(const x of items){if(!x?.id)continue;const symbol=x.symbol||x.id.split(':')[1],icon=symbol.startsWith('BTC')?'₿':symbol.startsWith('ETH')?'Ξ':symbol.startsWith('XAU')?'Au':symbol.startsWith('EUR')?'€':symbol.slice(0,1);metaCache.set(x.id,{...x,icon})}}
 export function displayNum(v,id){if(!Number.isFinite(Number(v)))return '–';const n=Number(v),symbol=marketInfo(id).symbol;const precision=/^(EUR|GBP|AUD|NZD|USD|CAD|CHF|JPY)/.test(symbol)&&n<10?5:n<1?6:n<10?4:n<100?3:2;return n.toLocaleString('en-US',{minimumFractionDigits:precision,maximumFractionDigits:precision})}
 const readJson=async (url,{signal}={})=>{const response=await fetch(url,{signal,cache:'no-store',headers:{accept:'application/json'}});const payload=await response.json().catch(()=>({}));if(!response.ok)throw Error(payload.error||`Backend HTTP ${response.status}`);return payload};
@@ -56,6 +64,12 @@ export async function fetchTickers(ids){
   }catch(e){console.warn('Binance browser tickers unavailable:',e.message)}
  }
  return items;
+}
+// Hotlists (top gainers / losers / most active) from Binance Spot public 24h statistics.
+export async function fetchHotlists({quote='USDT',limit=20}={}){
+ if(EDGE_ORIGIN){try{return await binanceHotlists({quote,limit})}catch(e){console.warn('Binance browser hotlists unavailable:',e.message)}}
+ const params=new URLSearchParams({quote,limit:String(limit)});
+ return readJson(EDGE_ORIGIN+'/api/market/hotlists?'+params);
 }
 function weekStart(timestamp){const d=new Date(timestamp*1000);return Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)/1000)}
 export function tickToCandle(tick,last,tf){if(!tick||tick.stale||['closed','halted'].includes(tick.marketState))return null;const bucket=tf==='1w'?weekStart(tick.time):Math.floor(tick.time/PERIODS[tf])*PERIODS[tf];if(last&&bucket<last.time)return null;const price=Number(tick.price);if(!(price>0))return null;if(last&&bucket===last.time)return {...last,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price,isOpen:true};return {time:bucket,open:price,high:price,low:price,close:price,volume:0,isOpen:true}}

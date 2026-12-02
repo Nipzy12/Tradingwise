@@ -1,8 +1,9 @@
 import {createServer} from 'node:http';
+import {createAIProxy,AI_PROXY_PATH} from './ai-proxy.mjs';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve,extname,sep,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {MarketCatalog,DEFAULT_BASES,parseMarketId,readCandles,readTickers,validateInterval} from './providers.mjs';
+import {MarketCatalog,DEFAULT_BASES,parseMarketId,readCandles,readTickers,validateInterval,HotlistReader} from './providers.mjs';
 import {BinanceStreams,BiquoteHub} from './streams.mjs';
 import {websocketUpgrade} from './ws-server.mjs';
 import {AlertEngine,authenticate,SMC_ALERT_TYPES} from './alerts.mjs';
@@ -11,8 +12,9 @@ import {AlertStore} from './alert-store.mjs';
 const ROOT=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.json':'application/json; charset=utf-8','.pine':'text/plain; charset=utf-8'};
 const CONFIG={...DEFAULT_BASES};for(const name of Object.keys(DEFAULT_BASES))if(process.env[name])CONFIG[name]=process.env[name].replace(/\/$/,'');
-export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,root=ROOT,alertOptions={}}={}){
- const catalog=new MarketCatalog({fetchFn,bases});const binance=new BinanceStreams({WebSocketImpl,bases});const biquote=new BiquoteHub({fetchFn,WebSocketImpl,bases});const sessions=new Set();
+export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,root=ROOT,alertOptions={},aiProxyOptions={}}={}){
+ const aiProxy=createAIProxy({fetchFn,...aiProxyOptions});
+ const catalog=new MarketCatalog({fetchFn,bases});const hotlists=new HotlistReader({catalog,fetchFn,bases});const binance=new BinanceStreams({WebSocketImpl,bases});const biquote=new BiquoteHub({fetchFn,WebSocketImpl,bases});const sessions=new Set();
  const alerts=new AlertEngine({catalog,binance,biquote,fetchFn,bases,store:new AlertStore(process.env.ALERT_STORE_PATH||join(root,'data','alerts.json')),adminToken:process.env.ALERT_ADMIN_TOKEN||'',webhookUrl:process.env.ALERT_WEBHOOK_URL||'',secret:process.env.ALERT_WEBHOOK_SECRET||'',...alertOptions});
  const server=createServer(async(req,res)=>{
   const reply=(status,payload)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(payload))};
@@ -36,6 +38,8 @@ export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,
     }
     reply(404,{error:'Unknown alert API endpoint'});return;
    }
+   if(path===AI_PROXY_PATH){await aiProxy(req,res);return}
+   if(path==='/api/ai/health'){reply(200,{ok:true,proxy:process.env.AI_PROXY!=='off'&&aiProxyOptions.enabled!==false});return}
    if(req.method!=='GET'){reply(405,{error:'Only GET supported'});return}
    if(path==='/api/market/health'){reply(200,{ok:true,binance:{status:[...binance.feeds.values()].map(f=>({id:f.id,interval:f.interval,status:f.status}))},biquote:{status:biquote.status,subscriptions:biquote.listeners.size},catalog:{counts:Object.fromEntries([...catalog.cache].map(([p,c])=>[p,c.items.length])),errors:Object.fromEntries(catalog.errors)}});return}
    if(path==='/api/market/symbols'){
@@ -51,6 +55,7 @@ export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,
     const ids=(url.searchParams.get('symbols')||'').split(',').filter(Boolean);if(ids.length>60){reply(400,{error:'Max 60 symbols'});return}
     for(const id of ids){parseMarketId(id)}const result=await readTickers({ids,catalog,fetchFn,bases});reply(result.errors.length&&!result.items.length?502:200,result);return;
    }
+   if(path==='/api/market/hotlists'){reply(200,await hotlists.read({quote:url.searchParams.get('quote'),limit:url.searchParams.get('limit')}));return}
    if(path.startsWith('/api/')){reply(404,{error:'Endpoint not found'});return}
    if(path==='/'){res.writeHead(302,{location:'/index.html'});res.end();return}
    const decoded=decodeURIComponent(path);
@@ -83,7 +88,7 @@ export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,
    session.send({type:'hello',message:'LUMAVUN WebSocket market gateway',version:1});
   });
  });
- return {server,catalog,binance,biquote,alerts,close:async()=>{for(const s of sessions)s.close();await alerts.close();binance.close();biquote.close();await new Promise(resolve=>server.close(resolve))}};
+ return {server,catalog,hotlists,binance,biquote,alerts,close:async()=>{for(const s of sessions)s.close();await alerts.close();binance.close();biquote.close();await new Promise(resolve=>server.close(resolve))}};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||8000);const app=buildServer();app.server.listen(port,host,()=>console.log(`LUMAVUN Market Gateway http://${host}:${port} (Node 22+, no API key needed)`));

@@ -3,6 +3,7 @@
 export const UI_PREF_KEY='tradingwise-ui-v08';
 const symbolPattern=/^(?:BINANCE|BIQUOTE):[A-Z0-9_.-]{1,64}$|^CTRADER:\d{1,20}:\d{1,20}$/;
 import {TOOL_IDS} from './drawing-model.js';
+import {normalizeRightPanel,DEFAULT_RIGHT_PANEL} from './right-panels-model.js';
 const INDICATOR_IDS=['smc-entry-pro-v5','ema9','ema21','sma20','bb','vwap','volume','rsi','macd'];
 export const TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
 export const DEFAULT_UI_PREFS=Object.freeze({
@@ -20,7 +21,8 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  watchlistSort:'manual',
  showFavoritesBar:true,
  panelCollapsed:true,
- sidebarCollapsed:false
+ sidebarCollapsed:false,
+ rightPanel:DEFAULT_RIGHT_PANEL
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -59,7 +61,8 @@ export function normalizeUiPreferences(input={}){
   watchlistSort:['manual','symbol','favorites','change'].includes(raw.watchlistSort)?raw.watchlistSort:'manual',
   showFavoritesBar:bool(raw.showFavoritesBar,true),
   panelCollapsed:bool(raw.panelCollapsed,true),
-  sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed)
+  sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
+  rightPanel:normalizeRightPanel(raw.rightPanel)
  };
 }
 export function readUiPreferences(storage){
