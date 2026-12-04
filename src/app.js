@@ -7,6 +7,7 @@ import {CATALOG,indicatorLines,ema as emaSeries} from './indicators.js';
 import {ChartEngine} from './chart.js';
 import {CHART_TYPES} from './chart-display.js';
 import {DrawingLayer} from './drawings.js';
+import {mountMobileDrawing} from './mobile-drawing.js';
 import {TOOL_CATALOG} from './drawing-model.js';
 import {openDrawingProperties,composeChartSnapshot} from './drawing-ui.js';
 import {EXAMPLE,compilePineSubset} from './pine.js';
@@ -41,6 +42,8 @@ const ui=mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,per
 const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper:{account:()=>state.paper,priceOf:symbol=>paperPrice(symbol),summary:()=>accountSummary(state.paper,paperPrice),open:order=>paperOpen(order),close:id=>paperClose(id),reset:()=>paperReset(),format:(n,symbol)=>displayNum(n,symbol)},connectBroker:()=>connectBroker(),symbolDetail:()=>symbolDetailModal(),technical:()=>technicalModal()});
 drawingLayer.onSelect=renderObjects;
 drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeModal,toast});
+// Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
+mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click()});
 const smcOverlay=new SMCOverlay(chart,$('smcOverlay'));
 chart.engine.onVisible=()=>{drawingLayer.render();smcOverlay.render()};
 function chartKey(){return `${state.symbol}:${state.tf}`}

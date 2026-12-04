@@ -247,5 +247,5 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   mq.addEventListener?.('change',()=>{if(mq.matches&&!previousMobile){showChart(false);render()}else if(!mq.matches){showChart(false);if(display)setDisplay(null)}previousMobile=mq.matches});
   schedule();
  }
- return {install,render,showChart,currencyLabel,updateWatchCount};
+ return {install,render,showChart,currencyLabel,updateWatchCount,openSidebar:id=>showSidebar(id)};
 }

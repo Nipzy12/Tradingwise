@@ -17,8 +17,9 @@ export class DrawingLayer{
   this.chart.engine.onVisible=()=>this.render();
  }
  install(){
-  for(const [event,method] of [['pointerdown','down'],['pointermove','move'],['pointerup','up']])this.svg.addEventListener(event,e=>this[method](e));
-  this.svg.addEventListener('pointercancel',()=>this.cancelGesture());
+  // touchPlacement (mobile cursor placement) may consume events before the desktop handlers run.
+  for(const [event,method] of [['pointerdown','down'],['pointermove','move'],['pointerup','up']])this.svg.addEventListener(event,e=>{if(this.interceptor?.(e,method))return;this[method](e)});
+  this.svg.addEventListener('pointercancel',e=>{if(this.interceptor?.(e,'cancel'))return;this.cancelGesture()});
   const schedule=()=>{if(this.resizeFrame)return;this.resizeFrame=requestAnimationFrame(()=>{this.resizeFrame=null;this.render()})};
   this.stage.addEventListener('pointermove',e=>{if(this.tool==='pointer'&&!this.gesture&&e.buttons)schedule()},{passive:true});
   this.stage.addEventListener('wheel',schedule,{passive:true});
@@ -214,7 +215,7 @@ export class DrawingLayer{
     const el=$(id);if(el&&el.value!==value)el.value=value;
    }
   }
-  if(this.hidden||!this.ready){this.svg.innerHTML='';return}
+  if(this.hidden||!this.ready){this.svg.innerHTML='';this.onRender?.();return}
   const parts=['<defs><clipPath id="drawClip"><rect x="0" y="0" width="'+right+'" height="'+bottom+'"/></clipPath></defs><g clip-path="url(#drawClip)">'];
   for(const d of [...this.drawings,...(this.preview?[this.preview]:[])]){
    if(d.hidden||!d.a||!d.b)continue;
@@ -272,10 +273,24 @@ export class DrawingLayer{
    }
    if(active&&!this.lockAll&&!d.locked&&!freehand(t)&&this.tool==='pointer'){
     const handles=isVariablePath(t)?d.points.map((p,i)=>['p'+i,this.point(p)]).filter(([,q])=>q):one(t)?[['a',a]]:POINT_KEYS.filter(key=>d[key]).map(key=>[key,this.point(d[key])]).filter(([,q])=>q);
-    for(const [key,q] of handles){group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="5" fill="#11141b" stroke="#b8cdff" stroke-width="2" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="12" fill="transparent" data-handle="'+key+'" pointer-events="all"/>')}
+    for(const [key,q] of handles){if(this.touchUi)group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="11" fill="transparent" stroke="#2962ff" stroke-width="2.5" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="24" fill="transparent" data-handle="'+key+'" pointer-events="all"/>');else group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="5" fill="#11141b" stroke="#b8cdff" stroke-width="2" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="12" fill="transparent" data-handle="'+key+'" pointer-events="all"/>')}
    }
    group.push('</g>');parts.push(...group);
   }
-  parts.push('</g>');this.svg.innerHTML=parts.join('');
+  parts.push('</g>');this.svg.innerHTML=parts.join('');this.onRender?.();
+ }
+ // Mobile cursor placement: commit anchors the same way a desktop tap/drag would.
+ commitPlacement(points){
+  if(this.tool==='pointer'||this.tool==='eraser'||!points?.length)return null;
+  const item=this.make(this.tool,points);
+  if(one(this.tool)&&(this.tool==='text'||NOTE_TYPES.includes(this.tool))){const defaults={emoji:'⭐',sticker:'🚀',visualIcon:'♥',flag:'⚑',pin:'●',idea:'💡'};const txt=prompt('Teks atau simbol anotasi chart:',item.text||defaults[this.tool]||'Catatan analisis');if(!txt?.trim()){this.preview=null;this.finishTool();return null}item.text=txt}
+  if(isVariablePath(this.tool))item.closed=false;
+  this.preview=null;this.pending=null;const id=this.add(item);this.finishTool();this.render();return id;
+ }
+ reorder(id,where){
+  const i=this.drawings.findIndex(x=>x.id===id);if(i<0)return false;
+  const next=[...this.drawings],[d]=next.splice(i,1);if(where==='front')next.push(d);else next.unshift(d);
+  if(next.every((x,k)=>x===this.drawings[k]))return false;
+  this.remember();this.drawings=next;this.changed();return true;
  }
 }
