@@ -1,5 +1,6 @@
 // Tradingwise mobile drawing (<=760px): crosshair-cursor placement, drawing-mode toolbar,
-// floating settings toolbar for the selected drawing. Desktop never runs any of this.
+// floating settings toolbar for the selected drawing. Desktop (mouse) shares the floating settings toolbar,
+// the selection axis highlights and a hover crosshair with price/time labels; cursor placement stays mobile-only.
 import {TOOL_CATALOG,POINT_KEYS,isVariablePath,anchor,normalizeStyle,stepSeconds} from './drawing-model.js';
 import {placementPlan,placementStatus,moveCursor,isTap,snapToBar,selectionControls,MORE_ACTIONS,LINE_WIDTHS,LINE_DASHES,SWATCHES,TAP_SLOP,normalizeBarPosition,barRatio,barFromRatio,defaultBarPosition,clampBar,formatAxisTime,EXTEND_LEFT_TOOLS} from './mobile-drawing-model.js';
 const $=id=>document.getElementById(id);
@@ -12,7 +13,7 @@ const ACCENT='#2962ff';
 export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjects,toggleFocus,toast}){
  const stage=$('chartStage'),cur=$('mobileDrawCursor'),banner=$('mobileDrawBanner'),bar=$('mobileDrawBar'),pop=$('mobileDrawPop'),modeBar=$('mobileDrawModeBar'),app=$('app');
  if(!stage||!cur||!banner||!bar||!pop||!modeBar)return null;
- const st={active:false,tool:null,placed:[],cursor:null,moved:false,pointers:new Map(),touch:null,pinch:null,hadPinch:false,lastTool:'trend',popKind:null,barKey:'',barFor:null,drag:null,history:null,token:0};
+ const st={hover:null,hoverFrame:0,active:false,tool:null,placed:[],cursor:null,moved:false,pointers:new Map(),touch:null,pinch:null,hadPinch:false,lastTool:'trend',popKind:null,barKey:'',barFor:null,drag:null,history:null,token:0};
  const mobile=()=>Boolean(isMobile());
  const selected=()=>layer.tool==='pointer'?layer.drawings.find(d=>d.id===layer.selected)||null:null;
  const drawMode=()=>mobile()&&(st.active||Boolean(selected())||layer.tool==='eraser'||placementPlan(layer.tool).mode==='freehand');
@@ -36,6 +37,14 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   layer.preview=(plan.points>1||plan.variable)&&!st.placed.length?null:layer.make(st.tool,pts);
  }
  function refresh(){preview();layer.render()}
+ const placing=()=>!mobile()&&layer.tool!=='pointer'&&placementPlan(layer.tool).mode==='cursor';
+ // Desktop: the mouse is the cursor. Show a crosshair with price/time labels (same magnet snap as placement).
+ layer.svg.addEventListener('pointermove',e=>{
+  if(mobile()||e.pointerType!=='mouse'||!placing()){if(st.hover){st.hover=null;overlay()}return}
+  const a=layer.fromEvent(e),q=a&&layer.point(a);st.hover=a&&q?{anchor:a,x:q.x,y:q.y}:null;
+  if(!st.hoverFrame)st.hoverFrame=requestAnimationFrame(()=>{st.hoverFrame=0;overlay()});
+ });
+ layer.svg.addEventListener('pointerleave',()=>{if(st.hover){st.hover=null;overlay()}});
 
  // ---------- placement lifecycle ----------
  function start(tool){
@@ -62,7 +71,7 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  }
  function onTool(){
   layer.touchUi=mobile();
-  if(!mobile()){end();sync();return}
+  if(!mobile()){end();if(!placing())st.hover=null;overlay();sync();return}
   const plan=placementPlan(layer.tool);
   if(plan.mode==='cursor'){if(!st.active||st.tool!==layer.tool)start(layer.tool)}
   else end();
@@ -120,7 +129,14 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
     axisTime(parts,c.x,formatAxisTime(c.anchor.time,clock()),b,'#363a45','#ffffff');
    }
    for(const p of st.placed){const q=layer.point(p);if(q)parts.push('<circle cx="'+r1(q.x)+'" cy="'+r1(q.y)+'" r="4" fill="'+ACCENT+'"/>')}
-  }else if(mobile()&&!layer.hidden){
+  }else if(!mobile()&&st.hover&&placing()&&!layer.hidden){
+   const c=st.hover;
+   parts.push('<g stroke="'+ACCENT+'" stroke-width="1" stroke-dasharray="5 4" opacity=".9"><line x1="'+r1(c.x)+'" y1="0" x2="'+r1(c.x)+'" y2="'+r1(b.bottom)+'"/><line x1="0" y1="'+r1(c.y)+'" x2="'+r1(b.right)+'" y2="'+r1(c.y)+'"/></g>');
+   parts.push('<circle cx="'+r1(c.x)+'" cy="'+r1(c.y)+'" r="3.5" fill="'+ACCENT+'" stroke="#fff" stroke-width="1"/>');
+   axisPrice(parts,c.y,chart.formatPrice(c.anchor.price),b,'#363a45','#ffffff');
+   axisTime(parts,c.x,formatAxisTime(c.anchor.time,clock()),b,'#363a45','#ffffff');
+   for(const p of layer.pending?.anchors||[]){const q=layer.point(p);if(q)parts.push('<circle cx="'+r1(q.x)+'" cy="'+r1(q.y)+'" r="4" fill="'+ACCENT+'"/>')}
+  }else if(!layer.hidden){
    const d=selected();
    if(d&&!d.hidden){
     const pts=anchorsOf(d);
@@ -174,6 +190,7 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
 
  // ---------- floating settings toolbar ----------
  const stageBox=()=>({w:stage.clientWidth,h:stage.clientHeight});
+ const prefKey=()=>mobile()?'mobileDrawBar':'desktopDrawBar'; // separate remembered positions per layout
  const barBox=()=>({w:bar.offsetWidth||300,h:bar.offsetHeight||44});
  function boxOf(d){const pts=anchorsOf(d);if(!pts.length)return null;const xs=pts.map(x=>x.q.x),ys=pts.map(x=>x.q.y);return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)}}
  function placeBar(pos){bar.style.left=r1(pos.left)+'px';bar.style.top=r1(pos.top)+'px'}
@@ -194,13 +211,13 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   return selectionControls(d.type).map(k=>m[k]||'').join('');
  }
  function syncBar(){
-  const d=mobile()&&!st.active&&!layer.hidden?selected():null;
+  const d=!st.active&&!layer.hidden?selected():null;
   if(!d||d.hidden){if(!bar.classList.contains('hidden')){bar.classList.add('hidden');closePop()}st.barFor=null;return}
   const key=d.id+'|'+JSON.stringify(d.style)+'|'+d.locked+'|'+d.text;
   if(key!==st.barKey){st.barKey=key;bar.innerHTML=controlMarkup(d);bar.classList.toggle('locked',d.locked===true)}
   const first=bar.classList.contains('hidden')||st.barFor!==d.id;bar.classList.remove('hidden');
   if(st.drag)return;
-  const saved=normalizeBarPosition(ui?.exportPrefs?.().mobileDrawBar);
+  const saved=normalizeBarPosition(ui?.exportPrefs?.()[prefKey()]);
   if(first){st.barFor=d.id;st.barShownAt=performance.now();closePop();placeBar(saved?barFromRatio(saved,stageBox(),barBox()):defaultBarPosition(boxOf(d),stageBox(),barBox()))}
   else placeBar(clampBar(parseFloat(bar.style.left)||0,parseFloat(bar.style.top)||0,stageBox(),barBox()));
  }
@@ -213,11 +230,11 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  });
  bar.addEventListener('pointermove',e=>{const g=st.drag;if(!g||g.id!==e.pointerId)return;e.preventDefault();if(Math.hypot(e.clientX-g.sx,e.clientY-g.sy)>3)g.moved=true;placeBar(clampBar(g.left+e.clientX-g.sx,g.top+e.clientY-g.sy,stageBox(),barBox()))});
  const dragEnd=e=>{const g=st.drag;if(!g||g.id!==e.pointerId)return;st.drag=null;bar.classList.remove('dragging');
-  if(g.moved){const ratio=barRatio({left:parseFloat(bar.style.left)||0,top:parseFloat(bar.style.top)||0},stageBox(),barBox());try{ui?.setLayout?.('mobileDrawBar',ratio)}catch{}}};
+  if(g.moved){const ratio=barRatio({left:parseFloat(bar.style.left)||0,top:parseFloat(bar.style.top)||0},stageBox(),barBox());try{ui?.setLayout?.(prefKey(),ratio)}catch{}}};
  bar.addEventListener('pointerup',dragEnd);bar.addEventListener('pointercancel',dragEnd);
  bar.addEventListener('click',e=>{
   // The tap that finishes a drawing can land on the toolbar that appears under the finger; ignore that click.
-  if(performance.now()-(st.barShownAt||0)<400)return;
+  if(mobile()&&performance.now()-(st.barShownAt||0)<400)return; // touch only; a mouse click can't land there
   const k=e.target.closest('[data-mdb]')?.dataset.mdb,d=selected();if(!k||!d||k==='grip')return;
   if(k==='delete'){closePop();if(d.locked||layer.lockAll){toast?.('Objek dikunci.');return}layer.remove(d.id);sync();return}
   if(k==='text'){closePop();const txt=prompt('Teks drawing:',d.text||'');if(txt!==null)layer.update(d.id,{text:txt.slice(0,200)});sync();return}
@@ -308,13 +325,14 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
 
  function sync(){
   layer.touchUi=mobile();
-  if(!mobile()){app.classList.remove('mobile-draw-active');banner.classList.add('hidden');bar.classList.add('hidden');closePop();cur.innerHTML='';if(st.history){st.history=null}return}
+  if(!mobile()){app.classList.remove('mobile-draw-active');banner.classList.add('hidden');if(st.history){st.history=null}syncBar();return}
   syncBanner();syncModeBar();syncBar();syncHistory();
  }
- layer.onRender=()=>{overlay();if(mobile())sync();else if(!bar.classList.contains('hidden')||app.classList.contains('mobile-draw-active'))sync()};
+ layer.onRender=()=>{overlay();sync()};
  const prevSelect=layer.onSelect;
- layer.onSelect=(...a)=>{prevSelect?.(...a);if(mobile())sync()};
+ layer.onSelect=(...a)=>{prevSelect?.(...a);sync()};
  window.addEventListener('tw:draw-tool',onTool);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.popKind)closePop()});
  const mq=window.matchMedia('(max-width: 760px)');mq.addEventListener?.('change',()=>{onTool();layer.render()});
  onTool();
  return {state:st,sync,onTool,cursorAnchor,place,commit,overlay};

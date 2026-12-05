@@ -23,7 +23,8 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  panelCollapsed:true,
  sidebarCollapsed:false,
  rightPanel:DEFAULT_RIGHT_PANEL,
- mobileDrawBar:null
+ mobileDrawBar:null,
+ desktopDrawBar:null
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -68,7 +69,8 @@ export function normalizeUiPreferences(input={}){
   panelCollapsed:bool(raw.panelCollapsed,true),
   sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
   rightPanel:normalizeRightPanel(raw.rightPanel),
-  mobileDrawBar:normalizeBarRatio(raw.mobileDrawBar)
+  mobileDrawBar:normalizeBarRatio(raw.mobileDrawBar),
+  desktopDrawBar:normalizeBarRatio(raw.desktopDrawBar)
  };
 }
 export function readUiPreferences(storage){

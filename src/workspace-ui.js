@@ -191,7 +191,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  }
  function setLayout(key,value){
   if(key==='rightPanel'){prefs.rightPanel=normalizeRightPanel(value);save();return}
-  if(key==='mobileDrawBar'){prefs.mobileDrawBar=normalizeBarRatio(value);save();return}
+  if(key==='mobileDrawBar'||key==='desktopDrawBar'){prefs[key]=normalizeBarRatio(value);save();return}
   if(!['sidebarCollapsed','panelCollapsed'].includes(key))return;
   prefs[key]=Boolean(value);save();
  }
