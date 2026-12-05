@@ -1,3 +1,4 @@
+import {sourceLabel} from './source-menu.js';
 import {favoriteWheel,supportsTimeframe,nativeQuote,tfLabel,CURRENCIES,readRate,makeDisplay} from './mobile-preferences.js';
 import {TOOL_CATALOG} from './drawing-model.js';
 import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js';
@@ -100,8 +101,11 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileSymbolIcon').textContent=info.icon||'•';
   $('mobileSymbolIcon').classList.toggle('crypto',info.provider==='BINANCE');
   const badge=$('mobileMarketBadge'),closed=['closed','halted'].includes(state.marketState);
-  const status=state.source==='error'?'OFFLINE':state.source==='loading'?'Loading':closed?'Closed':state.wsStatus==='connected'?'Live':state.wsStatus==='reconnecting'?'Reconnect':state.source==='rest'?'OHLC':'Offline';
-  badge.textContent=status;badge.classList.toggle('live',status==='Live');badge.classList.toggle('error',status==='OFFLINE');
+  // Shows the active data source (BINANCE/DERIV/BIQUOTE • LIVE/TUTUP); tapping it opens the source menu.
+  const src=state.dataSource||(state.source==='loading'?'':info.provider),l=sourceLabel({source:src,status:state.wsStatus,marketState:closed?'closed':state.marketState,loading:state.source==='loading',error:state.source==='error'});
+  const text=state.source==='loading'?'Loading':info.provider==='CTRADER'?(state.source==='error'?'OFFLINE':'CTRADER'):l.text;
+  badge.innerHTML=(l.live?'<i class="src-dot live" aria-hidden="true"></i>':'')+'<span>'+text.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</span>';
+  badge.classList.toggle('live',l.live);badge.classList.toggle('error',l.state==='error');
   const pinned=ui.hasFavorite('symbols',state.symbol);
   $('mobileFavorite').textContent=pinned?'★':'☆';$('mobileFavorite').setAttribute('aria-pressed',String(pinned));$('mobileFavorite').classList.toggle('is-favorite',pinned);
   $('mobileIndicatorCount').textContent=String(state.enabled.length+state.custom.length);

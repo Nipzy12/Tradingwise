@@ -76,7 +76,7 @@ test('line and area get value data; Heikin Ashi transforms without changing orig
 test('drawing studio is wired across mobile, desktop and object tree; original provider modules remain used',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8'),mobile=readFileSync(new URL('../src/mobile-ui.js',import.meta.url),'utf8');
  for(const id of ['drawingToolsBtn','drawingQuickBar','drawingHint','keepDrawingBtn','lockDrawingsBtn','drawingDataValues'])assert.ok(html.includes('id="'+id+'"'));
- assert.match(mobile,/ui\.drawingToolsModal\(\)/);assert.match(app,/openDrawingProperties/);assert.match(app,/drawingLayer\.setReady\(false\)/);assert.match(app,/subscribeMarket\(/);
+ assert.match(mobile,/ui\.drawingToolsModal\(\)/);assert.match(app,/openDrawingProperties/);assert.match(app,/drawingLayer\.setReady\(false\)/);assert.match(app,/startMarketFeed\(/);assert.match(app,/gateway:\{getCandles,subscribeMarket\}/);
 });
 
 test('every implemented drawing can be placed, selected, duplicated, undone and removed',()=>{

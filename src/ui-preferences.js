@@ -24,7 +24,8 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  sidebarCollapsed:false,
  rightPanel:DEFAULT_RIGHT_PANEL,
  mobileDrawBar:null,
- desktopDrawBar:null
+ desktopDrawBar:null,
+ dataSource:'auto'
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -70,7 +71,9 @@ export function normalizeUiPreferences(input={}){
   sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
   rightPanel:normalizeRightPanel(raw.rightPanel),
   mobileDrawBar:normalizeBarRatio(raw.mobileDrawBar),
-  desktopDrawBar:normalizeBarRatio(raw.desktopDrawBar)
+  desktopDrawBar:normalizeBarRatio(raw.desktopDrawBar),
+  // chart data source: auto (Binance/Deriv real-time, Biquote fallback) or a manual pick
+  dataSource:['auto','binance','deriv','biquote'].includes(raw.dataSource)?raw.dataSource:'auto'
  };
 }
 export function readUiPreferences(storage){

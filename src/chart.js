@@ -10,6 +10,9 @@ export class ChartEngine{
   this.engine.init();
  }
  setCandles(candles,{fit=true}={}){this.candles=candles;this.engine.setCandles(candles,fit);}
+ // Live tick on the forming candle: series.update() instead of a full setData.
+ get canUpdateLast(){return typeof this.engine.updateLast==='function'}
+ updateLast(){this.engine.updateLast?.()}
  setLines(lines){this.lines=lines;this.engine.setLines(lines)}
  setType(type){this.type=CHART_TYPES.includes(type)?type:'candles';this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
  setPriceDisplay(display){this.priceDisplay=display;this.engine.setPriceDisplay?.();}
@@ -41,6 +44,7 @@ class LWChart{
   this.chart.timeScale().subscribeVisibleLogicalRangeChange(()=>this.onVisible?.());
  }
  setCandles(candles,fit){const d=toSeriesData(candles,this.outer.type);this.main.setData(d);if(fit)this.fit();}
+ updateLast(){const d=toSeriesData(this.outer.candles,this.outer.type).at(-1);if(!d)return;try{this.main.update(d)}catch{this.setCandles(this.outer.candles,false)}}
  setLines(lines){
   const L=window.LightweightCharts;
   for(const s of this.series){try{this.chart.removeSeries(s)}catch{}}
@@ -106,6 +110,7 @@ class CanvasChart{
  pointer(e){const r=this.canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
  resize(){const r=this.stage.getBoundingClientRect();this.w=Math.max(100,r.width);this.h=Math.max(90,r.height);this.dpr=Math.min(devicePixelRatio||1,2);this.canvas.width=Math.round(this.w*this.dpr);this.canvas.height=Math.round(this.h*this.dpr);this.canvas.style.width=this.w+'px';this.canvas.style.height=this.h+'px';this.ctx.setTransform(this.dpr,0,0,this.dpr,0,0);this.render()}
  setCandles(candles,fit){if(fit)this.fit();else this.render()}
+ updateLast(){this.render()}
  setLines(){this.render()}
  setType(){this.render()}
  setTheme(theme){this.theme=theme;this.render()}
