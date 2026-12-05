@@ -33,6 +33,9 @@ Biquote bukan feed orderbook Binance. Untuk instrumen FX/CFD, perhitungan harga 
 - `GET /api/market/symbols?provider=ALL&q=USD&limit=70&offset=0` mengembalikan `{items,total,counts,errors}`. `provider` bisa `ALL`, `BINANCE`, atau `BIQUOTE`.
 - `GET /api/market/candles?symbol=BIQUOTE:XAUUSD&interval=1h&limit=500` mengembalikan `{candles,source,aggregated,...}`.
 - `GET /api/market/tickers?symbols=BINANCE:BTCUSDT,BIQUOTE:XAUUSD` returns normalized price/change/freshness.
+- `GET /api/market/board?symbols=BIQUOTE:US500,BINANCE:BTCUSDT&spark=1` (max 40 ids) returns quotes for the mobile Jelajahi page plus 24 one-hour closes for sparklines (`spark=0` skips them). Closed Biquote markets keep the last session's change with `marketState:"closed"`. Ids the provider does not answer are listed in `missing`, never filled in. Quotes are cached 30 s, sparklines 10 min.
+- `GET /api/market/news?limit=30` returns headlines only (title, link, source, time) from the public RSS feeds of CNBC Indonesia (Market) and ANTARA (Ekonomi Finansial), cached 10 min. Articles open on the source site. `NEWS_FEEDS=off` disables it (503, shown as "Belum tersedia").
+- `GET /api/market/calendar` returns this week's economic calendar from Forex Factory's public weekly export (title, country, time, impact, forecast, previous; the export has no actual values), cached 1 h. `ECON_CALENDAR=off` disables it.
 - WebSocket `/ws/market` browser sends `{"action":"subscribe","symbol":"BINANCE:BTCUSDT","interval":"1m"}` (one active chart subscription per session). Server sends `hello`, `status`, and `candle` (Binance) or `tick` (Biquote); Biquote tick is aggregated in the browser against the initial OHLC candle. Send `{"action":"unsubscribe"}` to release.
 
 Upstream streams are shared across same instrument/subscription users. They reconnect with exponential backoff and resubscribe after reconnection. Backend prevents arbitrary upstream URL proxying: symbols are validated against provider catalogs. No market price is synthesized if provider fails; app shows error. REST is refreshed on symbol/timeframe change or page reload; for a long disconnect, refresh chart to restore missed candles.
@@ -45,7 +48,7 @@ Set `ALERT_ADMIN_TOKEN`, `ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_SECRET`, and persis
 
 ## Config (optional)
 
-Variables are **server-side only**: `BINANCE_REST`, `BINANCE_WS`, `BIQUOTE_REST`, `BIQUOTE_HUB`, `HOST`, `PORT`. The defaults use official public read-only endpoints above. No exchange trading/portfolio key is needed.
+Variables are **server-side only**: `BINANCE_REST`, `BINANCE_WS`, `BIQUOTE_REST`, `BIQUOTE_HUB`, `HOST`, `PORT`, `NEWS_FEEDS` and `ECON_CALENDAR` (`off` disables the Jelajahi news / calendar feeds). The defaults use official public read-only endpoints above. No exchange trading/portfolio key is needed.
 
 ## Pengujian
 

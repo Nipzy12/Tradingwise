@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="./src/ai-copilot.css" />
   <link rel="stylesheet" href="./src/mobile-hub.css" />
   <link rel="stylesheet" href="./src/mobile-draw.css" />
+  <link rel="stylesheet" href="./src/explore.css" />
   <script>
     window.lwcReady = new Promise(resolve => {
       const script = document.createElement('script');
@@ -40,7 +41,7 @@
     <symbol id="i-keep" viewBox="0 0 24 24"><path d="m4 17 12-12 3 3-12 12H4v-3Zm10-10 3 3M4 8h6M7 5v6"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
-    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-broker" viewBox="0 0 24 24"><circle cx="10" cy="7.5" r="3.5"/><path d="M3.5 19.5c.6-3.6 3.2-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9M15 20.5v-3M18 20.5v-6M21 20.5v-4.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-candles" viewBox="0 0 24 24"><path d="M7 2v20M17 2v20M4 8h6v9H4zM14 5h6v10h-6z"/></symbol>
     <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 19h18M4 14l5-6 4 3 6-7"/></symbol>
@@ -178,10 +179,25 @@
         <nav class="right-icons" role="toolbar" aria-orientation="vertical" aria-label="Panel samping"><button type="button" class="rail active" data-right="watchlist" data-tip="Watchlist &amp; detail simbol" aria-label="Watchlist &amp; detail simbol" aria-pressed="true" aria-controls="watchlistView"><svg aria-hidden="true"><use href="#i-list"/></svg></button><button type="button" class="rail" data-right="alerts" data-tip="Alerts" aria-label="Alerts" aria-pressed="false" aria-controls="alertsView"><svg aria-hidden="true"><use href="#i-alarm"/></svg></button><button type="button" class="rail" data-right="objects" data-tip="Object tree &amp; data window" aria-label="Object tree &amp; data window" aria-pressed="false" aria-controls="objectsView"><svg aria-hidden="true"><use href="#i-layers"/></svg></button><span class="rail-sep" aria-hidden="true"></span><button type="button" class="rail" data-right="hotlists" data-tip="Hotlists" aria-label="Hotlists" aria-pressed="false" aria-controls="hotlistsView"><svg aria-hidden="true"><use href="#i-flame"/></svg></button><button type="button" class="rail" data-right="calendar" data-tip="Kalender ekonomi" aria-label="Kalender ekonomi" aria-pressed="false" aria-controls="calendarView"><svg aria-hidden="true"><use href="#i-calendar"/></svg></button><button type="button" class="rail" data-right="news" data-tip="Berita" aria-label="Berita" aria-pressed="false" aria-controls="newsView"><svg aria-hidden="true"><use href="#i-news"/></svg></button><button type="button" class="rail" data-right="notifications" data-tip="Notifikasi &amp; log" aria-label="Notifikasi &amp; log" aria-pressed="false" aria-controls="notificationsView"><svg aria-hidden="true"><use href="#i-bell"/></svg><span class="rail-badge hidden" id="notifBadge" aria-hidden="true"></span></button><span class="rail-sep" aria-hidden="true"></span><button type="button" class="rail rail-ai" data-right="copilot" data-tip="AI Copilot (pakai API key sendiri)" aria-label="AI Copilot" aria-pressed="false" aria-controls="copilotView"><svg aria-hidden="true"><use href="#i-sparkle"/></svg></button><div class="grow"></div><button type="button" class="rail" id="rightToggle" data-tip="Ciutkan / buka panel" aria-label="Ciutkan / buka panel samping" aria-expanded="true"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button></nav>
       </aside>
       <section class="mobile-only mobile-app-page hidden" id="mobileExplorePage" aria-label="Jelajahi pasar">
-        <header class="mobile-page-header"><h1>Jelajahi</h1><button id="mobileExploreRefresh" type="button" aria-label="Muat ulang"><svg aria-hidden="true"><use href="#i-search"/></svg></button></header>
-        <div class="mobile-page-scroll"><div class="mobile-explore-intro"><strong>Pasar global</strong><small>Temukan instrumen dari provider.</small></div><label class="mobile-search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="mobileExploreSearch" placeholder="Cari simbol atau instrumen" aria-label="Cari pasar" autocomplete="off"></label>
-        <div class="mobile-filter-row" id="mobileExploreFilters"><button data-explore-provider="BIQUOTE" aria-pressed="true">Biquote</button><button data-explore-provider="BINANCE" aria-pressed="false">Crypto</button><button data-explore-provider="FAVORITES" aria-pressed="false">★ Favorit</button></div>
-        <div id="mobileExploreStatus" class="mobile-page-note" role="status"></div><div id="mobileExploreResults"></div><button id="mobileExploreMore" type="button" class="mobile-load-more hidden">Muat lebih banyak</button></div>
+        <div id="exploreHome" class="explore-view">
+          <header class="explore-top"><h1>Jelajahi</h1><button id="exploreSearchBtn" type="button" aria-label="Cari simbol"><svg aria-hidden="true"><use href="#i-search"/></svg></button></header>
+          <div class="mobile-page-scroll explore-scroll" id="exploreScroll">
+            <div class="explore-shortcuts"><button type="button" data-explore-open-view="news"><svg aria-hidden="true"><use href="#i-news"/></svg><span>Berita</span></button><button type="button" data-explore-open-view="calendar"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span>Kalender</span></button><button type="button" data-explore-open-view="broker"><svg aria-hidden="true"><use href="#i-broker"/></svg><span>Broker</span></button></div>
+            <div class="explore-tabs" id="exploreTabs" role="tablist" aria-label="Kategori pasar"></div>
+            <div id="exploreBody" class="explore-body"></div>
+            <p class="explore-foot" id="exploreFoot"></p>
+          </div>
+        </div>
+        <div id="exploreSub" class="explore-view hidden">
+          <header class="explore-top explore-sub-top"><button id="exploreSubBack" type="button" class="explore-back" aria-label="Kembali"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><h1 id="exploreSubTitle">Berita</h1><span class="explore-top-gap"></span></header>
+          <div class="mobile-page-scroll explore-scroll" id="exploreSubBody"></div>
+        </div>
+        <div id="exploreAll" class="explore-view hidden">
+          <header class="explore-top explore-sub-top"><button id="exploreAllBack" type="button" class="explore-back" aria-label="Kembali"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><h1>Semua simbol</h1><button id="mobileExploreRefresh" type="button" aria-label="Muat ulang"><svg aria-hidden="true"><use href="#i-undo"/></svg></button></header>
+          <div class="mobile-page-scroll"><div class="mobile-explore-intro"><strong>Pasar global</strong><small>Temukan instrumen dari provider.</small></div><label class="mobile-search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="mobileExploreSearch" placeholder="Cari simbol atau instrumen" aria-label="Cari pasar" autocomplete="off"></label>
+          <div class="mobile-filter-row" id="mobileExploreFilters"><button data-explore-provider="BIQUOTE" aria-pressed="true">Biquote</button><button data-explore-provider="BINANCE" aria-pressed="false">Crypto</button><button data-explore-provider="FAVORITES" aria-pressed="false">★ Favorit</button></div>
+          <div id="mobileExploreStatus" class="mobile-page-note" role="status"></div><div id="mobileExploreResults"></div><button id="mobileExploreMore" type="button" class="mobile-load-more hidden">Muat lebih banyak</button></div>
+        </div>
       </section>
       <section class="mobile-only mobile-app-page hidden" id="mobileMenuPage" aria-label="Menu Tradingwise">
         <header class="mobile-page-header"><h1>Menu</h1><button type="button" data-mobile-menu-action="chartSettingsBtn" aria-label="Pengaturan"><svg aria-hidden="true"><use href="#i-settings"/></svg></button></header>

@@ -2,6 +2,7 @@ import {favoriteWheel,supportsTimeframe,nativeQuote,tfLabel,CURRENCIES,readRate,
 import {TOOL_CATALOG} from './drawing-model.js';
 import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js';
 import {HUB_LAYOUT,HUB_BROKER,HUB_SECTIONS} from './analysis-hub-model.js';
+import {mountExplore} from './mobile-explore.js';
 import {PAPER_DEFAULT_BALANCE,PAPER_LEVERAGES,unrealizedPnl} from './paper-trading.js';
 const $=id=>document.getElementById(id);
 export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
@@ -44,7 +45,7 @@ function wheel(root,{items,selected,label,choose,open}){
 export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,connectBroker,symbolDetail,technical}){
  let pairWheel,tfWheel,display=null,quote=null,quoteRequest=0,quoteAbort=null,lastSymbol='',installed=false,queued=false,previousMobile=false,fxCache=new Map();
  const prefs=()=>ui.exportPrefs();
- let page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
+ let explore=null,page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
  const favoritesOpen=()=>prefs().showDrawingFavorites;
  const svg=id=>'<svg aria-hidden="true"><use href="#i-'+esc(id)+'"/></svg>';
  function updateWatchCount(){
@@ -66,7 +67,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(!exploreItems.length&&!exploreLoading&&!status.textContent)status.textContent='Tidak ada simbol.';
  }
  async function loadExplore(append=false){
-  if(page!=='explore')return;const seq=++exploreSeq;exploreController?.abort();exploreController=new AbortController();exploreLoading=true;
+  if(page!=='explore'||$('exploreAll')?.classList.contains('hidden'))return;const seq=++exploreSeq;exploreController?.abort();exploreController=new AbortController();exploreLoading=true;
   if(!append){exploreItems=[];exploreOffset=0;exploreTotal=0}
   const status=$('mobileExploreStatus');status.textContent='Memuat katalog…';fillExplore();
   try{
@@ -112,14 +113,14 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  function schedule(){if(!queued){queued=true;queueMicrotask(()=>{queued=false;render()})}}
  function nav(name){document.querySelectorAll('[data-mobile-nav]').forEach(b=>{const active=b.dataset.mobileNav===name;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}
  function changePage(name,save=true){
-  const next=shellRoute(name);if(page==='explore'&&name!=='explore'){exploreSeq++;exploreController?.abort();clearTimeout(exploreTimer)}
+  const next=shellRoute(name);if(page==='explore'&&name!=='explore'){exploreSeq++;exploreController?.abort();clearTimeout(exploreTimer);explore?.leave()}
   pairWheel?.cancel();tfWheel?.cancel();page=next.page;$('app').dataset.mobilePage=page;
   $('mobileExplorePage').classList.toggle('hidden',page!=='explore');$('mobileMenuPage').classList.toggle('hidden',page!=='menu');
   $('app').classList.remove('mobile-focus');$('mobileChartToolbar').querySelector('[data-mobile-action="focus"]')?.setAttribute('aria-pressed','false');
   $('bottomPanel').classList.add('collapsed');
   if(next.sidebar){setRight(next.sidebar,true);$('rightTitle').textContent=next.sidebar==='watchlist'?'Daftar Pantau':next.sidebar==='objects'?'Object tree':'Alert';updateWatchCount()}
   else{$('rightbar').classList.remove('expanded');$('rightbar').classList.add('shrunk');if(save){ui.setLayout('sidebarCollapsed',true);ui.setLayout('panelCollapsed',true)}}
-  nav(next.tab);renderToolStrip();refreshMenu();if(page==='explore')void loadExplore();if(page==='chart'){requestAnimationFrame(()=>{chart.resize();pairWheel.render(true);tfWheel.render(true)})}
+  nav(next.tab);renderToolStrip();refreshMenu();if(page==='explore')explore?.open();if(page==='chart'){requestAnimationFrame(()=>{chart.resize();pairWheel.render(true);tfWheel.render(true)})}
  }
  function showChart(save=true){changePage('chart',save)}
  function showSidebar(name){changePage(name)}
@@ -235,6 +236,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileWatchFilters').onclick=e=>{const b=e.target.closest('[data-watch-filter]');if(!b)return;watchFilter=b.dataset.watchFilter;for(const el of $('mobileWatchFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));updateWatchCount()};
   $('mobileExploreFilters').onclick=e=>{const b=e.target.closest('[data-explore-provider]');if(!b)return;exploreProvider=b.dataset.exploreProvider;for(const el of $('mobileExploreFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));void loadExplore()};
   $('mobileExploreSearch').oninput=()=>{clearTimeout(exploreTimer);exploreSeq++;exploreController?.abort();exploreTimer=setTimeout(()=>loadExplore(),260)};
+  explore=mountExplore({onOpenSymbol:id=>{updateSymbol(id);showChart()},onBroker:()=>connectBroker?.(),onAllSymbols:()=>{void loadExplore();setTimeout(()=>$('mobileExploreSearch')?.focus({preventScroll:true}),60)},isActive:()=>page==='explore'});
   $('mobileExploreRefresh').onclick=()=>loadExplore();$('mobileExploreMore').onclick=()=>{if(!exploreLoading)void loadExplore(true)};
   $('mobileExploreResults').onclick=e=>{const save=e.target.closest('[data-explore-save]'),open=e.target.closest('[data-explore-open]');if(save){const id=save.dataset.exploreSave;if(state.watchlist.includes(id)){toast('Simbol sudah di daftar pantau');return}if(state.watchlist.length>=60){toast('Maksimal 60 simbol','error');return}state.watchlist.push(id);persist();renderWatchlist();void refreshTickers();fillExplore();toast('Simbol ditambahkan','success')}else if(open){updateSymbol(open.dataset.exploreOpen);showChart()}};
   $('mobileMenuPage').onclick=e=>{const b=e.target.closest('[data-mobile-menu-action]');if(b)menuAction(b.dataset.mobileMenuAction)};
