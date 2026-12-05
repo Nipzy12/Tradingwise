@@ -43,6 +43,14 @@ try{
  const dims=await page.evaluate(()=>({w:innerWidth,doc:document.documentElement.scrollWidth,toolbar:document.querySelector('#mobileActions').scrollWidth,visible:document.querySelector('#mobileActions').clientWidth}));
  assert.equal(dims.w,393);assert.ok(dims.doc<=393);assert.ok(dims.toolbar>dims.visible);
  await snap('01-chart');
+ assert.equal(await page.locator('#chartNavPill').isVisible(),false,'desktop nav pill stays hidden on mobile');
+ // Pusat analisa → Tipe chart opens the full 21-type list in the sheet.
+ await tap('[data-mobile-action=analysis]');await visible('#analysisHub');await tap('[data-hub-action=chartTypeBtn]');
+ await page.locator('#modalBody .chart-type-list').waitFor({state:'visible'});assert.equal(await page.locator('#modalBody [data-chart-type]').count(),21,'mobile sheet lists 21 chart types');
+ await tap('#modalBody [data-chart-type=heikin]');await page.waitForTimeout(150);
+ await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=chartTypeBtn]');
+ assert.equal(await page.locator('#modalBody [aria-checked=true]').getAttribute('data-chart-type'),'heikin','mobile choice applied');
+ await tap('#modalBody [data-chart-type=candles]');await page.waitForTimeout(150);
  await tap('[data-mobile-nav=watchlist]');await visible('#watchlistView');assert.equal(await page.locator('#mobileChartToolbar').isVisible(),false);
  await tap('[data-watch-filter=FAVORITES]');assert.equal(await page.locator('#watchRows .watch-row:not(.mobile-filter-hidden)').count(),2);
  await snap('02-watchlist');await tap('[data-watch-filter=ALL]');
@@ -334,9 +342,141 @@ try{
   for(let i=0;i<3;i++){await hist.evaluate(()=>{const ts=window.__twChart.timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:2,to:2+(r.to-r.from)})});await hist.waitForTimeout(700)}
   const h2=await histState();assert.equal(h2.bars,1801,'stops at the first available candle');
   assert.equal(klineCalls.filter(c=>c.endTime).length,3,'empty page sets hasMoreHistory=false (no further requests)');
+  // Live ticks keep updating derived chart types (Heikin Ashi via series.update, Renko via throttled rebuild).
+  await hist.locator('#chartTypeBtn').click();await hist.locator('#chartTypeMenu [data-chart-type=renko]').click();await hist.waitForTimeout(200);
+  const bricks0=await hist.evaluate(()=>window.__twMain.data().length);
+  await hist.evaluate(t=>{const s=window.__twSockets.at(-1);s.onmessage?.({data:JSON.stringify({e:'kline',s:'BTCUSDT',k:{t:t*1000,i:'1h',o:'63000',h:'90000',l:'62000',c:'90000',v:'9',x:false}})})},h0.last);
+  await hist.waitForFunction(n=>window.__twMain.data().length>n,bricks0,{timeout:3000});
+  await hist.locator('#chartTypeBtn').click();await hist.locator('#chartTypeMenu [data-chart-type=candles]').click();await hist.waitForTimeout(200);
+  assert.equal(await hist.evaluate(()=>window.__twMain.data().at(-1).close),90000,'candles show the live tick after switching back');
   console.log('Infinite history QA passed: 500 → 1500 → 1801 bars, view kept, live tick after merge, paging stops at the oldest candle.');
  }else console.log('Infinite history QA skipped: chart did not route to Binance ('+h0.label+')');
  assert.deepEqual(histErrors,[],'no JavaScript exceptions during history paging');
  await hist.close();
+ {// Chart power tools (navigation pill, chart types, economic badges, multi-chart layout) on the desktop fixture.
+ const tools=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ await tools.addInitScript(()=>{
+  window.__twCharts=[];let L;
+  Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}});
+ });
+ const toolErrors=[];tools.on('pageerror',e=>toolErrors.push(e.message));
+ const snapTools=name=>tools.screenshot({path:resolve(out,'tools-'+name+'.png')});
+ await tools.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ // Mocked /api/calendar for the badge checks (same shape as the live endpoint).
+ const calNow=Math.floor(Date.now()/1000/3600)*3600-7200;
+ await tools.route(/\/api\/calendar/,route=>route.fulfill({contentType:'application/json',body:JSON.stringify({updatedAt:Date.now()/1000,source:'QA mock',items:[
+  {time:calNow,currency:'USD',impact:'High',title:'Non-Farm Employment Change (QA mock)',actual:'254K',forecast:'147K',previous:'159K'},
+  {time:calNow+60,currency:'USD',impact:'Medium',title:'Unemployment Rate (QA mock)',actual:'4.2%',forecast:'4.1%',previous:'4.1%'},
+  {time:calNow,currency:'EUR',impact:'High',title:'ECB Press Conference (QA mock)'},
+  {time:calNow-86400,currency:'USD',impact:'Low',title:'Low impact (QA mock)'}]})}));
+ await tools.goto(base);
+ await tools.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
+ // Phase A: floating navigation pill fades in on hover and drives the time scale.
+ assert.equal(await tools.locator('#chartNavPill').evaluate(e=>getComputedStyle(e).opacity),'0','nav pill hidden until hover');
+ const stageBox=await tools.locator('#chartStage').boundingBox();
+ await tools.mouse.move(stageBox.x+stageBox.width*.4,stageBox.y+stageBox.height*.5);
+ await tools.waitForFunction(()=>document.querySelector('#chartNavPill').classList.contains('visible'));
+ const navBox=await tools.locator('#chartNavPill').boundingBox();
+ assert.ok(navBox.y+navBox.height<stageBox.y+stageBox.height-20,'pill above the time axis');
+ assert.ok(Math.abs((navBox.x+navBox.width/2)-(stageBox.x+(stageBox.width-66)/2))<40,'pill centred on the plot area');
+ const mainRange=async()=>{await tools.waitForTimeout(120);return tools.evaluate(()=>window.__twCharts[0].timeScale().getVisibleLogicalRange())};
+ const r0=await mainRange();
+ await tools.locator('[data-chart-nav=in]').click();const r1=await mainRange();
+ assert.ok((r1.to-r1.from)<(r0.to-r0.from)-1,'zoom in narrows the visible span');
+ await tools.locator('[data-chart-nav=out]').click();await tools.locator('[data-chart-nav=out]').click();const r2=await mainRange();
+ assert.ok((r2.to-r2.from)>(r1.to-r1.from)+1,'zoom out widens the visible span');
+ await tools.locator('[data-chart-nav=left]').click();const r3=await mainRange();
+ assert.ok(r3.to<r2.to-0.5,'scroll left moves the view to older bars');
+ await tools.locator('[data-chart-nav=right]').click();const r4=await mainRange();assert.ok(r4.to>r3.to+0.5,'scroll right');
+ await tools.locator('[data-chart-nav=reset]').click();const r5=await mainRange();
+ assert.ok(Math.abs(r5.to-r0.to)<1.5,'reset returns to the newest bars');
+ await tools.mouse.move(5,5);await tools.waitForTimeout(600);
+ assert.equal(await tools.locator('#chartNavPill').evaluate(e=>e.classList.contains('visible')),false,'nav pill fades out when the mouse leaves');
+ console.log('Chart nav QA passed: pill hover fade, centred above time axis, zoom/scroll/reset clicks.');
+ // Phase B: chart type menu — 21 types in 5 groups with mini icons; every type renders without page errors.
+ await tools.locator('#chartTypeBtn').click();await tools.locator('#chartTypeMenu').waitFor({state:'visible'});
+ assert.equal(await tools.locator('#chartTypeMenu [data-chart-type]').count(),21,'21 chart types');
+ assert.equal(await tools.locator('#chartTypeMenu hr').count(),4,'4 dividers between 5 groups');
+ assert.equal(await tools.locator('#chartTypeMenu [data-chart-type] svg').count(),21,'mini icon per type');
+ assert.equal(await tools.locator('#chartTypeMenu [aria-checked=true]').getAttribute('data-chart-type'),'candles','Candle is the default');
+ await tools.keyboard.press('Escape');
+ const expectKind={bars:'Bar',highlow:'Bar',candles:'Candlestick',hollow:'Candlestick',volcandles:'Candlestick',footprint:'Candlestick',tpo:'Candlestick',svp:'Candlestick',heikin:'Candlestick',renko:'Candlestick',linebreak:'Candlestick',range:'Candlestick',line:'Line',linemarkers:'Line',step:'Line',hlcarea:'Line',kagi:'Line',pnf:'Line',area:'Area',baseline:'Baseline',columns:'Histogram'};
+ const types=await tools.locator('#chartTypeMenu [data-chart-type]').evaluateAll(els=>els.map(e=>e.dataset.chartType));
+ const barsCount=await tools.evaluate(()=>window.__twCharts[0].panes()[0].getSeries().reduce((m,s)=>Math.max(m,s.data().length),0));
+ for(const type of types){
+  await tools.locator('#chartTypeBtn').click();await tools.locator(`#chartTypeMenu [data-chart-type=${type}]`).click();await tools.waitForTimeout(150);
+  const info=await tools.evaluate(()=>{const ss=window.__twCharts[0].panes()[0].getSeries();return {kinds:ss.map(s=>s.seriesType()),lens:ss.map(s=>s.data().length),notice:document.querySelector('.chart-type-notice:not(.hidden)')?.textContent||'',nontime:document.querySelector('#chartStage').classList.contains('chart-nontime')}});
+  assert.ok(info.kinds.includes(expectKind[type]),type+' uses a '+expectKind[type]+' series ('+info.kinds+')');
+  assert.ok(Math.max(...info.lens)>0,type+' has data');
+  if(['renko','linebreak','kagi','pnf','range'].includes(type)){assert.equal(info.nontime,true,type+' marks the chart as non-time');assert.equal(info.kinds.length,1,type+' hides time-based indicator series');assert.ok(/tidak ditampilkan/.test(info.notice),type+' notice')}
+  else assert.equal(info.nontime,false,type+' stays time-based');
+  if(['footprint','tpo','svp'].includes(type))assert.ok(/perkiraan/.test(info.notice),type+' labelled as estimate');
+  if(['candles','hollow','bars','line','heikin'].includes(type))assert.equal(Math.max(...info.lens),barsCount,type+' keeps one point per candle');
+ }
+ await tools.locator('#chartTypeBtn').click();await tools.locator('#chartTypeMenu [data-chart-type=candles]').click();await tools.waitForTimeout(150);
+ assert.ok(await tools.evaluate(()=>window.__twCharts[0].panes()[0].getSeries().length)>1,'indicators come back on Candle');
+ assert.deepEqual(toolErrors,[],'no JavaScript exceptions while switching 21 chart types');
+ console.log('Chart type QA passed: 21 types in 5 groups with icons, each renders; brick types hide time-based overlays; estimates labelled.');
+ // Phase C: economic news badge from the mocked calendar; popover; "Lihat seluruh" opens the Kalender panel.
+ const badge=tools.locator('#econBadges .econ-badge');await badge.first().waitFor({state:'visible',timeout:5000});
+ assert.equal(await badge.count(),1,'USD High + Medium in one bar → one badge; EUR / Low filtered for BTC');
+ assert.equal(await badge.first().innerText(),'2');assert.ok(await badge.first().evaluate(e=>e.classList.contains('econ-high')),'highest impact wins');
+ const bb=await badge.first().boundingBox(),axisTop=await tools.evaluate(()=>{const st=document.querySelector('#chartStage').getBoundingClientRect();return st.bottom-window.__twCharts[0].timeScale().height()});
+ assert.ok(bb.y+bb.height<=axisTop+1&&bb.y+bb.height>axisTop-20,'badge sits just above the time axis');
+ const x0=bb.x;await tools.mouse.move(stageBox.x+stageBox.width*.4,stageBox.y+stageBox.height*.5);await tools.locator('#chartNavPill [data-chart-nav=out]').click();await tools.waitForTimeout(150);
+ assert.notEqual(Math.round((await badge.first().boundingBox()).x),Math.round(x0),'badge follows zoom');
+ await badge.first().click();await tools.locator('#econPopover').waitFor({state:'visible'});
+ assert.equal(await tools.locator('#econPopover .econ-ev').count(),2);assert.match(await tools.locator('#econPopover').innerText(),/Peristiwa ekonomi[\s\S]*Aktual[\s\S]*Prakiraan[\s\S]*Sebelumnya/);
+ await tools.locator('#econPopover .econ-all').click();await tools.waitForTimeout(150);
+ assert.equal(await tools.locator('#calendarView').isVisible(),true,'Lihat seluruh peristiwa ekonomi opens the Kalender panel');
+ await tools.locator('#chartTypeBtn').click();await tools.locator('#chartTypeMenu [data-chart-type=renko]').click();await tools.waitForTimeout(150);
+ assert.equal(await badge.count()===0||!(await badge.first().isVisible()),true,'badges hidden on Renko');
+ await tools.locator('#chartTypeBtn').click();await tools.locator('#chartTypeMenu [data-chart-type=candles]').click();await tools.waitForTimeout(150);
+ assert.deepEqual(toolErrors,[],'no JavaScript exceptions with economic badges');
+ console.log('Econ badge QA passed: mocked calendar → 1 badge (2 events, high), above axis, follows zoom, popover, opens Kalender, hidden on Renko.');
+ // Phase D: multi-chart layout dropdown, 4 panels with own feeds, crosshair sync by time, back to 1 cleans up.
+ await tools.locator('#layoutBtn').click();await tools.locator('#layoutMenu').waitFor({state:'visible'});
+ assert.equal(await tools.locator('#layoutMenu [data-layout]').count(),11,'layouts 1, 2×2, 3×4, 4×2, 6, 8');
+ assert.match(await tools.locator('#layoutMenu').innerText(),/SINKRONISASI PADA LAYOUT[\s\S]*Simbol[\s\S]*Interval[\s\S]*Crosshair[\s\S]*Waktu[\s\S]*Rentang tanggal/);
+ assert.equal(await tools.locator('#layoutMenu [data-layout] svg rect').count(),1+2+2+3*4+4*2+6+8,'mini previews draw one square per panel');
+ assert.equal(await tools.locator('#layoutMenu [data-sync=crosshair]').isChecked(),true,'crosshair sync on by default');
+ const chartsBefore=await tools.evaluate(()=>window.__twCharts.length);
+ await tools.locator('#layoutMenu [data-layout="4"]').click();
+ await tools.waitForFunction(()=>document.querySelectorAll('#chartGrid .chart-cell').length===4);
+ await tools.keyboard.press('Escape');
+ assert.equal(await tools.evaluate(()=>window.__twCharts.length)-chartsBefore,3,'3 extra chart instances');
+ await tools.waitForFunction(()=>window.__twCharts.slice(-3).every(c=>c.panes()[0].getSeries()[0]?.data().length>0),null,{timeout:8000});
+ const cells=await tools.evaluate(()=>[...document.querySelectorAll('#chartGrid .chart-cell')].map(c=>{const r=c.getBoundingClientRect();return {w:r.width,h:r.height,canvases:c.querySelectorAll('canvas').length}}));
+ assert.ok(cells.every(c=>c.w>300&&c.h>150&&c.canvases>=2),'4 visible panels with chart canvases '+JSON.stringify(cells));
+ // crosshair sync: hovering the main chart moves the crosshair of the other panels to the same time
+ await tools.evaluate(()=>{window.__xh=[];window.__twCharts.slice(-3).forEach((c,i)=>{const set=c.setCrosshairPosition.bind(c);c.setCrosshairPosition=(price,time,series)=>{window.__xh.push({i,time,price});return set(price,time,series)}})});
+ const main=await tools.locator('#chartStage').boundingBox();await tools.mouse.move(main.x+main.width*.6,main.y+main.height*.5);await tools.mouse.move(main.x+main.width*.62,main.y+main.height*.5);await tools.waitForTimeout(250);
+ const xh=await tools.evaluate(()=>window.__xh);
+ assert.ok([0,1,2].every(i=>xh.some(e=>e.i===i&&e.time&&Number.isFinite(e.price))),'crosshair synced to all 3 panels '+JSON.stringify(xh.slice(-6)));
+ assert.ok(xh.at(-1).time>0,'synced time');
+ await snapTools('layout-4-crosshair');
+ // click panel 2 → active; changing interval only changes that panel
+ const cell2=await tools.locator('#chartGrid .chart-cell[data-panel="1"]').boundingBox();await tools.mouse.click(cell2.x+cell2.width*.5,cell2.y+cell2.height*.4);
+ assert.ok(await tools.locator('#chartGrid .chart-cell[data-panel="1"]').evaluate(e=>e.classList.contains('active')),'panel 2 active');
+ const mainTf=await tools.evaluate(()=>document.querySelector('.tf.active')?.dataset.tf||'');
+ const other=['15m','4h'].find(t=>t!==mainTf);await tools.evaluate(t=>document.querySelector('.tf[data-tf="'+t+'"]')?.click(),other);
+ await tools.waitForFunction(t=>document.querySelector('#chartGrid .chart-cell[data-panel="1"] .chart-panel-label')?.textContent.includes(t),other,{timeout:5000});
+ assert.equal(await tools.evaluate(()=>document.querySelector('.tf.active')?.dataset.tf||''),mainTf,'main chart interval unchanged');
+ // Waktu sync: scrolling the main chart moves the right edge of a same-interval panel to the same time.
+ await tools.locator('#layoutBtn').click();await tools.locator('#layoutMenu [data-sync=time]').check({force:true});await tools.keyboard.press('Escape');
+ await tools.locator('#chartGrid .chart-cell[data-panel="0"]').click({position:{x:200,y:200}});
+ await tools.evaluate(()=>{const ts=window.__twCharts[0].timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:r.from-40,to:r.to-40})});await tools.waitForTimeout(300);
+ const edge=await tools.evaluate(()=>{const n=window.__twCharts.length,a=window.__twCharts[0].timeScale().getVisibleRange(),b=window.__twCharts[n-1].timeScale().getVisibleRange();return {a:a?.to,b:b?.to}});
+ assert.ok(edge.a&&Math.abs(edge.a-edge.b)<=3600,'Waktu sync aligns right edges '+JSON.stringify(edge));
+ await tools.locator('#layoutBtn').click();await tools.locator('#layoutMenu [data-sync=time]').uncheck({force:true});await tools.keyboard.press('Escape');
+ await tools.locator('#layoutBtn').click();await tools.locator('#layoutMenu [data-layout="1"]').click();await tools.keyboard.press('Escape');
+ await tools.waitForFunction(()=>document.querySelectorAll('#chartGrid .chart-cell').length===1);
+ assert.equal(await tools.evaluate(()=>document.querySelectorAll('.chart-panel-stage').length),0,'extra panels removed');
+ assert.equal(await tools.evaluate(()=>document.querySelectorAll('#chartGrid canvas').length===document.querySelectorAll('#chartStage canvas').length),true,'only the main chart canvases remain');
+ assert.deepEqual(toolErrors,[],'no JavaScript exceptions in multi-chart');
+ console.log('Multi-chart QA passed: 11 layouts with previews + 5 sync toggles, layout 4 → 4 charts with data, crosshair sync, active panel interval, back to 1 cleans up.');
+ assert.deepEqual(toolErrors,[],'no JavaScript exceptions in chart power tools');
+ await tools.close();
+ }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

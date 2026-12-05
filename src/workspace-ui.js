@@ -1,5 +1,6 @@
 // Tradingwise v0.8: interactive favorites, layout and chart preferences.
 // Private OAuth credentials are not part of this module.
+import {normalizeChartLayout,normalizeLayoutSync} from './chart-layouts.js';
 import {
  readUiPreferences, writeUiPreferences, normalizeUiPreferences, normalizeBarRatio,
  toggleFavorite, hasFavorite, orderWatchlist, TIMEFRAMES, DEFAULT_UI_PREFS
@@ -27,6 +28,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   el('chartLegend')?.classList.toggle('hidden',!prefs.settings.legend);
   document.querySelector('.chart-watermark')?.classList.toggle('hidden',!prefs.settings.watermark);
   el('favoritesBar')?.classList.toggle('hidden',!prefs.showFavoritesBar);
+  el('chartStage')?.classList.toggle('econ-off',!prefs.showEconBadges);
   render();
  }
  function render(){
@@ -143,6 +145,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
    '<label>Bearish <input data-chart-pref="downColor" type="color" value="'+s.downColor+'"></label>'+
    '</div><h4>Workspace</h4><div class="settings-group">'+
    '<label>Toolbar favorit <input data-ui-pref="showFavoritesBar" type="checkbox" '+(prefs.showFavoritesBar?'checked':'')+'></label>'+
+   '<label>Badge berita ekonomi <input data-ui-pref="showEconBadges" type="checkbox" '+(prefs.showEconBadges?'checked':'')+'></label>'+
    '</div><p class="settings-note">Perubahan tersimpan otomatis di browser. Pilihan warna hanya mengubah tampilan; data OHLC tetap dari provider.</p>'+
    '<div class="modal-actions"><button class="mini-btn" id="chartSettingsReset">Reset default</button><button class="primary-tiny" id="chartSettingsDone">Selesai</button></div></div>';
   openModal('Chart Settings',html,root=>{
@@ -150,7 +153,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
     const t=e.target,key=t.dataset.chartPref;
     if(!key&&!t.dataset.uiPref)return;
     if(key){prefs.settings[key]=t.type==='checkbox'?t.checked:t.type==='range'?Number(t.value):t.value}
-    else prefs.showFavoritesBar=t.checked;
+    else if(['showFavoritesBar','showEconBadges'].includes(t.dataset.uiPref))prefs[t.dataset.uiPref]=t.checked;
     save();apply();
    };
    root.onchange=root.oninput;
@@ -194,6 +197,8 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   if(key==='rightPanel'){prefs.rightPanel=normalizeRightPanel(value);save();return}
   if(key==='mobileDrawBar'||key==='desktopDrawBar'){prefs[key]=normalizeBarRatio(value);save();return}
   if(key==='calendarFilters'){prefs.calendarFilters=normalizeCalendarFilters(value);save();return}
+  if(key==='chartLayout'){prefs.chartLayout=normalizeChartLayout(value);save();return}
+  if(key==='layoutSync'){prefs.layoutSync=normalizeLayoutSync(value);save();return}
   if(key==='dataSource'){prefs.dataSource=['auto','binance','deriv','biquote'].includes(value)?value:'auto';save();return}
   if(!['sidebarCollapsed','panelCollapsed'].includes(key))return;
   prefs[key]=Boolean(value);save();

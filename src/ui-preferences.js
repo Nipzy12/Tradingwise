@@ -2,6 +2,7 @@
 // All preferences are per-browser; no secrets or broker OAuth data are persisted here.
 export const UI_PREF_KEY='tradingwise-ui-v08';
 const symbolPattern=/^(?:BINANCE|BIQUOTE):[A-Z0-9_.-]{1,64}$|^CTRADER:\d{1,20}:\d{1,20}$/;
+import {DEFAULT_LAYOUT_SYNC,normalizeChartLayout,normalizeLayoutSync} from './chart-layouts.js';
 import {TOOL_IDS} from './drawing-model.js';
 import {normalizeRightPanel,DEFAULT_RIGHT_PANEL} from './right-panels-model.js';
 import {normalizeCalendarFilters,DEFAULT_CAL_FILTERS} from './calendar-panel-model.js';
@@ -21,6 +22,9 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  },
  watchlistSort:'manual',
  showFavoritesBar:false,
+ showEconBadges:true,
+ chartLayout:'1',
+ layoutSync:DEFAULT_LAYOUT_SYNC,
  panelCollapsed:true,
  sidebarCollapsed:false,
  rightPanel:DEFAULT_RIGHT_PANEL,
@@ -69,6 +73,9 @@ export function normalizeUiPreferences(input={}){
   // v2: the floating favorites bar is hidden by default (user request 2026-12-05); it can be re-enabled in Chart Settings.
   favoritesBarVersion:2,
   showFavoritesBar:raw.favoritesBarVersion===2?bool(raw.showFavoritesBar,false):false,
+  showEconBadges:bool(raw.showEconBadges,true),
+  chartLayout:normalizeChartLayout(raw.chartLayout),
+  layoutSync:normalizeLayoutSync(raw.layoutSync),
   panelCollapsed:bool(raw.panelCollapsed,true),
   sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
   rightPanel:normalizeRightPanel(raw.rightPanel),
