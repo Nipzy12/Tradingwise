@@ -10,6 +10,9 @@ export class ChartEngine{
   this.engine.init();
  }
  setCandles(candles,{fit=true}={}){this.candles=candles;this.engine.setCandles(candles,fit);}
+ // Older bars were prepended (infinite scroll): redraw without moving the user's view or zoom.
+ prependCandles(candles,added){this.candles=candles;if(this.engine.prependCandles)this.engine.prependCandles(candles,added);else this.engine.setCandles(candles,false)}
+ visibleLogicalRange(){try{return this.engine.chart?.timeScale().getVisibleLogicalRange()??null}catch{return null}}
  // Live tick on the forming candle: series.update() instead of a full setData.
  get canUpdateLast(){return typeof this.engine.updateLast==='function'}
  updateLast(){this.engine.updateLast?.()}
@@ -41,9 +44,17 @@ class LWChart{
   this.chart=L.createChart(this.host,{autoSize:true,layout:{background:{type:'solid',color:t.background},textColor:t.text,fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,Ubuntu,sans-serif",fontSize:12},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border,scaleMargins:{top:.10,bottom:.06}},timeScale:{borderColor:t.border,timeVisible:true,secondsVisible:false,rightOffset:7,barSpacing:8},crosshair:{mode:L.CrosshairMode?.Normal??0,vertLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label},horzLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label}},handleScroll:true,handleScale:true});
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
-  this.chart.timeScale().subscribeVisibleLogicalRangeChange(()=>this.onVisible?.());
+  this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>this.onVisible?.(range));
  }
  setCandles(candles,fit){const d=toSeriesData(candles,this.outer.type);this.main.setData(d);if(fit)this.fit();}
+ prependCandles(candles,added){
+  const scale=this.chart.timeScale(),before=scale.getVisibleLogicalRange();
+  this.setCandles(candles,false);
+  if(!before||!added)return;
+  // Keep the same bars on screen: logical indexes moved right by `added`. Only shift if the library kept the old numbers.
+  const after=scale.getVisibleLogicalRange();
+  if(!after||Math.abs(after.from-before.from)<.5)scale.setVisibleLogicalRange({from:before.from+added,to:before.to+added});
+ }
  updateLast(){const d=toSeriesData(this.outer.candles,this.outer.type).at(-1);if(!d)return;try{this.main.update(d)}catch{this.setCandles(this.outer.candles,false)}}
  setLines(lines){
   const L=window.LightweightCharts;
