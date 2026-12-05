@@ -1,7 +1,7 @@
 // Tradingwise v0.8: interactive favorites, layout and chart preferences.
 // Private OAuth credentials are not part of this module.
 import {
- readUiPreferences, writeUiPreferences, normalizeUiPreferences,
+ readUiPreferences, writeUiPreferences, normalizeUiPreferences, normalizeBarRatio,
  toggleFavorite, hasFavorite, orderWatchlist, TIMEFRAMES, DEFAULT_UI_PREFS
 } from './ui-preferences.js';
 import {TOOL_CATALOG,isVariablePath} from './drawing-model.js';
@@ -191,6 +191,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  }
  function setLayout(key,value){
   if(key==='rightPanel'){prefs.rightPanel=normalizeRightPanel(value);save();return}
+  if(key==='mobileDrawBar'){prefs.mobileDrawBar=normalizeBarRatio(value);save();return}
   if(!['sidebarCollapsed','panelCollapsed'].includes(key))return;
   prefs[key]=Boolean(value);save();
  }

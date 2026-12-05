@@ -22,12 +22,15 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  showFavoritesBar:true,
  panelCollapsed:true,
  sidebarCollapsed:false,
- rightPanel:DEFAULT_RIGHT_PANEL
+ rightPanel:DEFAULT_RIGHT_PANEL,
+ mobileDrawBar:null
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
  return [...new Set(items.filter(x=>typeof x==='string'&&validate(x)))].slice(0,max);
 };
+// Mobile floating drawing toolbar position, 0..1 of the free space in the chart (null = automatic).
+export function normalizeBarRatio(v){if(!v||typeof v!=='object')return null;const x=Number(v.x),y=Number(v.y);return Number.isFinite(x)&&Number.isFinite(y)?{x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}:null}
 const bool=(value,fallback)=>typeof value==='boolean'?value:fallback;
 const numeric=(value,fallback,min,max)=>typeof value==='number'&&Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback;
 const color=(value,fallback)=>typeof value==='string'&&/^#[0-9a-fA-F]{6}$/.test(value)?value.toLowerCase():fallback;
@@ -62,7 +65,8 @@ export function normalizeUiPreferences(input={}){
   showFavoritesBar:bool(raw.showFavoritesBar,true),
   panelCollapsed:bool(raw.panelCollapsed,true),
   sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
-  rightPanel:normalizeRightPanel(raw.rightPanel)
+  rightPanel:normalizeRightPanel(raw.rightPanel),
+  mobileDrawBar:normalizeBarRatio(raw.mobileDrawBar)
  };
 }
 export function readUiPreferences(storage){

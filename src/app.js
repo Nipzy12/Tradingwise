@@ -7,6 +7,7 @@ import {CATALOG,indicatorLines,ema as emaSeries} from './indicators.js';
 import {ChartEngine} from './chart.js';
 import {CHART_TYPES} from './chart-display.js';
 import {DrawingLayer} from './drawings.js';
+import {mountMobileDrawing} from './mobile-drawing.js';
 import {TOOL_CATALOG} from './drawing-model.js';
 import {openDrawingProperties,composeChartSnapshot} from './drawing-ui.js';
 import {EXAMPLE,compilePineSubset} from './pine.js';
@@ -41,6 +42,8 @@ const ui=mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,per
 const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper:{account:()=>state.paper,priceOf:symbol=>paperPrice(symbol),summary:()=>accountSummary(state.paper,paperPrice),open:order=>paperOpen(order),close:id=>paperClose(id),reset:()=>paperReset(),format:(n,symbol)=>displayNum(n,symbol)},connectBroker:()=>connectBroker(),symbolDetail:()=>symbolDetailModal(),technical:()=>technicalModal()});
 drawingLayer.onSelect=renderObjects;
 drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeModal,toast});
+// Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
+mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click()});
 const smcOverlay=new SMCOverlay(chart,$('smcOverlay'));
 chart.engine.onVisible=()=>{drawingLayer.render();smcOverlay.render()};
 function chartKey(){return `${state.symbol}:${state.tf}`}
@@ -153,10 +156,13 @@ function openHotSymbol(id){if(!id)return;hydrateMarketInfo([id]).then(()=>{rende
 function setPanel(name){state.panel=name;document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',x.dataset.panel===name));for(const id of ['pine','tester','trade'])$('pane'+id[0].toUpperCase()+id.slice(1)).classList.toggle('hidden',id!==name);$('bottomPanel').classList.remove('collapsed');ui.setLayout('panelCollapsed',false)}
 function openModal(title,html,setup){const body=$('modalBody'),back=$('modalBackdrop');body.onclick=null;body.onchange=null;body.innerHTML=html;$('modalTitle').textContent=title;back.dataset.sheet=body.querySelector('#drawingPaletteV2')?'drawing-grid':body.querySelector('#symbolSearch,#indicatorSearch')?'search':body.querySelector('#analysisHub,#paperSheet')?'hub':body.querySelector('#drawingToolSearch')?'tools':'default';back.classList.remove('hidden');body.scrollTop=0;$('modalBackdrop').querySelector('.modal').style.transform='';sheetHistoryOpen();setup?.(body);}
 // Android back button closes a mobile sheet: one history entry per open sheet, reused if still current.
-let sheetInHistory=false;
-function sheetHistoryOpen(){if(!isMobileLayout()||sheetInHistory)return;try{if(!history.state?.twSheet)history.pushState({...(history.state||{}),twSheet:true},'');sheetInHistory=true}catch{}}
-window.addEventListener('popstate',()=>{if(!sheetInHistory)return;sheetInHistory=false;if(!$('modalBackdrop').classList.contains('hidden'))closeModal()});
-function closeModal(){const body=$('modalBody');sheetInHistory=false;$('modalBackdrop').classList.add('hidden');body.onclick=null;body.onchange=null;body.innerHTML=''}
+// Android back closes a mobile sheet via one history entry. Closing the sheet any other way (×, backdrop, submit)
+// must drop that entry too, or the next back press is swallowed by a stale entry.
+let sheetInHistory=false,sheetPopPending=false;
+function sheetHistoryOpen(){if(!isMobileLayout()||sheetInHistory||sheetPopPending)return;try{if(!history.state?.twSheet)history.pushState({...(history.state||{}),twSheet:true},'');sheetInHistory=true}catch{}}
+window.twHistoryPending=()=>sheetPopPending;
+window.addEventListener('popstate',()=>{if(sheetPopPending){setTimeout(()=>{sheetPopPending=false;if(!$('modalBackdrop').classList.contains('hidden'))sheetHistoryOpen()},0);return}if(!sheetInHistory)return;sheetInHistory=false;if(!$('modalBackdrop').classList.contains('hidden'))closeModal()});
+function closeModal(){const body=$('modalBody');if(sheetInHistory&&history.state?.twSheet){sheetPopPending=true;try{history.back()}catch{sheetPopPending=false}}sheetInHistory=false;$('modalBackdrop').classList.add('hidden');body.onclick=null;body.onchange=null;body.innerHTML=''}
 function searchModal(mode='select'){
  openModal(mode==='add'?'Add to Watchlist':mode==='compare'?'Compare Symbol':'Symbol Search',`<div class="market-search-filters"><select id="symbolProvider"><option value="ALL">All providers</option><option value="BINANCE">Binance Spot</option><option value="BIQUOTE">Biquote</option><option value="CTRADER">cTrader (OAuth)</option><option value="FAVORITES">★ Favorit saya</option></select><input id="symbolSearch" class="modal-search" placeholder="Cari BTCUSDT, XAUUSD, nama, exchange..." autofocus></div><button type="button" class="mini-btn" id="ctraderConnect">Connect cTrader (read-only)</button><div class="market-search-info" id="symbolCount">Mengambil katalog simbol...</div><div id="symbolResults" class="modal-list"></div>`,()=>{
  const field=$('symbolSearch'),list=$('symbolResults'),filter=$('symbolProvider'),count=$('symbolCount');
