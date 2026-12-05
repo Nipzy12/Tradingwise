@@ -1,7 +1,8 @@
 // Tradingwise edge market gateway. Read-only, no simulated market data.
 import {MarketCatalog,DEFAULT_BASES,parseMarketId,validateInterval,readCandles,readTickers,candleFromBinance,tickFromBiquote,HotlistReader} from '../server/providers.mjs';
+import {BoardReader,NewsReader,CalendarReader,feedSwitches,BOARD_MAX} from '../server/explore-feeds.mjs';
 const catalog=new MarketCatalog({ttlMs:300000});
-let hotlists=null;
+let hotlists=null,board=null,news=null,calendar=null;
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const bases=env=>({...DEFAULT_BASES,...Object.fromEntries(Object.keys(DEFAULT_BASES).filter(k=>env[k]).map(k=>[k,env[k]]))});
 const bad=(message,status=400)=>reply({error:message},status);
@@ -27,6 +28,12 @@ async function market(path,params,env){
   hotlists??=new HotlistReader({catalog,bases:b});
   return reply(await hotlists.read({quote:params.get('quote'),limit:params.get('limit')}));
  }
+ if(path==='/api/market/board'){
+  const ids=(params.get('symbols')||'').split(',').filter(Boolean);if(!ids.length||ids.length>BOARD_MAX)return bad('1-'+BOARD_MAX+' symbols');
+  ids.forEach(parseMarketId);board??=new BoardReader({catalog,bases:b});return reply(await board.read({ids,spark:params.get('spark')!=='0'}));
+ }
+ if(path==='/api/market/news'){news??=new NewsReader({enabled:feedSwitches(env).news});return reply(await news.read({limit:params.get('limit')}))}
+ if(path==='/api/market/calendar'){calendar??=new CalendarReader({enabled:feedSwitches(env).calendar});return reply(await calendar.read())}
  return bad('Unknown API',404);
 }
 const send=(ws,o)=>{try{ws.send(JSON.stringify(o))}catch{}};

@@ -19,6 +19,9 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/market/symbols'){const provider=q.get('provider'),needle=(q.get('q')||'').toLowerCase(),filtered=items.filter(i=>(provider==='ALL'||provider===i.provider)&&(i.symbol+' '+i.name).toLowerCase().includes(needle));const offset=Number(q.get('offset')||0);return json({items:filtered.slice(offset,offset+Number(q.get('limit')||50)),total:filtered.length,counts:{BINANCE:1,BIQUOTE:3},errors:{}})}
  if(url.pathname==='/api/market/candles'){const id=q.get('symbol'),interval=sec[q.get('interval')]||86400,base=id.startsWith('BINANCE')?63000:id.includes('XAU')?3700:id.includes('JPY')?150:1.1,step=base/1000,now=Math.floor(Date.now()/1000/interval)*interval;return json({provider:id.split(':')[0],candles:Array.from({length:200},(_,i)=>{const open=base+step*(Math.sin(i/10)*12+i/8),close=open+step*Math.sin(i*1.4);return {time:now-(199-i)*interval,open,high:Math.max(open,close)+step,low:Math.min(open,close)-step,close,volume:100+i,isOpen:i===199}}),aggregated:false})}
  if(url.pathname==='/api/market/tickers'){return json({items:items.map((i,k)=>({id:i.id,price:[63000,3700,1.1,150][k],change:k-1,marketState:'open',stale:false,provider:i.provider}))})}
+ // Jelajahi board fixture: quotes for the requested ids (except a few left missing on purpose). News, calendar and
+ // hotlists stay unmocked (404) so the smoke covers the honest "Belum tersedia" path for sources that are not connected.
+ if(url.pathname==='/api/market/board'){const ids=(q.get('symbols')||'').split(',').filter(Boolean).slice(0,40),spark=q.get('spark')!=='0';return json({items:ids.filter(id=>!/HK50|AUS200/.test(id)).map((id,k)=>{const base=id.includes('XAU')?3790:id.includes('JPY')?150:id.includes('US500')?7296.32:10+k*3;return {id,price:base,change:(k%2?-1:1)*(0.5+k/10),marketState:id.startsWith('BIQUOTE:US')||id.includes('USD')&&!id.endsWith('USDT')?'closed':'open',stale:false,provider:id.split(':')[0],spark:spark?Array.from({length:24},(_,i)=>+(base*(1+Math.sin((i+k)/4)/80)).toFixed(4)):[]}}),missing:ids.filter(id=>/HK50|AUS200/.test(id)),errors:[]})}
  const file=resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
  if(!file.startsWith(root+'/')){res.writeHead(403);res.end();return}
  try{const data=await readFile(file);res.writeHead(200,{'content-type':({'.js':'text/javascript','.html':'text/html','.css':'text/css'}[extname(file)]||'application/octet-stream')});res.end(data)}catch{res.writeHead(404);res.end()}
@@ -158,8 +161,33 @@ try{
  await page.goBack();await page.locator('#mobileDrawBar').waitFor({state:'hidden'});await visible('#mobileActions');
  assert.equal(await page.locator('#mobileDrawModeBar').isVisible(),false,'drawing-mode bar closes after back');
  await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
- await tap('[data-mobile-nav=explore]');await visible('#mobileExplorePage');await page.waitForSelector('[data-explore-save="BIQUOTE:USDJPY"]');
- await tap('[data-explore-save="BIQUOTE:USDJPY"]');assert.equal(await page.locator('[data-explore-save="BIQUOTE:USDJPY"]').innerText(),'✓');await snap('07-explore');
+ await tap('[data-mobile-nav=explore]');await visible('#mobileExplorePage');await visible('#exploreHome');
+ // Jelajahi: Ikhtisar renders tabs, shortcuts and real board cards; sources without a connection say so honestly.
+ assert.deepEqual(await page.locator('#exploreTabs [data-explore-tab]').allInnerTexts(),['Ikhtisar','Saham','Crypto','Kontrak Berjangka','Forex','Obligasi','ETF','Ekonomi']);
+ assert.equal(await page.locator('#exploreTabs [aria-selected=true]').innerText(),'Ikhtisar');
+ assert.deepEqual(await page.locator('.explore-shortcuts button').allInnerTexts(),['Berita','Kalender','Broker']);
+ assert.deepEqual(await page.locator('#exploreBody [data-explore-section]').evaluateAll(n=>n.map(x=>x.dataset.exploreSection)),['indexCards','news','stockMovers','ideas','cryptoMovers','brokers','energy','metals','calendar']);
+ await page.locator('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:US500"]').waitFor();
+ assert.match(await page.locator('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:US500"] .ec-price').innerText(),/^7\.296,32/);
+ assert.equal(await page.locator('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:HK50"]').count(),0,'missing ids are not filled in');
+ assert.ok(await page.locator('#explore-sec-indexCards svg.ec-spark').count()>=6,'sparklines render');
+ await page.locator('#explore-sec-news [data-explore-state=unavailable]').waitFor();
+ assert.match(await page.locator('#explore-sec-news').innerText(),/Belum tersedia/);
+ await page.locator('#explore-sec-calendar [data-explore-state=unavailable]').waitFor();
+ await page.locator('#explore-sec-cryptoMovers [data-explore-state=unavailable]').waitFor();
+ assert.match(await page.locator('#explore-sec-ideas').innerText(),/Tidak terdapat Ide/);
+ await page.locator('#explore-sec-metals [data-explore-symbol="BIQUOTE:XAUUSDT"]').waitFor();
+ await snap('07-explore');
+ await tap('[data-explore-tab=bonds]');await page.locator('#explore-sec-bonds [data-explore-state=unavailable]').waitFor();
+ await tap('[data-explore-tab=forex]');await page.locator('#explore-sec-forexCards [data-explore-symbol]').first().waitFor();await snap('07b-explore-forex');
+ await tap('[data-explore-tab=overview]');
+ // The old symbol finder stays reachable through the search icon ("Semua simbol").
+ await tap('#exploreSearchBtn');await visible('#exploreAll');await page.waitForSelector('[data-explore-save="BIQUOTE:USDJPY"]');
+ await tap('[data-explore-save="BIQUOTE:USDJPY"]');assert.equal(await page.locator('[data-explore-save="BIQUOTE:USDJPY"]').innerText(),'✓');await snap('07c-explore-all');
+ await page.goBack();await visible('#exploreHome');
+ // Tapping an instrument card opens it on the Chart tab.
+ await tap('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:US500"]');await visible('#mobileChartToolbar');
+ assert.equal(await page.locator('[data-mobile-nav=chart]').getAttribute('class').then(c=>/active/.test(c||'')),true);
  await tap('[data-mobile-nav=menu]');await visible('#mobileMenuPage');await snap('08-menu');
  await tap('[data-mobile-menu-action=themeBtn]');assert.equal(await page.locator('body').getAttribute('data-theme'),'light');await snap('09-menu-light');
  await tap('[data-mobile-nav=chart]');await visible('#mobileChartToolbar');await snap('10-chart-light');
@@ -254,5 +282,5 @@ try{
  assert.deepEqual(desktopErrors,[],'no desktop JavaScript exceptions');
  console.log('Desktop Chromium QA passed: 1440x900, shell geometry, 10 categories, drawing placement, favorites, range, bottom and right panels.');
  await desktop.close();
- assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, catalog addition, theme. Market fixtures only.');
+ assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

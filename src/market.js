@@ -19,7 +19,7 @@ export async function hydrateMarketInfo(ids){
 }
 export function storeMarketInfo(items){for(const x of items){if(!x?.id)continue;const symbol=x.symbol||x.id.split(':')[1],icon=symbol.startsWith('BTC')?'₿':symbol.startsWith('ETH')?'Ξ':symbol.startsWith('XAU')?'Au':symbol.startsWith('EUR')?'€':symbol.slice(0,1);metaCache.set(x.id,{...x,icon})}}
 export function displayNum(v,id){if(!Number.isFinite(Number(v)))return '–';const n=Number(v),symbol=marketInfo(id).symbol;const precision=/^(EUR|GBP|AUD|NZD|USD|CAD|CHF|JPY)/.test(symbol)&&n<10?5:n<1?6:n<10?4:n<100?3:2;return n.toLocaleString('en-US',{minimumFractionDigits:precision,maximumFractionDigits:precision})}
-const readJson=async (url,{signal}={})=>{const response=await fetch(url,{signal,cache:'no-store',headers:{accept:'application/json'}});const payload=await response.json().catch(()=>({}));if(!response.ok)throw Error(payload.error||`Backend HTTP ${response.status}`);return payload};
+const readJson=async (url,{signal}={})=>{const response=await fetch(url,{signal,cache:'no-store',headers:{accept:'application/json'}});const payload=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(payload.error||`Backend HTTP ${response.status}`),{status:response.status});return payload};
 export async function searchSymbols({provider='ALL',q='',limit=70,offset=0,signal}={}){
  const prefixed=/^(BINANCE|BIQUOTE):(.+)$/i.exec(q.trim());if(prefixed&&(provider==='ALL'||provider===prefixed[1].toUpperCase())){provider=prefixed[1].toUpperCase();q=prefixed[2].trim()}
 
@@ -94,3 +94,20 @@ export function subscribeMarket(id,tf,onCandle,onStatus,onTick){
  };
  connect();return ()=>{stopped=true;clearTimeout(timer);try{ws?.close()}catch{}};
 }
+// Jelajahi feeds. Errors keep their HTTP status so the UI can tell "not connected" (404/503) from a transient failure.
+const readFeed=async(url,{signal}={})=>{const response=await fetch(url,{signal,cache:'no-store',headers:{accept:'application/json'}});const payload=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(payload.error||`Backend HTTP ${response.status}`),{status:response.status});return payload};
+// Quotes + 1h sparkline closes for up to 40 symbols. On the static Vercel build Binance is read browser-direct.
+export async function fetchBoard(ids,{spark=true,signal}={}){
+ ids=[...new Set(ids)].filter(x=>!x.startsWith('CTRADER:')).slice(0,40);if(!ids.length)return {items:[],missing:[],errors:[]};
+ const direct=EDGE_ORIGIN?ids.filter(x=>x.startsWith('BINANCE:')):[],rest=ids.filter(x=>!direct.includes(x));
+ const out={items:[],missing:[],errors:[]};
+ if(rest.length){const data=await readFeed(EDGE_ORIGIN+'/api/market/board?'+new URLSearchParams({symbols:rest.join(','),spark:spark?'1':'0'}),{signal});out.items.push(...(data.items||[]));out.missing.push(...(data.missing||[]));out.errors.push(...(data.errors||[]))}
+ if(direct.length){
+  const quotes=await binanceTickers(direct);
+  const sparks=spark?await Promise.allSettled(direct.map(id=>binanceCandles(id,'1h',24))):[];
+  direct.forEach((id,i)=>{const q=quotes.find(x=>x.symbol===id);if(!q){out.missing.push(id);return}const s=sparks[i];out.items.push({id,price:q.last,change:q.change,marketState:'open',stale:false,provider:'BINANCE',source:'Binance Spot',spark:s?.status==='fulfilled'?s.value.candles.slice(-24).map(c=>c.close):[]})});
+ }
+ return out;
+}
+export async function fetchNews({limit=30,signal}={}){return readFeed(EDGE_ORIGIN+'/api/market/news?'+new URLSearchParams({limit:String(limit)}),{signal})}
+export async function fetchCalendar({signal}={}){return readFeed(EDGE_ORIGIN+'/api/market/calendar',{signal})}
