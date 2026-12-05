@@ -1,11 +1,13 @@
 import {displayNum} from './market.js';
-import {CHART_TYPES,displayCandles,toSeriesData} from './chart-display.js';
+import {displayCandles,toSeriesData} from './chart-display.js';
+import {normalizeChartType,isTimeBased,deriveParams,seriesData,derivedItems,withAlpha} from './chart-types.js';
+import {OverlayPrimitive,hlcBandDrawer,kagiDrawer,pnfDrawer,footprintDrawer,svpDrawer,tpoDrawer} from './chart-primitives.js';
 import {initialVisibleBars} from './mobile-shell-model.js';
 const $=id=>document.getElementById(id);
 const themes={dark:{background:'#131722',grid:'#1e222d',minor:'#191d28',text:'#b2b5be',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#2a2e39',label:'#363a45'},light:{background:'#ffffff',grid:'#f0f3fa',minor:'#f5f7fb',text:'#131722',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#e0e3eb',label:'#131722'}};
 export class ChartEngine{
- constructor(stage,{getSymbol,onMove}){
-  this.stage=stage;this.getSymbol=getSymbol;this.onMove=onMove;this.candles=[];this.lines=[];this.priceDisplay=null;this.type='candles';this.theme='dark';this.preferences={grid:true,crosshair:true,lastPrice:true,barSpacing:8,rightOffset:7,priceScale:'normal',upColor:'#089981',downColor:'#f23645'};this.isLW=!!window.LightweightCharts?.createChart;
+ constructor(stage,{getSymbol,onMove,host,canvas,tfSeconds,notice}={}){
+  this.stage=stage;this.getSymbol=getSymbol;this.onMove=onMove;this.hostEl=host||null;this.canvasEl=canvas||null;this.tfSeconds=tfSeconds||null;this.noticeEl=notice||null;this.candles=[];this.lines=[];this.priceDisplay=null;this.type='candles';this.theme='dark';this.preferences={grid:true,crosshair:true,lastPrice:true,barSpacing:8,rightOffset:7,priceScale:'normal',upColor:'#089981',downColor:'#f23645'};this.isLW=!!window.LightweightCharts?.createChart;
   this.engine=this.isLW?new LWChart(stage,this):new CanvasChart(stage,this);
   this.engine.init();
  }
@@ -17,7 +19,10 @@ export class ChartEngine{
  get canUpdateLast(){return typeof this.engine.updateLast==='function'}
  updateLast(){this.engine.updateLast?.()}
  setLines(lines){this.lines=lines;this.engine.setLines(lines)}
- setType(type){this.type=CHART_TYPES.includes(type)?type:'candles';this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
+ setType(type){this.type=normalizeChartType(type);this.stage.classList.toggle('chart-nontime',!isTimeBased(this.type));this.setNotice('');this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
+ get timeBased(){return isTimeBased(this.type)}
+ // Small status line for derived / estimated chart types (box size, "perkiraan").
+ setNotice(text){let el=this.noticeEl;if(!el&&text){el=this.noticeEl=document.createElement('div');el.className='chart-type-notice';el.setAttribute('role','status');this.stage.appendChild(el)}if(!el)return;el.textContent=text||'';el.classList.toggle('hidden',!text)}
  setPriceDisplay(display){this.priceDisplay=display;this.engine.setPriceDisplay?.();}
  formatPrice(value){const n=Number(value);if(!Number.isFinite(n))return '–';return this.priceDisplay?this.priceDisplay.format(n):displayNum(n,this.getSymbol())}
  autoScale(){this.engine.autoScale?.();}
@@ -38,28 +43,55 @@ export class ChartEngine{
  destroy(){this.engine.destroy()}
 }
 class LWChart{
- constructor(stage,outer){this.stage=stage;this.outer=outer;this.host=$('lightweightHost');this.container=$('fallbackCanvas');this.series=[];}
+ constructor(stage,outer){this.stage=stage;this.outer=outer;this.host=outer.hostEl||$('lightweightHost');this.container=outer.canvasEl||$('fallbackCanvas');this.series=[];this.params={};this.paramsKey='';this.overlay=null;this.rangeTimer=0;this.derivedTimer=0;}
  init(){
-  const L=window.LightweightCharts,t=themes[this.outer.theme];this.container.style.display='none';this.host.style.display='block';
+  const L=window.LightweightCharts,t=themes[this.outer.theme];if(this.container)this.container.style.display='none';this.host.style.display='block';
   this.chart=L.createChart(this.host,{autoSize:true,layout:{background:{type:'solid',color:t.background},textColor:t.text,fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,Ubuntu,sans-serif",fontSize:12},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border,scaleMargins:{top:.10,bottom:.06}},timeScale:{borderColor:t.border,timeVisible:true,secondsVisible:false,rightOffset:7,barSpacing:8},crosshair:{mode:L.CrosshairMode?.Normal??0,vertLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label},horzLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label}},handleScroll:true,handleScale:true});
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
-  this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>this.onVisible?.(range));
+  this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{this.onRangeType(range);this.onVisible?.(range)});
  }
- setCandles(candles,fit){const d=toSeriesData(candles,this.outer.type);this.main.setData(d);if(fit)this.fit();}
+ colors(){const p=this.outer.preferences,t=themes[this.outer.theme];return {up:p.upColor||t.up,down:p.downColor||t.down,text:t.text,accent:'#2962ff',poc:'#f7a600'}}
+ // Box / range size for derived types: fixed per symbol+interval+type so live ticks do not rebuild every brick.
+ ensureParams(candles,force=false){
+  const type=this.outer.type;if(isTimeBased(type)){this.params={};this.paramsKey='';this.outer.setNotice?.(typeNotice(type));return}
+  const key=type+'|'+this.outer.getSymbol?.()+'|'+(this.outer.tfSeconds?.()||'');
+  if(force||key!==this.paramsKey||!Object.keys(this.params).length){this.params=deriveParams(candles,type);this.paramsKey=key}
+  this.outer.setNotice?.(typeNotice(type,this.params,v=>this.outer.formatPrice(v)));
+ }
+ data(candles){const c=this.colors();return seriesData(candles,this.outer.type,{params:this.params,upColor:c.up,downColor:c.down})}
+ refreshItems(candles){const type=this.outer.type;this.items=['kagi','pnf'].includes(type)?derivedItems(candles,type,this.params):candles}
+ setCandles(candles,fit){
+  this.ensureParams(candles,fit);this.refreshItems(candles);
+  this.main.setData(this.data(candles));this.onRangeType(null,true);this.overlay?.update();
+  if(fit)this.fit();
+ }
  prependCandles(candles,added){
-  const scale=this.chart.timeScale(),before=scale.getVisibleLogicalRange();
+  const scale=this.chart.timeScale(),before=scale.getVisibleLogicalRange(),oldLen=this.main.data().length;
   this.setCandles(candles,false);
   if(!before||!added)return;
-  // Keep the same bars on screen: logical indexes moved right by `added`. Only shift if the library kept the old numbers.
+  // Keep the same bars on screen: logical indexes moved right by the number of new points (bricks for derived types).
+  const shift=isTimeBased(this.outer.type)?added:this.main.data().length-oldLen;
   const after=scale.getVisibleLogicalRange();
-  if(!after||Math.abs(after.from-before.from)<.5)scale.setVisibleLogicalRange({from:before.from+added,to:before.to+added});
+  if(shift>0&&(!after||Math.abs(after.from-before.from)<.5))scale.setVisibleLogicalRange({from:before.from+shift,to:before.to+shift});
  }
- updateLast(){const d=toSeriesData(this.outer.candles,this.outer.type).at(-1);if(!d)return;try{this.main.update(d)}catch{this.setCandles(this.outer.candles,false)}}
+ updateLast(){
+  const type=this.outer.type,candles=this.outer.candles;
+  // Derived bricks can change more than the last point: rebuild, at most every 250 ms.
+  if(!isTimeBased(type)){if(this.derivedTimer)return;this.derivedTimer=setTimeout(()=>{this.derivedTimer=0;this.refreshItems(this.outer.candles);try{this.main.setData(this.data(this.outer.candles))}catch{}this.overlay?.update()},250);return}
+  let d;
+  if(type==='heikin'||type==='volcandles')d=this.data(candles).at(-1);
+  else d=this.data(candles.slice(-2)).at(-1);
+  if(!d)return;
+  try{this.main.update(d)}catch{this.setCandles(candles,false)}
+  this.overlay?.update();
+ }
  setLines(lines){
   const L=window.LightweightCharts;
   for(const s of this.series){try{this.chart.removeSeries(s)}catch{}}
   this.series=[];this.priceSeries=[];let rsiPane=null,macdPane=null;
+  // Indicators are computed on time bars; derived brick charts have no matching time axis, so they are not drawn there.
+  if(!isTimeBased(this.outer.type))return;
   for(const line of lines){
    try{
     let p=0,opts={color:line.color,lineWidth:2,priceLineVisible:false,lastValueVisible:line.pane!=='volume',crosshairMarkerVisible:false};
@@ -81,20 +113,79 @@ class LWChart{
   const colors={entry:'#2962ff',sl:'#f23645',tp:'#089981'};
   this.markerLines=(markers||[]).filter(m=>Number.isFinite(m.price)).map(m=>{try{return this.main.createPriceLine({price:m.price,color:colors[m.kind]||'#787b86',lineWidth:1,lineStyle:m.kind==='entry'?2:1,axisLabelVisible:true,title:m.title||''})}catch{return null}}).filter(Boolean);
  }
- setType(type){
-  const L=window.LightweightCharts,p=this.outer.preferences,ohlc=type==='candles'||type==='heikin';
-  const range=this.chart.timeScale().getVisibleLogicalRange();
-  const series=type==='line'?L.LineSeries:type==='area'?L.AreaSeries:type==='bars'?L.BarSeries:L.CandlestickSeries;
-  const options=ohlc?{upColor:p.upColor,downColor:p.downColor,borderVisible:false,wickUpColor:p.upColor,wickDownColor:p.downColor}:type==='bars'?{upColor:p.upColor,downColor:p.downColor,openVisible:true,thinBars:true}:type==='area'?{lineColor:'#2962ff',topColor:'#2962ff47',bottomColor:'#2962ff05',lineWidth:2}:{color:'#2962ff',lineWidth:2};
-  // Add before removing, so the time scale does not collapse mid-switch.
-  const prior=this.main;const next=this.chart.addSeries(series,options);this.main=next;
-  this.setCandles(this.outer.candles,false);try{this.chart.removeSeries(prior)}catch{}
-  this.markerLines=[];this.setPriceMarkers(this.outer.markers||[]);
-  if(range&&this.outer.candles.length)this.chart.timeScale().setVisibleLogicalRange(range);
-  this.setPreferences(p);
+ // Autoscale for carrier line series whose drawing (band / Kagi / P&F) extends beyond the plotted close value.
+ autoscaleFromItems(){
+  return ()=>{const r=this.chart?.timeScale().getVisibleLogicalRange(),items=this.items||[];if(!r||!items.length)return null;
+   let lo=Infinity,hi=-Infinity;for(let i=Math.max(0,Math.floor(r.from));i<=Math.min(items.length-1,Math.ceil(r.to));i++){const it=items[i];lo=Math.min(lo,it.low);hi=Math.max(hi,it.high)}
+   return Number.isFinite(lo)&&Number.isFinite(hi)?{priceRange:{minValue:lo,maxValue:hi}}:null};
  }
- setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});if(['candles','heikin'].includes(this.outer.type))this.main.applyOptions({upColor:t.up,downColor:t.down,wickUpColor:t.up,wickDownColor:t.down});}
- setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});this.main.applyOptions({priceLineVisible:p.lastPrice,lastValueVisible:p.lastPrice,...(['candles','heikin'].includes(this.outer.type)?{upColor:p.upColor,downColor:p.downColor,wickUpColor:p.upColor,wickDownColor:p.downColor}:this.outer.type==='bars'?{upColor:p.upColor,downColor:p.downColor}:{})});}
+ seriesFor(type){
+  const L=window.LightweightCharts,{up,down}=this.colors(),line='#2962ff';
+  const candle={upColor:up,downColor:down,borderVisible:false,wickUpColor:up,wickDownColor:down};
+  switch(type){
+   case 'bars':return [L.BarSeries,{upColor:up,downColor:down,openVisible:true,thinBars:true}];
+   case 'highlow':return [L.BarSeries,{upColor:up,downColor:down,openVisible:false,thinBars:false}];
+   case 'hollow':return [L.CandlestickSeries,{upColor:'rgba(0,0,0,0)',downColor:down,borderVisible:true,borderUpColor:up,borderDownColor:down,wickUpColor:up,wickDownColor:down}];
+   case 'volcandles':return [L.CandlestickSeries,{...candle,borderVisible:false}];
+   case 'footprint':return [L.CandlestickSeries,{...candle,upColor:withAlpha(up,.28),downColor:withAlpha(down,.28),wickUpColor:withAlpha(up,.5),wickDownColor:withAlpha(down,.5)}];
+   case 'tpo':return [L.CandlestickSeries,{...candle,upColor:withAlpha(up,.22),downColor:withAlpha(down,.22),wickUpColor:withAlpha(up,.35),wickDownColor:withAlpha(down,.35)}];
+   case 'line':return [L.LineSeries,{color:line,lineWidth:2}];
+   case 'linemarkers':return [L.LineSeries,{color:line,lineWidth:2,pointMarkersVisible:true,pointMarkersRadius:2.5}];
+   case 'step':return [L.LineSeries,{color:line,lineWidth:2,lineType:L.LineType?.WithSteps??1}];
+   case 'area':return [L.AreaSeries,{lineColor:line,topColor:'#2962ff47',bottomColor:'#2962ff05',lineWidth:2}];
+   case 'hlcarea':return [L.LineSeries,{color:line,lineWidth:2,autoscaleInfoProvider:this.autoscaleFromItems()}];
+   case 'baseline':return [L.BaselineSeries,{baseValue:{type:'price',price:this.outer.candles.at(-1)?.close||0},topLineColor:up,topFillColor1:withAlpha(up,.28),topFillColor2:withAlpha(up,.04),bottomLineColor:down,bottomFillColor1:withAlpha(down,.04),bottomFillColor2:withAlpha(down,.28),lineWidth:2}];
+   case 'columns':return [L.HistogramSeries,{color:up,base:0,priceLineVisible:true}];
+   case 'kagi':return [L.LineSeries,{color:up,lineVisible:false,pointMarkersVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:this.autoscaleFromItems()}];
+   case 'pnf':return [L.LineSeries,{color:up,lineVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:this.autoscaleFromItems()}];
+   default:return [L.CandlestickSeries,candle]; // candles, heikin, renko, linebreak, range, svp
+  }
+ }
+ overlayFor(type){
+  const items=()=>this.items||this.outer.candles,colors=()=>this.colors(),tf=()=>this.outer.tfSeconds?.()||3600;
+  if(type==='hlcarea')return hlcBandDrawer(items,colors);
+  if(type==='kagi')return kagiDrawer(items,colors);
+  if(type==='pnf')return pnfDrawer(items,colors);
+  if(type==='footprint')return footprintDrawer(items,colors);
+  if(type==='svp')return svpDrawer(items,tf,colors);
+  if(type==='tpo')return tpoDrawer(items,tf,colors);
+  return null;
+ }
+ // Baseline follows the mean close of the visible bars; Columns sit on the visible low so they keep their shape.
+ onRangeType(range,immediate=false){
+  const type=this.outer.type;if(type!=='baseline'&&type!=='columns')return;
+  const run=()=>{this.rangeTimer=0;const r=this.chart.timeScale().getVisibleLogicalRange(),cs=this.outer.candles;if(!r||!cs.length)return;
+   const a=Math.max(0,Math.floor(r.from)),b=Math.min(cs.length-1,Math.ceil(r.to));if(b<a)return;
+   let sum=0,lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){sum+=cs[i].close;lo=Math.min(lo,cs[i].close);hi=Math.max(hi,cs[i].close)}
+   try{if(type==='baseline')this.main.applyOptions({baseValue:{type:'price',price:sum/(b-a+1)}});else this.main.applyOptions({base:lo-(hi-lo)*.08})}catch{}};
+  if(immediate)return run();
+  if(!this.rangeTimer)this.rangeTimer=requestAnimationFrame(run);
+ }
+ setType(type){
+  const p=this.outer.preferences;
+  const range=this.chart.timeScale().getVisibleLogicalRange(),wasTime=this.lastTimeBased??true;
+  if(this.overlay){try{this.main.detachPrimitive(this.overlay)}catch{}this.overlay=null}
+  const [kind,options]=this.seriesFor(type);
+  // Add before removing, so the time scale does not collapse mid-switch.
+  const prior=this.main;const next=this.chart.addSeries(kind,options);this.main=next;
+  this.paramsKey='';this.setCandles(this.outer.candles,false);try{this.chart.removeSeries(prior)}catch{}
+  const drawer=this.overlayFor(type);if(drawer){this.overlay=new OverlayPrimitive(drawer);this.main.attachPrimitive(this.overlay)}
+  this.markerLines=[];this.setPriceMarkers(this.outer.markers||[]);
+  const timeBased=isTimeBased(type);this.lastTimeBased=timeBased;
+  this.setLines(this.outer.lines||[]);
+  this.setPreferences(p);
+  // After setPreferences (it re-applies bar spacing), so brick charts open fitted to their own item count.
+  if(!timeBased||!wasTime)this.showLast(initialVisibleBars(this.stage.clientWidth,window.matchMedia('(max-width:760px)').matches),true);
+  else if(range&&this.outer.candles.length)this.chart.timeScale().setVisibleLogicalRange(range);
+  if(this.outer.priceDisplay)this.setPriceDisplay();
+ }
+ setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});this.overlay?.update();}
+ setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});
+  // Colour options of the active type follow the bullish / bearish preference; per-bar colours are rebuilt.
+  const [,options]=this.seriesFor(this.outer.type),keep={};for(const k of Object.keys(options))if(/color/i.test(k))keep[k]=options[k];
+  this.main.applyOptions({priceLineVisible:p.lastPrice,lastValueVisible:p.lastPrice,...keep});
+  if(['volcandles','columns'].includes(this.outer.type)&&this.outer.candles.length)this.main.setData(this.data(this.outer.candles));
+  this.overlay?.update();}
  priceFormat(){return this.outer.priceDisplay?{type:'custom',minMove:0.00000001,formatter:v=>this.outer.formatPrice(v)}:{type:'price',precision:2,minMove:0.01}}
  setPriceDisplay(){const format=this.priceFormat();this.main.applyOptions({priceFormat:format});for(const s of this.priceSeries||[])s.applyOptions({priceFormat:format});}
  autoScale(){this.chart.priceScale('right').applyOptions({autoScale:true})}
@@ -103,9 +194,22 @@ class LWChart{
  coordinateToPrice(y){return this.main.coordinateToPrice(y)}
  priceToCoordinate(p){return this.main.priceToCoordinate(p)}
  fit(){this.showLast(initialVisibleBars(this.stage.clientWidth,window.matchMedia('(max-width:760px)').matches))}
- showLast(count){if(!this.outer.candles.length)return;const n=this.outer.candles.length;this.chart.timeScale().setVisibleLogicalRange({from:Math.max(-5,n-count),to:n+5});}
+ showLast(count,useSeries=false){const n=useSeries||!isTimeBased(this.outer.type)?this.main.data().length:this.outer.candles.length;if(!n)return;if(n<count&&(useSeries||!isTimeBased(this.outer.type))){const span=Math.max(n+4,14);this.chart.timeScale().setVisibleLogicalRange({from:n+3-span,to:n+3});return}this.chart.timeScale().setVisibleLogicalRange({from:Math.max(-5,n-count),to:n+5});}
  resize(){}screenshot(){return this.chart.takeScreenshot().toDataURL('image/png')}
- destroy(){this.chart.remove()}
+ destroy(){clearTimeout(this.derivedTimer);if(this.rangeTimer)cancelAnimationFrame(this.rangeTimer);this.chart.remove()}
+}
+// Short status line shown on the chart for derived / estimated types.
+export function typeNotice(type,params={},fmt=v=>String(v)){
+ const hidden='indikator, SMC, gambar & badge berita tidak ditampilkan';
+ if(type==='renko')return 'Renko · kotak '+fmt(params.box)+' (ATR 14) · '+hidden;
+ if(type==='linebreak')return 'Garis Jeda 3 garis · '+hidden;
+ if(type==='kagi')return 'Kagi · pembalikan '+fmt(params.reversal)+' (ATR 14) · '+hidden;
+ if(type==='pnf')return 'Poin & Figur · kotak '+fmt(params.box)+' (ATR 14), pembalikan 3 kotak · '+hidden;
+ if(type==='range')return 'Rentang · '+fmt(params.range)+' per bar (ATR 14) · '+hidden;
+ if(type==='footprint')return 'Jejak volume · perkiraan dari OHLC + volume (tanpa data tick)';
+ if(type==='tpo')return 'TPO · perkiraan dari OHLC per periode (tanpa data tick)';
+ if(type==='svp')return 'Profil volume sesi · perkiraan dari OHLC + volume (tanpa data tick)';
+ return '';
 }
 class CanvasChart{
  constructor(stage,outer){this.stage=stage;this.outer=outer;this.canvas=$('fallbackCanvas');this.ctx=this.canvas.getContext('2d');this.first=0;this.step=8;this.dpr=1;this.marginLeft=4;this.marginRight=74;this.marginTop=70;this.marginBottom=26;this.mainHeight=0;this.scaleMin=0;this.scaleMax=1;this.dragging=null;this.mouse=null;this.pending=false;this.theme='dark'}
@@ -135,7 +239,7 @@ class CanvasChart{
  coordinateToPrice(y){const h=Math.max(20,this.mainHeight-this.marginTop);return this.scaleMax-(y-this.marginTop)/h*(this.scaleMax-this.scaleMin)}
  priceToCoordinate(p){const h=Math.max(20,this.mainHeight-this.marginTop);return this.marginTop+(this.scaleMax-p)/(this.scaleMax-this.scaleMin)*h}
  render(){if(this.pending)return;this.pending=true;requestAnimationFrame(()=>{this.pending=false;this.draw();this.onVisible?.()})}
- draw(){const {w,h,ctx}=this; if(!w||!h)return;const t=themes[this.theme],cs=displayCandles(this.outer.candles,this.outer.type),cols=Math.ceil((w-this.marginRight)/this.step)+3,start=Math.max(0,Math.floor(this.first)-2),end=Math.min(cs.length,start+cols+5);
+ draw(){const {w,h,ctx}=this; if(!w||!h)return;const type=['bars','heikin','line','area'].includes(this.outer.type)?this.outer.type:'candles';const t=themes[this.theme],cs=displayCandles(this.outer.candles,type),cols=Math.ceil((w-this.marginRight)/this.step)+3,start=Math.max(0,Math.floor(this.first)-2),end=Math.min(cs.length,start+cols+5);
   ctx.clearRect(0,0,w,h);ctx.fillStyle=t.background;ctx.fillRect(0,0,w,h);
   const panels=[];if(this.outer.lines.some(l=>l.pane==='rsi'))panels.push('rsi');if(this.outer.lines.some(l=>l.pane==='macd'))panels.push('macd');const subH=panels.length?Math.min(105,Math.max(66,(h-200)/panels.length)):0;
   this.mainHeight=h-this.marginBottom-subH*panels.length-6*panels.length;
@@ -145,11 +249,11 @@ class CanvasChart{
   for(let row=0;row<6;row++){const y=this.marginTop+(this.mainHeight-this.marginTop)*row/5;if(this.outer.preferences.grid){ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,Math.round(y)+.5);ctx.lineTo(w-this.marginRight,y+.5);ctx.stroke()}const val=this.coordinateToPrice(y);ctx.fillStyle=t.text;ctx.fillText(this.outer.formatPrice(val),w-this.marginRight+7,y)}
   let ticks=Math.max(5,Math.ceil(105/this.step));for(let i=Math.floor(this.first/ticks)*ticks;i<end;i+=ticks){if(i<0)continue;const x=this.logicalToCoordinate(i);if(x<0||x>w-this.marginRight)continue;if(this.outer.preferences.grid){ctx.strokeStyle=t.minor;ctx.beginPath();ctx.moveTo(Math.round(x)+.5,this.marginTop);ctx.lineTo(x,h-this.marginBottom);ctx.stroke()}if(cs[i]){const d=new Date(cs[i].time*1000);ctx.fillStyle=t.text;ctx.textAlign='center';ctx.fillText(`${String(d.getUTCDate()).padStart(2,'0')} ${d.toLocaleString('en',{month:'short',timeZone:'UTC'})}`,x,h-12);ctx.textAlign='left'}}
   const volumeOn=this.outer.lines.some(l=>l.pane==='volume');if(volumeOn&&vals.length){const maxVol=Math.max(...vals.map(x=>x.volume||0),1);for(let i=start;i<end;i++){const d=cs[i];const x=this.logicalToCoordinate(i);if(x<0||x>w-this.marginRight)continue;const height=(d.volume||0)/maxVol*Math.min(90,this.mainHeight*.22);ctx.fillStyle=d.close>=d.open?'#08998166':'#f2364566';ctx.fillRect(x-Math.max(1,this.step*.36),this.mainHeight-height,Math.max(1.5,this.step*.72),height)}}
-  if(['candles','heikin','bars'].includes(this.outer.type)){
-   for(let i=start;i<end;i++){const d=cs[i],x=this.logicalToCoordinate(i);if(x<0||x>=w-this.marginRight)continue;const up=d.close>=d.open;ctx.strokeStyle=ctx.fillStyle=up?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.lineWidth=Math.max(1,Math.min(1.3,this.step*.12));const hy=this.priceToCoordinate(d.high),ly=this.priceToCoordinate(d.low),oy=this.priceToCoordinate(d.open),cy=this.priceToCoordinate(d.close);ctx.beginPath();ctx.moveTo(x,hy);ctx.lineTo(x,ly);ctx.stroke();const width=Math.max(1,Math.min(22,this.step*.72));if(this.outer.type==='bars'){ctx.beginPath();ctx.moveTo(x-width/2,oy);ctx.lineTo(x,oy);ctx.moveTo(x,cy);ctx.lineTo(x+width/2,cy);ctx.stroke()}else ctx.fillRect(x-width/2,Math.min(oy,cy),width,Math.max(1.1,Math.abs(oy-cy)))}
+  if(['candles','heikin','bars'].includes(type)){
+   for(let i=start;i<end;i++){const d=cs[i],x=this.logicalToCoordinate(i);if(x<0||x>=w-this.marginRight)continue;const up=d.close>=d.open;ctx.strokeStyle=ctx.fillStyle=up?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.lineWidth=Math.max(1,Math.min(1.3,this.step*.12));const hy=this.priceToCoordinate(d.high),ly=this.priceToCoordinate(d.low),oy=this.priceToCoordinate(d.open),cy=this.priceToCoordinate(d.close);ctx.beginPath();ctx.moveTo(x,hy);ctx.lineTo(x,ly);ctx.stroke();const width=Math.max(1,Math.min(22,this.step*.72));if(type==='bars'){ctx.beginPath();ctx.moveTo(x-width/2,oy);ctx.lineTo(x,oy);ctx.moveTo(x,cy);ctx.lineTo(x+width/2,cy);ctx.stroke()}else ctx.fillRect(x-width/2,Math.min(oy,cy),width,Math.max(1.1,Math.abs(oy-cy)))}
   }else{
    ctx.strokeStyle=t.line;ctx.lineWidth=2;ctx.beginPath();let started=false;for(let i=start;i<end;i++){const d=cs[i],x=this.logicalToCoordinate(i),y=this.priceToCoordinate(d.close);if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y)}
-   if(this.outer.type==='area'){const firstX=this.logicalToCoordinate(start),lastX=this.logicalToCoordinate(end-1);const fill=ctx.createLinearGradient(0,this.marginTop,0,this.mainHeight);fill.addColorStop(0,'#527fff66');fill.addColorStop(1,'#527fff00');ctx.lineTo(lastX,this.mainHeight);ctx.lineTo(firstX,this.mainHeight);ctx.fillStyle=fill;ctx.fill();ctx.beginPath();for(let i=start;i<end;i++){const x=this.logicalToCoordinate(i),y=this.priceToCoordinate(cs[i].close);i===start?ctx.moveTo(x,y):ctx.lineTo(x,y)}}ctx.stroke()}
+   if(type==='area'){const firstX=this.logicalToCoordinate(start),lastX=this.logicalToCoordinate(end-1);const fill=ctx.createLinearGradient(0,this.marginTop,0,this.mainHeight);fill.addColorStop(0,'#527fff66');fill.addColorStop(1,'#527fff00');ctx.lineTo(lastX,this.mainHeight);ctx.lineTo(firstX,this.mainHeight);ctx.fillStyle=fill;ctx.fill();ctx.beginPath();for(let i=start;i<end;i++){const x=this.logicalToCoordinate(i),y=this.priceToCoordinate(cs[i].close);i===start?ctx.moveTo(x,y):ctx.lineTo(x,y)}}ctx.stroke()}
   const plotLine=(series,toY,color,width=2)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();let began=false;const timeToIdx=new Map();for(let i=start;i<end;i++)timeToIdx.set(cs[i].time,i);for(const pt of series){const idx=timeToIdx.get(pt.time);if(idx===undefined)continue;const x=this.logicalToCoordinate(idx),y=toY(pt.value);if(!Number.isFinite(y))continue;if(!began){ctx.moveTo(x,y);began=true}else ctx.lineTo(x,y)}if(began)ctx.stroke()};
   for(const line of this.outer.lines.filter(l=>l.pane==='main'&&l.values.length))plotLine(line.values,v=>this.priceToCoordinate(v),line.color,line.key.startsWith('bb')?1.2:1.7);
   if(cs.length){const last=cs[Math.max(0,Math.min(cs.length-1,end-1))];const lastY=this.priceToCoordinate(last.close);if(this.outer.preferences.lastPrice&&lastY>=0&&lastY<this.mainHeight){ctx.setLineDash([3,3]);ctx.strokeStyle=last.close>=last.open?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.beginPath();ctx.moveTo(0,lastY);ctx.lineTo(w-this.marginRight,lastY);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=last.close>=last.open?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.fillRect(w-this.marginRight,lastY-10,this.marginRight,20);ctx.fillStyle='#fff';ctx.font='bold 10px var(--mono),monospace';ctx.fillText(this.outer.formatPrice(last.close),w-this.marginRight+5,lastY)}}
