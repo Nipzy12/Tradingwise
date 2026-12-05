@@ -9,6 +9,7 @@ import {DESKTOP_GROUPS,desktopGroupItems} from './drawing-desktop-model.js';
 import {mountDesktopDrawingToolbar} from './drawing-desktop.js';
 import {mountDrawingPalette} from './drawing-palette.js';
 import {normalizeRightPanel} from './right-panels-model.js';
+import {normalizeCalendarFilters} from './calendar-panel-model.js';
 
 const el=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -192,6 +193,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  function setLayout(key,value){
   if(key==='rightPanel'){prefs.rightPanel=normalizeRightPanel(value);save();return}
   if(key==='mobileDrawBar'||key==='desktopDrawBar'){prefs[key]=normalizeBarRatio(value);save();return}
+  if(key==='calendarFilters'){prefs.calendarFilters=normalizeCalendarFilters(value);save();return}
   if(key==='dataSource'){prefs.dataSource=['auto','binance','deriv','biquote'].includes(value)?value:'auto';save();return}
   if(!['sidebarCollapsed','panelCollapsed'].includes(key))return;
   prefs[key]=Boolean(value);save();

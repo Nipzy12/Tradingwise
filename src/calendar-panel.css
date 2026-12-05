@@ -1,0 +1,60 @@
+/* Tradingwise desktop calendar panel (#calendarView): filter pills + scannable event cards.
+   Original CSS; theme-aware through the --tw-* variables, with calendar-specific tokens below. */
+#calendarView{
+ --cal-high:#ef4444;--cal-medium:#f59e0b;--cal-low:#334155;
+ --cal-title:#f1f5f9;--cal-card:#1a1e29;--cal-box:rgba(0,0,0,.2);--cal-pill:#1e222d;
+ --cal-better:#22c55e;--cal-worse:#ef4444;--cal-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+body[data-theme="light"] #calendarView{
+ --cal-high:#dc2626;--cal-medium:#d97706;--cal-low:#cbd5e1;
+ --cal-title:#0f172a;--cal-card:#ffffff;--cal-box:#f1f5f9;--cal-pill:#f8fafc;
+ --cal-better:#16a34a;--cal-worse:#dc2626;
+}
+
+/* ---- filter bar ---- */
+#calendarView .cal-filters{display:flex;flex-wrap:wrap;gap:6px 12px;padding:2px 10px 8px 14px;border-bottom:1px solid var(--tw-line)}
+#calendarView .cal-filter-group{display:flex;align-items:center;gap:4px;min-width:0}
+#calendarView .cal-filter-label{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--tw-muted);margin-right:2px}
+#calendarView .cal-pill{height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--tw-line);background:var(--cal-pill);color:var(--tw-muted);font:500 11px/20px var(--tw-font);cursor:pointer;white-space:nowrap}
+#calendarView .cal-pill:hover{color:var(--tw-text);border-color:var(--tw-muted)}
+#calendarView .cal-pill.active{background:var(--tw-accent-soft);border-color:var(--tw-accent);color:var(--tw-accent-text)}
+#calendarView .cal-pill:focus-visible{outline:2px solid var(--tw-accent);outline-offset:1px}
+
+/* ---- list ---- */
+#calendarRows{padding:0 8px 8px}
+#calendarRows .cal-day{position:sticky;top:0;z-index:1;background:var(--tw-panel);padding:10px 6px 6px}
+#calendarView .cal-card{border:1px solid var(--tw-line);border-left:3px solid var(--cal-low);border-radius:6px;background:var(--cal-card);padding:8px 10px 9px;margin:0 0 6px;display:flex;flex-direction:column;gap:6px}
+#calendarView .cal-card.cal-high{border-left-color:var(--cal-high)}
+#calendarView .cal-card.cal-medium{border-left-color:var(--cal-medium)}
+#calendarView .cal-card.cal-past{opacity:.72}
+#calendarView .cal-card#calNext{box-shadow:0 0 0 1px var(--tw-accent-soft)}
+
+#calendarView .cal-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#calendarView .cal-when{display:flex;align-items:center;gap:6px;min-width:0}
+#calendarView .cal-time{font:600 12px/1 var(--cal-mono);color:var(--tw-text-strong);font-variant-numeric:tabular-nums}
+#calendarView .cal-cur{font:600 10px/1 var(--tw-font);letter-spacing:.03em;padding:3px 6px;border-radius:9px;border:1px solid var(--tw-line);background:var(--tw-bg);color:var(--tw-text)}
+#calendarView .cal-impact{display:flex;align-items:center;gap:5px;font:600 10px/1 var(--tw-font);color:var(--tw-muted);white-space:nowrap}
+#calendarView .cal-bars{display:inline-flex;align-items:flex-end;gap:2px;height:10px}
+#calendarView .cal-bars i{display:block;width:3px;border-radius:1px;background:var(--tw-line)}
+#calendarView .cal-bars i:nth-child(1){height:4px}
+#calendarView .cal-bars i:nth-child(2){height:7px}
+#calendarView .cal-bars i:nth-child(3){height:10px}
+#calendarView .cal-low .cal-bars i:nth-child(1){background:var(--tw-muted)}
+#calendarView .cal-medium .cal-impact{color:var(--cal-medium)}
+#calendarView .cal-medium .cal-bars i:nth-child(-n+2){background:var(--cal-medium)}
+#calendarView .cal-high .cal-impact{color:var(--cal-high)}
+#calendarView .cal-high .cal-bars i{background:var(--cal-high)}
+
+#calendarView .cal-title{font:500 13px/1.35 var(--tw-font);color:var(--cal-title);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+
+#calendarView .cal-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#calendarView .cal-val{display:flex;flex-direction:column;gap:2px;min-width:0;background:var(--cal-box);border-radius:4px;padding:4px 8px}
+#calendarView .cal-val span{font-size:10px;line-height:1.2;color:var(--tw-muted)}
+#calendarView .cal-val b{font-size:11px;line-height:1.3;font-weight:600;color:var(--tw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#calendarView .cal-val b.cal-better{color:var(--cal-better)}
+#calendarView .cal-val b.cal-worse{color:var(--cal-worse)}
+#calendarView .cal-val b.cal-pending{color:var(--tw-muted);font-weight:500}
+
+#calendarView .cal-empty{padding:28px 16px;text-align:center;color:var(--tw-muted);font-size:12px}
+#calendarView .cal-empty strong{display:block;color:var(--tw-text);font-size:13px;margin-bottom:4px}
+#calendarView .cal-empty p{margin:0 0 10px}
