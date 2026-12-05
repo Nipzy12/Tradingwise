@@ -141,3 +141,14 @@ test('mobile drawing UI is wired, mobile-only and does not change desktop drawin
  assert.match(ctl,/if\(!st\.active\|\|!mobile\(\)\)return false/);
  assert.doesNotMatch(ctl+css,/tradingview/i);
 });
+test('desktop shares the floating settings toolbar, axis highlights and hover crosshair',()=>{
+ const css=read('src/mobile-draw.css'),ctl=read('src/mobile-drawing.js'),prefs=read('src/ui-preferences.js');
+ const shared=css.split('/* Shared by desktop')[1]||'';
+ assert.match(shared,/\.mobile-draw-bar\{position:absolute/);assert.match(shared,/#mobileDrawCursor\{/);
+ assert.match(shared,/@media \(min-width:761px\)\{\s*#drawingQuickBar\{display:none!important\}/);
+ assert.match(ctl,/const d=!st\.active&&!layer\.hidden\?selected\(\):null/);
+ assert.match(ctl,/mobile\(\)\?'mobileDrawBar':'desktopDrawBar'/);
+ assert.match(prefs,/desktopDrawBar:normalizeBarRatio\(raw\.desktopDrawBar\)/);
+ // cursor-offset placement and Android back handling remain mobile-only
+ assert.match(ctl,/if\(!st\.active\|\|!mobile\(\)\)return false/);
+});

@@ -232,7 +232,21 @@ try{
  await desktop.mouse.click(r.x+r.width*.25,r.y+r.height*.30);
  await desktop.mouse.click(r.x+r.width*.45,r.y+r.height*.45);
  await desktop.waitForFunction(()=>document.querySelectorAll('#drawingOverlay [data-drawing-id]').length>0);
- assert.ok(await desktop.locator('#drawingQuickBar').isVisible(),'drawing toolbar visible after placement');
+ assert.ok(await desktop.locator('#mobileDrawBar').isVisible(),'floating settings toolbar visible after placement on desktop');
+ assert.equal(await desktop.locator('#drawingQuickBar').isVisible(),false,'old desktop quick bar replaced');
+ assert.ok(await desktop.locator('#mobileDrawCursor rect').count()>=2,'selected drawing highlights its price/time range on the axes');
+ {const grip=await desktop.locator('#mobileDrawBar [data-mdb=grip]').boundingBox(),before=await desktop.locator('#mobileDrawBar').boundingBox();
+  await desktop.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await desktop.mouse.down();await desktop.mouse.move(grip.x+grip.width/2+120,grip.y+grip.height/2+60,{steps:6});await desktop.mouse.up();
+  const after=await desktop.locator('#mobileDrawBar').boundingBox();assert.ok(Math.abs(after.x-before.x-120)<6&&Math.abs(after.y-before.y-60)<6,'desktop toolbar drags');
+  const saved=await desktop.evaluate(()=>JSON.parse(localStorage.getItem('tradingwise-ui-v08')||'{}').desktopDrawBar);assert.ok(saved&&Number.isFinite(saved.x),'desktop toolbar position remembered');
+  await desktop.locator('#mobileDrawBar [data-mdb=lineColor]').click();await desktop.locator('#mobileDrawPop [data-pop-color]').nth(3).click();
+  assert.equal(await desktop.locator('#mobileDrawPop').isVisible(),false,'colour popover closes after pick');}
+ await desktop.keyboard.press('Escape');
+ await desktop.locator('[data-drawing-group=trend]').click();await desktop.locator('#desktopDrawingFlyout [data-draw-pick=trend]').click();
+ await desktop.mouse.move(r.x+r.width*.35,r.y+r.height*.4);await desktop.mouse.move(r.x+r.width*.36,r.y+r.height*.41);
+ await desktop.waitForFunction(()=>document.querySelectorAll('#mobileDrawCursor text').length>=2);
+ assert.match(await desktop.locator('#drawingHintText').innerText(),/Titik 1 dari 2/,'desktop step hint');
+ await desktop.keyboard.press('Escape');
  await desktop.screenshot({path:resolve(out,'12-desktop-trend.png')});
  await desktop.locator('[data-drawing-group=fib]').click();
  await desktop.locator('#desktopDrawingFlyout [data-draw-pick=fibo]').click();
