@@ -110,4 +110,6 @@ export async function fetchBoard(ids,{spark=true,signal}={}){
  return out;
 }
 export async function fetchNews({limit=30,signal}={}){return readFeed(EDGE_ORIGIN+'/api/market/news?'+new URLSearchParams({limit:String(limit)}),{signal})}
-export async function fetchCalendar({signal}={}){return readFeed(EDGE_ORIGIN+'/api/market/calendar',{signal})}
+// Economic calendar: Biquote + Forex Factory merged server-side (/api/calendar, 5 min server cache).
+// refresh=true asks the server for a fresh fetch (throttled there to once per 30 s); the browser never caches it.
+export async function fetchCalendar({signal,refresh=false}={}){return readFeed(EDGE_ORIGIN+'/api/calendar'+(refresh?'?refresh=1':''),{signal})}

@@ -95,6 +95,19 @@ export function formatCalendarWhen(sec,{timeZone}={}){
  return {date:d.toLocaleDateString('id-ID',{day:'numeric',month:'short',...o}).replace(/\.$/,''),time:d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',hour12:false,...o})};
 }
 
+// Group calendar events by local day (device timezone unless one is given) for the desktop calendar panel.
+export const IMPACT_SHORT=Object.freeze({High:'T',Medium:'S',Low:'R',Holiday:'L'});
+export const IMPACT_LABEL=Object.freeze({High:'Tinggi',Medium:'Sedang',Low:'Rendah',Holiday:'Libur'});
+export function calendarDays(items,{timeZone}={}){
+ const o=timeZone?{timeZone}:{},days=[];
+ for(const e of Array.isArray(items)?items:[]){
+  if(!Number.isFinite(Number(e?.time)))continue;
+  const d=new Date(e.time*1000),label=d.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',...o}).replace(/\.$/,'');
+  const last=days.at(-1);if(last&&last.label===label)last.events.push(e);else days.push({label,events:[e]});
+ }
+ return days;
+}
+
 // ---------- ranking ----------
 export function rankMovers(items,kind='gainers',limit=6){
  const valid=(Array.isArray(items)?items:[]).filter(x=>x&&Number.isFinite(Number(x.change))&&x.change!==null&&Number(x.price??x.last)>0);

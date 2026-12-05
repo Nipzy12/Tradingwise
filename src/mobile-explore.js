@@ -1,6 +1,6 @@
 // Mobile Jelajahi (Explore) page: market overview with category tabs (original Tradingwise UI).
 // Data: Biquote + Binance quotes/sparklines (/api/market/board), Binance hotlists, public RSS
-// headlines (/api/market/news) and a public weekly economic calendar (/api/market/calendar).
+// headlines (/api/market/news) and an economic calendar (/api/calendar: Biquote + Forex Factory).
 // A section whose source is not connected shows "Belum tersedia"; nothing is ever filled in.
 import {EXPLORE_TABS,SECTIONS,STOCK_MARKETS,UNAVAILABLE,sectionsFor,setItems,itemMeta,formatPrice,formatChange,changeClass,formatNewsMeta,formatCalendarWhen,rankMovers,orderBySet,sparkGeometry,sectionState,outcomeFromError,upcomingEvents,hueFor} from './explore-model.js';
 import {fetchBoard,fetchHotlists,fetchNews,fetchCalendar} from './market.js';
@@ -26,7 +26,8 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
  const loadSpark=ids=>feed('spark:'+ids.join(','),async()=>{const data=await fetchBoard(ids,{spark:true});return {items:data.items||[]}});
  const loadHot=()=>feed('hot',async()=>{const data=await fetchHotlists({quote:'USDT',limit:20});return {items:[...(data.gainers||[]),...(data.losers||[])],data}});
  const loadNews=()=>feed('news',async()=>{const data=await fetchNews({limit:30});return {items:data.items||[],data}});
- const loadCalendar=()=>feed('calendar',async()=>{const data=await fetchCalendar();return {items:data.items||[],data}});
+ let calRefresh=false;
+ const loadCalendar=()=>feed('calendar',async()=>{const refresh=calRefresh;calRefresh=false;const data=await fetchCalendar({refresh});return {items:data.items||[],data}});
 
  // ---------- small renderers ----------
  const icon=(id,name)=>{const s=(itemMeta(id)?.name||name||id.split(':').at(-1)||'?').replace(/[^A-Za-z0-9]/g,'');return '<span class="ec-icon" style="--h:'+hueFor(id)+'" aria-hidden="true">'+esc((s[0]||'•').toUpperCase())+'</span>'};
@@ -107,7 +108,8 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   $('exploreFoot').innerHTML=footNote();
   for(const s of list)void loadSection(s,my);
  }
- function footNote(){return 'Data: Biquote, Binance Spot (publik)'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita RSS CNBC Indonesia & ANTARA':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender Forex Factory':'')+'. Ketuk instrumen untuk membuka chart.'}
+ function calFoot(){const d=peek('calendar')?.data,src=d?.source&&d.source!=='–'?d.source:'Biquote & Forex Factory';return 'Sumber: '+src+'. Waktu ditampilkan di zona waktu perangkat.'+(d?.stale?' Data dari cache terakhir; sumber sedang tidak merespons.':'')}
+ function footNote(){return 'Data: Biquote, Binance Spot (publik)'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita RSS CNBC Indonesia & ANTARA':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender Biquote & Forex Factory':'')+'. Ketuk instrumen untuk membuka chart.'}
  function setTab(tab){if(!EXPLORE_TABS.some(t=>t.id===tab))return;ui.tab=tab;renderTabs();renderBody();$('exploreScroll').scrollTop=0;$('exploreTabs').querySelector('[aria-selected=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
  // Sub-views (Berita, Kalender, Semua simbol) get one history entry so Android back returns to the overview.
  let inHistory=false,popPending=false;
@@ -120,7 +122,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   if(view==='news'||view==='calendar'){
    $('exploreSubTitle').textContent=view==='news'?'Berita':'Kalender Ekonomi';
    const s=view==='news'?{...SECTIONS.news,id:'subNews',limit:30,title:''}:{...SECTIONS.calendarFull,id:'subCal',title:''};
-   const paint=()=>{$('exploreSubBody').innerHTML='<section class="explore-section" data-explore-section="'+s.id+'"><div class="explore-sec-body">'+body(s)+'</div></section><p class="explore-foot">'+(view==='news'?'Judul dan tautan dari RSS publik CNBC Indonesia dan ANTARA. Artikel dibuka di situs sumber.':'Sumber: Forex Factory (ekspor kalender mingguan publik). Waktu ditampilkan di zona waktu perangkat. Nilai aktual tidak disediakan oleh sumber ini.')+'</p>'};
+   const paint=()=>{$('exploreSubBody').innerHTML='<section class="explore-section" data-explore-section="'+s.id+'"><div class="explore-sec-body">'+body(s)+'</div></section><p class="explore-foot">'+(view==='news'?'Judul dan tautan dari RSS publik CNBC Indonesia dan ANTARA. Artikel dibuka di situs sumber.':calFoot())+'</p>'};
    paint();const my=seq;(view==='news'?loadNews():loadCalendar()).then(()=>{if(ui.view===view&&my===seq)paint()});
   }
  }
@@ -135,7 +137,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   const tab=e.target.closest('[data-explore-tab]');if(tab){setTab(tab.dataset.exploreTab);return}
   const v=e.target.closest('[data-explore-open-view]');if(v){const id=v.dataset.exploreOpenView;if(id==='broker')onBroker();else show(id);return}
   const t=e.target.closest('[data-explore-toggle]');if(t){const sid=t.dataset.exploreToggle,s=SECTIONS[sid];if(s?.kind==='ideas')ui.ideas=t.dataset.value;else{ui.movers[sid]=t.dataset.value;void loadMoverSparks(s,seq)}paintSection(sid);return}
-  const r=e.target.closest('[data-explore-retry]');if(r){const s=SECTIONS[r.dataset.exploreRetry]||null;for(const k of [...cache.keys()])if(cache.get(k)?.outcome?.status==='error')cache.delete(k);if(s){paintSection(s.id);void loadSection(s,seq)}else renderBody();return}
+  const r=e.target.closest('[data-explore-retry]');if(r){const s=SECTIONS[r.dataset.exploreRetry]||null;for(const k of [...cache.keys()])if(cache.get(k)?.outcome?.status==='error'){if(k==='calendar')calRefresh=true;cache.delete(k)}if(s){paintSection(s.id);void loadSection(s,seq)}else renderBody();return}
  });
  page.addEventListener('change',e=>{if(e.target.id==='exploreStockMarket'){ui.market=e.target.value;renderBody()}});
  $('exploreSearchBtn').onclick=()=>{show('all');onAllSymbols?.(true)};

@@ -1,6 +1,7 @@
 // Tradingwise edge market gateway. Read-only, no simulated market data.
 import {MarketCatalog,DEFAULT_BASES,parseMarketId,validateInterval,readCandles,readTickers,candleFromBinance,tickFromBiquote,HotlistReader} from '../server/providers.mjs';
-import {BoardReader,NewsReader,CalendarReader,feedSwitches,BOARD_MAX} from '../server/explore-feeds.mjs';
+import {BoardReader,NewsReader,feedSwitches,BOARD_MAX} from '../server/explore-feeds.mjs';
+import {EconCalendar} from '../server/econ-calendar.mjs';
 const catalog=new MarketCatalog({ttlMs:300000});
 let hotlists=null,board=null,news=null,calendar=null;
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
@@ -33,7 +34,7 @@ async function market(path,params,env){
   ids.forEach(parseMarketId);board??=new BoardReader({catalog,bases:b});return reply(await board.read({ids,spark:params.get('spark')!=='0'}));
  }
  if(path==='/api/market/news'){news??=new NewsReader({enabled:feedSwitches(env).news});return reply(await news.read({limit:params.get('limit')}))}
- if(path==='/api/market/calendar'){calendar??=new CalendarReader({enabled:feedSwitches(env).calendar});return reply(await calendar.read())}
+ if(path==='/api/calendar'||path==='/api/market/calendar'){calendar??=new EconCalendar({enabled:feedSwitches(env).calendar});const data=await calendar.read({refresh:params.get('refresh')==='1'});return data.empty?reply({...data,error:'Sumber kalender tidak merespons'},502):reply(data)}
  return bad('Unknown API',404);
 }
 const send=(ws,o)=>{try{ws.send(JSON.stringify(o))}catch{}};
@@ -92,7 +93,7 @@ export default {
   if(request.method==='OPTIONS')return cors(request,new Response(null,{status:204}),env);
   if(path==='/ws/market')return socket(request,env);
   if(path.startsWith('/api/alerts/'))return cors(request,bad('Persistent SMC alerts require always-on Node backend. Edge mode is public market-data only.',503),env);
-  if(!path.startsWith('/api/market/'))return cors(request,bad('Not Found',404),env);
+  if(!path.startsWith('/api/market/')&&path!=='/api/calendar')return cors(request,bad('Not Found',404),env);
   if(request.method!=='GET')return cors(request,bad('Only GET supported',405),env);
   try{return cors(request,await market(path,url.searchParams,env),env)}
   catch(e){return cors(request,bad(String(e.message||e),e.status>=400&&e.status<600?e.status:502),env)}
