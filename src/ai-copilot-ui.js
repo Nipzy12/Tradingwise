@@ -114,8 +114,8 @@ export function mountCopilot({actions,openModal,closeModal,toast,getPineCode,set
  }
  function showPineResult(text){
   const out=$('aiPineOut');const code=extractPineCode(text);ui.pineCode=code;
-  out.innerHTML='<div class="ai-msg ai-assistant">'+renderMarkdown(text)+'</div>'+(code?'<div class="ai-pine-actions"><button type="button" class="mini-btn" id="aiPineInsert">Sisipkan ke Pine Editor</button><button type="button" class="primary-tiny" id="aiPineRun">Sisipkan &amp; jalankan</button></div><div id="aiPineCheck"></div>':'');
-  if(code){renderPineCheck(code,$('aiPineCheck'));$('aiPineInsert').onclick=()=>{setPineCode(code);showPinePanel();toast('Kode disisipkan ke Pine Editor','success')};$('aiPineRun').onclick=()=>{setPineCode(code);showPinePanel();runPine()}}
+  out.innerHTML='<div class="ai-msg ai-assistant">'+renderMarkdown(text)+'</div>'+(code?'<div class="ai-pine-actions"><button type="button" class="mini-btn" id="aiPineInsert">Sisipkan ke Script Editor</button><button type="button" class="primary-tiny" id="aiPineRun">Sisipkan &amp; jalankan</button></div><div id="aiPineCheck"></div>':'');
+  if(code){renderPineCheck(code,$('aiPineCheck'));$('aiPineInsert').onclick=()=>{setPineCode(code);showPinePanel();toast('Kode disisipkan ke Script Editor','success')};$('aiPineRun').onclick=()=>{setPineCode(code);showPinePanel();runPine()}}
  }
  async function pineAI(kind){
   if(ui.busy)return;if(!ready()){openKeyManager();return}
@@ -186,7 +186,7 @@ export function mountCopilot({actions,openModal,closeModal,toast,getPineCode,set
  $('aiClear').onclick=()=>{if(ui.busy)return;ui.chat=[];stepEls.clear();$('aiMessages').innerHTML='';toast('Percakapan dibersihkan')};
  $('aiModelSelect').onchange=e=>{const cur=entry();if(!cur)return;store.set(ui.provider,{...cur,model:e.target.value},{persist:cur.persist})};
  document.querySelectorAll('[data-pine-ai]').forEach(b=>b.onclick=()=>pineAI(b.dataset.pineAi));
- $('aiPineCheckBtn').onclick=()=>{const code=getPineCode();$('aiPineOut').innerHTML='<div class="ai-msg ai-note">Cek kode di Pine Editor (tanpa AI):</div><div id="aiPineCheck"></div>';renderPineCheck(code,$('aiPineCheck'))};
+ $('aiPineCheckBtn').onclick=()=>{const code=getPineCode();$('aiPineOut').innerHTML='<div class="ai-msg ai-note">Cek kode di Script Editor (tanpa AI):</div><div id="aiPineCheck"></div>';renderPineCheck(code,$('aiPineCheck'))};
  $('aiPineRunBtn').onclick=()=>{showPinePanel();runPine()};
  render();
  return {render,openKeyManager,send,stop,store,_ui:ui,showPineResult};
