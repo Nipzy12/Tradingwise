@@ -24,7 +24,8 @@ import {compactVolume} from './hotlists-model.js';
 import {mountCopilot} from './ai-copilot-ui.js';
 import {normalizeAccount,openPosition,closePosition,checkStops,resetAccount,accountSummary,unrealizedPnl,chartMarkers} from './paper-trading.js';
 import {anchor as drawAnchor,logicalAt,timeAt} from './drawing-model.js';
-import {startMarketFeed} from './market-data-service.js';
+import {startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,MAX_HISTORY_BARS,DERIV_GRANULARITY} from './market-data-service.js';
+import {createHistoryPager} from './history-pager.js';
 import {mountSourceMenu,sourceLabel} from './source-menu.js';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -56,7 +57,23 @@ const sourceMenu=mountSourceMenu({anchors:[$('legendExchange'),$('mobileMarketBa
 // Close live sockets when leaving the page; reopen if the page comes back from the back/forward cache.
 addEventListener('pagehide',()=>stopSocket());
 addEventListener('pageshow',e=>{if(e.persisted)loadMarket({fit:false})});
-chart.engine.onVisible=()=>{drawingLayer.render();smcOverlay.render()};
+chart.engine.onVisible=range=>{drawingLayer.render();smcOverlay.render();historyPager.onRange(range??chart.visibleLogicalRange())};
+// Infinite historical scroll: older candles load when the chart is dragged near its left edge (Binance / Deriv).
+const historyPager=createHistoryPager({
+ getCandles:()=>state.candles,getRange:()=>chart.visibleLogicalRange(),isPaused:()=>state.replay||state.loading||!chart.isLW,maxBars:MAX_HISTORY_BARS,
+ loadPage:({provider,id,tf,info,oldest,signal})=>fetchOlderCandles({provider,id,tf,info,oldest,signal}),
+ apply:(older,ctx)=>{
+  if(ctx.id!==state.symbol||ctx.tf!==state.tf||state.replay)return undefined;
+  const {merged,added}=mergeOlderCandles(older,state.candles,{align:ctx.provider==='DERIV'?DERIV_GRANULARITY[ctx.tf]||0:0});
+  if(added<=0&&merged===state.candles)return 0;
+  const prev=state.candles.length;state.candles=merged;state.fullCandles=[...merged];
+  const shift=merged.length-prev;
+  if(state.compareSeries&&shift>0)state.compareSeries.values=[...Array(shift).fill(null),...state.compareSeries.values].slice(-merged.length);
+  if(state.custom.length){const names=new Set(state.custom.map(c=>c.name));try{state.custom=compilePineSubset(state.pineCode||'',merged).filter(c=>names.has(c.name))}catch{state.custom=state.custom.map(c=>Array.isArray(c.values)&&shift>0?{...c,values:[...Array(shift).fill(null),...c.values]}:c)}}
+  chart.prependCandles(merged,shift);applyIndicators();
+  return Math.max(0,shift);
+ }
+});
 function chartKey(){return `${state.symbol}:${state.tf}`}
 function stopSocket(){if(state.cancelSocket){state.cancelSocket();state.cancelSocket=null}}
 function stopReplay(){clearInterval(state.replayTimer);state.replayTimer=null;state.replay=false;$('replayControls').classList.add('hidden');$('replayPlay').innerHTML='<svg><use href="#i-play"/></svg>';}
@@ -102,7 +119,7 @@ function applyIndicators(){
 function renderChips(){const chips=$('indicatorChips');chips.innerHTML=state.enabled.map(id=>{const item=CATALOG.find(x=>x.id===id);const color={ema9:'#efb44e',ema21:'#957bf5',sma20:'#44a6ee',bb:'#767df6',vwap:'#e7ce73',volume:'#7893b1',rsi:'#a687f4',macd:'#6ca4ed',[SMC_ID]:'#16c79d'}[id]||'#999';return `<div class="indicator-chip"><span class="chip-dot" style="background:${color}"></span><span>${esc(item?.name||id)}</span>${id===SMC_ID?`<button class="chip-config" data-config-smc title="SMC Settings" aria-label="SMC Settings">⚙</button>`:''}<button class="chip-remove" data-remove-indicator="${esc(id)}" title="Remove">×</button></div>`}).join('')+state.custom.map((ss,i)=>`<div class="indicator-chip"><span class="chip-dot" style="background:${esc(ss.color)}"></span><span>${esc(ss.name)}</span><button class="chip-remove" data-remove-custom="${i}" title="Remove">×</button></div>`).join('');chips.querySelectorAll('[data-remove-indicator]').forEach(b=>b.onclick=()=>toggleIndicator(b.dataset.removeIndicator));chips.querySelectorAll('[data-remove-custom]').forEach(b=>b.onclick=()=>{state.custom.splice(+b.dataset.removeCustom,1);applyIndicators()});chips.querySelector('[data-config-smc]')?.addEventListener('click',smcSettingsModal)}
 function toggleIndicator(id){state.enabled=state.enabled.includes(id)?state.enabled.filter(x=>x!==id):[...state.enabled,id];applyIndicators();persist();toast(`${CATALOG.find(x=>x.id===id)?.name||id}: ${state.enabled.includes(id)?'ON':'OFF'}`)}
 async function loadMarket({fit=true}={}){
- stopSocket();stopReplay();drawingLayer.setReady(false);state.custom=[];state.reqId++;const id=state.reqId;state.loading=true;state.source='loading';state.wsStatus='disconnected';state.marketState='unknown';state.marketNote='';state.dataSource='';state.sourceNotes='';$('chartLoader').textContent='Memuat market dari backend...';$('chartLoader').classList.remove('hidden');renderHeader();
+ stopSocket();stopReplay();historyPager.reset(null);drawingLayer.setReady(false);state.custom=[];state.reqId++;const id=state.reqId;state.loading=true;state.source='loading';state.wsStatus='disconnected';state.marketState='unknown';state.marketNote='';state.dataSource='';state.sourceNotes='';$('chartLoader').textContent='Memuat market dari backend...';$('chartLoader').classList.remove('hidden');renderHeader();
  try{
   // Binance / Deriv straight from the browser, Biquote via the gateway as fallback (src/market-data-service.js).
   const feed=startMarketFeed({id:state.symbol,tf:state.tf,mode:ui.exportPrefs().dataSource||'auto',info:sym(),gateway:{getCandles,subscribeMarket}});
@@ -112,12 +129,12 @@ async function loadMarket({fit=true}={}){
   if(result.notes?.length)logEvent({kind:'connection',level:result.fallback?'warn':'info',title:'Sumber data: '+result.provider,detail:`${sym().symbol} · ${state.sourceNotes}`});
   state.candles=result.candles;state.fullCandles=[...result.candles];state.source=result.source;state.aggregated=result.aggregated;state.marketNote=result.note;state.loading=false;
   cache[state.symbol]={...cache[state.symbol],last:result.candles.at(-1)?.close,prev:result.candles.at(-2)?.close,source:state.source};
-  chart.setCandles(state.candles,{fit});applyIndicators();drawingLayer.load(state.drawings[chartKey()]||[]);$('chartLoader').classList.add('hidden');renderHeader();renderDetails();renderWatchlist();persist();
+  chart.setCandles(state.candles,{fit});historyPager.reset({id:state.symbol,tf:state.tf,info:sym(),provider:result.provider,pageable:canPageHistory(result.provider)});applyIndicators();drawingLayer.load(state.drawings[chartKey()]||[]);$('chartLoader').classList.add('hidden');renderHeader();renderDetails();renderWatchlist();persist();
   const update=bar=>{
    if(id!==state.reqId||state.replay)return;const last=state.candles.at(-1);if(!last||bar.time<last.time)return;
    const fresh=bar.time>last.time;if(fresh)state.candles.push(bar);else state.candles[state.candles.length-1]=bar;
    if(!fresh)chart.updateLast();
-   if(state.candles.length>1000)state.candles.shift();if(state.compareSeries){state.compareSeries.values=state.compareSeries.values.slice(-state.candles.length);while(state.compareSeries.values.length<state.candles.length)state.compareSeries.values.push(null)}
+   if(state.candles.length>MAX_HISTORY_BARS)state.candles.shift();if(state.compareSeries){state.compareSeries.values=state.compareSeries.values.slice(-state.candles.length);while(state.compareSeries.values.length<state.candles.length)state.compareSeries.values.push(null)}
    state.fullCandles=[...state.candles];cache[state.symbol]={...cache[state.symbol],last:bar.close,prev:state.candles.at(-2)?.close,source:'stream'};
    paperTick(bar.close);checkAlerts(bar.close);if(!fresh&&Date.now()-state.lastRenderAt<260)return;state.lastRenderAt=Date.now();if(fresh||!chart.canUpdateLast)chart.setCandles(state.candles,{fit:false});applyIndicators();renderDetails();renderWatchlist();renderPositions();
   };

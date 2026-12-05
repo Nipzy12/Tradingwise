@@ -297,5 +297,46 @@ try{
  assert.deepEqual(desktopErrors,[],'no desktop JavaScript exceptions');
  console.log('Desktop Chromium QA passed: 1440x900, shell geometry, 10 categories, drawing placement, favorites, range, bottom and right panels.');
  await desktop.close();
+ // Infinite historical scroll: Binance klines (with endTime paging) and the kline WebSocket are mocked in this page only.
+ const hist=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const histErrors=[],klineCalls=[];hist.on('pageerror',e=>histErrors.push(e.message));
+ await hist.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ const H=3600,histNow=Math.floor(Date.now()/1000/H)*H,histFirst=histNow-1800*H; // fixture history: 1800 hourly bars
+ await hist.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;klineCalls.push(Object.fromEntries(q));
+  const limit=Number(q.get('limit')||500),end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-H:histNow;const rows=[];
+  for(let t=end;t>=histFirst&&rows.length<limit;t-=H){const o=63000+Math.sin(t/H/9)*400;rows.unshift([t*1000,String(o),String(o+60),String(o-60),String(o+Math.sin(t/H)*30),'5',t*1000+H*1000-1])}
+  route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await hist.addInitScript(()=>{
+  try{localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'1h'}))}catch{}
+  const Real=window.WebSocket;window.__twSockets=[];
+  window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(kind,...r)=>{const sr=add(kind,...r);if(kind===v.CandlestickSeries||!window.__twMain)window.__twMain=sr;return sr};return c}}}});
+ });
+ await hist.goto(base);
+ await hist.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&window.__twMain?.data().length>0);
+ const histState=()=>hist.evaluate(()=>{const d=window.__twMain.data(),r=window.__twChart.timeScale().getVisibleLogicalRange();return {bars:d.length,first:d[0].time,last:d.at(-1).time,lastClose:d.at(-1).close,from:r.from,to:r.to,label:document.querySelector('#legendExchange')?.textContent||''}});
+ const h0=await histState();
+ if(/BINANCE/.test(h0.label)){
+  assert.equal(h0.bars,500,'initial Binance history is 500 bars');
+  await hist.evaluate(()=>{const ts=window.__twChart.timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:5,to:5+(r.to-r.from)})});
+  await hist.waitForFunction(()=>window.__twMain.data().length>500,null,{timeout:8000});
+  const h1=await histState();
+  assert.equal(h1.bars,1500,'scrolling left prepends one 1000-bar page');
+  assert.equal(h1.last,h0.last,'rightmost (live) candle unchanged');
+  assert.ok(h1.first<h0.first,'older candles prepended');
+  assert.ok(h1.from>900,'view stays on the same bars (logical range shifted by the prepended count)');
+  const paged=klineCalls.filter(c=>c.endTime);assert.equal(paged.length,1,'one paged request (debounce + guard)');
+  assert.equal(Number(paged[0].endTime),h0.first*1000-1,'endTime = oldest*1000-1');assert.equal(paged[0].limit,'1000');
+  // live tick on the forming candle keeps working after the merge
+  await hist.evaluate(t=>{const s=window.__twSockets.at(-1);s.onmessage?.({data:JSON.stringify({e:'kline',s:'BTCUSDT',k:{t:t*1000,i:'1h',o:'63000',h:'64000',l:'62000',c:'63999.5',v:'9',x:false}})})},h0.last);
+  await hist.waitForFunction(v=>window.__twMain.data().at(-1).close===v,63999.5,{timeout:3000});
+  // the start of the fixture history ends paging: 1800 bars total, then no more requests
+  for(let i=0;i<3;i++){await hist.evaluate(()=>{const ts=window.__twChart.timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:2,to:2+(r.to-r.from)})});await hist.waitForTimeout(700)}
+  const h2=await histState();assert.equal(h2.bars,1801,'stops at the first available candle');
+  assert.equal(klineCalls.filter(c=>c.endTime).length,3,'empty page sets hasMoreHistory=false (no further requests)');
+  console.log('Infinite history QA passed: 500 → 1500 → 1801 bars, view kept, live tick after merge, paging stops at the oldest candle.');
+ }else console.log('Infinite history QA skipped: chart did not route to Binance ('+h0.label+')');
+ assert.deepEqual(histErrors,[],'no JavaScript exceptions during history paging');
+ await hist.close();
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

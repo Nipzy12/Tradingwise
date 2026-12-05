@@ -262,3 +262,72 @@ export function startMarketFeed({id,tf,mode='auto',info={},gateway,deps={},confi
   stop(){if(stopped)return;stopped=true;attempt++;queue.length=0;handlers=null;try{activeStop?.()}catch{}activeStop=null;abortAttempt?.();abortAttempt=null}
  };
 }
+
+// ---------- older history (infinite scroll to the left) ----------
+// Only Binance (klines endTime) and Deriv (ticks_history end) can page backwards. Biquote's /ohlc already returns
+// its full retention in the first load (a `to` before the oldest bar returns 0 bars, checked 2026-12-06) and
+// cTrader is read through the broker gateway, so both report "no more history".
+export const HISTORY_PAGE=1000;
+export const MAX_HISTORY_BARS=10000;
+export function canPageHistory(provider){return provider==='BINANCE'||provider==='DERIV'}
+export function historyRequest(provider,{id,tf,info={},oldest,limit=HISTORY_PAGE}){
+ if(!Number.isFinite(oldest)||oldest<=0)return null;
+ if(provider==='BINANCE'){const symbol=binanceSymbolFor(id,info);if(!symbol||!BINANCE_INTERVALS.has(tf))return null;return {symbol,interval:tf,endTime:String(oldest*1000-1),limit:String(limit)}}
+ if(provider==='DERIV'){const symbol=derivSymbolFor(id),granularity=DERIV_GRANULARITY[tf];if(!symbol||!granularity)return null;return {ticks_history:symbol,style:'candles',granularity,count:limit,end:oldest-1}} // no subscribe
+ return null;
+}
+// Prepend an older batch: only bars strictly older than the current first bar count (Deriv answers an out-of-range
+// `end` with recent candles), duplicates collapse onto the current copy, result is ascending.
+// Deriv's first candle of a page can start mid-bucket (e.g. 10:15 on 1H); with `align` such partial bars are dropped
+// from the batch and a partial leading current bar is replaced by the full bar of the same bucket.
+export function mergeOlderCandles(older,current,{align=0}={}){
+ const cur=Array.isArray(current)?current:[];const first=cur[0]?.time??Infinity;
+ let batch=(Array.isArray(older)?older:[]).filter(b=>b&&Number.isFinite(b.time)&&b.time<first);
+ let rest=cur;
+ if(align>0){
+  batch=batch.filter(b=>b.time%align===0);
+  if(batch.length&&rest.length&&rest[0].time%align!==0){const bucket=rest[0].time-rest[0].time%align;if(batch.some(b=>b.time===bucket))rest=rest.slice(1)}
+ }
+ const map=new Map();for(const b of batch)map.set(b.time,{...b,isOpen:false});
+ const olderSorted=[...map.values()].sort((a,b)=>a.time-b.time);
+ return {merged:olderSorted.length?[...olderSorted,...rest]:cur,added:olderSorted.length-(cur.length-rest.length),olderCount:olderSorted.length};
+}
+async function binanceOlder(req,tf,{fetchFn,config,signal}){
+ const errors=[];
+ for(const base of rotate(config.binanceRest,memo.binanceRest)){
+  try{
+   const r=await fetchFn(base+'/api/v3/klines?'+new URLSearchParams(req),{signal,headers:{accept:'application/json'}});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const rows=await r.json();memo.binanceRest=config.binanceRest.indexOf(base);return binanceKlineRows(rows,tf);
+  }catch(e){if(signal?.aborted)throw e;errors.push(new URL(base).host+' '+e.message)}
+ }
+ throw Error('Binance riwayat gagal ('+errors.join('; ')+')');
+}
+// Short-lived socket per page, so the live `ohlc` subscription on the main socket is never touched.
+function derivOlder(req,{deps,config,signal}){
+ const urls=rotate(config.derivSockets.map(u=>u.replace('{appId}',encodeURIComponent(config.derivAppId))),memo.deriv);
+ return new Promise((resolve,reject)=>{
+  let i=0,ws=null,timer=null,settled=false;
+  const finish=(err,val)=>{if(settled)return;settled=true;deps.clearTimeout(timer);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close(1000)}catch{}}signal?.removeEventListener?.('abort',onAbort);err?reject(err):resolve(val)};
+  const onAbort=()=>finish(Object.assign(Error('dibatalkan'),{name:'AbortError',aborted:true}));
+  if(signal?.aborted)return onAbort();signal?.addEventListener?.('abort',onAbort);
+  const next=why=>{if(settled)return;if(i>=urls.length)return finish(Error('Deriv riwayat gagal ('+why+')'));const url=urls[i++];
+   try{ws=new deps.WebSocket(url)}catch(e){return next(e.message)}
+   const sock=ws;deps.clearTimeout(timer);timer=deps.setTimeout(()=>{if(ws===sock)next('timeout')},config.historyTimeoutMs);
+   sock.onopen=()=>{if(ws!==sock)return;memo.deriv=config.derivSockets.findIndex(u=>u.replace('{appId}',encodeURIComponent(config.derivAppId))===url);sock.send(JSON.stringify({...req,req_id:1}))};
+   sock.onmessage=e=>{if(ws!==sock)return;let m;try{m=JSON.parse(e.data)}catch{return}
+    if(m.msg_type==='ping')return;
+    if(m.error)return finish(Error('Deriv: '+(m.error.message||m.error.code)));
+    if(m.msg_type==='candles')finish(null,derivCandleList(m.candles,req.granularity,Infinity));};
+   sock.onerror=()=>{};sock.onclose=()=>{if(ws===sock&&!settled)next('closed')};
+  };
+  next('');
+ });
+}
+// One older page for the chart's current provider. Resolves to candles (possibly empty = nothing older).
+export async function fetchOlderCandles({provider,id,tf,info={},oldest,signal,deps={},config,limit=HISTORY_PAGE}){
+ deps={...defaultDeps(),...deps};config=config||readConfig();
+ const req=historyRequest(provider,{id,tf,info,oldest,limit});if(!req)return [];
+ if(provider==='BINANCE')return binanceOlder(req,tf,{fetchFn:deps.fetch,config,signal});
+ return derivOlder(req,{deps,config,signal});
+}
