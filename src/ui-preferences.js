@@ -19,7 +19,7 @@ export const DEFAULT_UI_PREFS=Object.freeze({
   upColor:'#089981',downColor:'#f23645'
  },
  watchlistSort:'manual',
- showFavoritesBar:true,
+ showFavoritesBar:false,
  panelCollapsed:true,
  sidebarCollapsed:false,
  rightPanel:DEFAULT_RIGHT_PANEL,
@@ -62,7 +62,9 @@ export function normalizeUiPreferences(input={}){
   drawingFavoritesVersion:1,
   showDrawingFavorites:bool(raw.showDrawingFavorites,false),
   watchlistSort:['manual','symbol','favorites','change'].includes(raw.watchlistSort)?raw.watchlistSort:'manual',
-  showFavoritesBar:bool(raw.showFavoritesBar,true),
+  // v2: the floating favorites bar is hidden by default (user request 2026-12-05); it can be re-enabled in Chart Settings.
+  favoritesBarVersion:2,
+  showFavoritesBar:raw.favoritesBarVersion===2?bool(raw.showFavoritesBar,false):false,
   panelCollapsed:bool(raw.panelCollapsed,true),
   sidebarCollapsed:bool(raw.sidebarCollapsed,defaults.sidebarCollapsed),
   rightPanel:normalizeRightPanel(raw.rightPanel),

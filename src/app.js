@@ -75,8 +75,9 @@ function applyIndicators(){
   const excludeLast=Boolean(last&&(last.isOpen||last.time+seconds>Math.floor(Date.now()/1000)));
   const result=computeSMC(state.candles,state.smcSettings,state.tf,{excludeLast});
   smcOverlay.setData(result,state.smcSettings);
-  $('smcNotice').textContent=result.warning||`SMC M1/M2/M3 · ${result.stats.buyPlans+result.stats.sellPlans} plans · ${result.stats.entries} entries · SL ${result.stats.sl} / TP ${result.stats.tp}`;
-  $('smcNotice').classList.remove('hidden');$('smcNotice').classList.toggle('smc-warning',!!result.warning);
+  // Stats badge removed on request (2026-12-05); only real SMC warnings are still shown.
+  $('smcNotice').textContent=result.warning||'';
+  $('smcNotice').classList.toggle('hidden',!result.warning);$('smcNotice').classList.toggle('smc-warning',!!result.warning);
  }else{smcOverlay.clear();$('smcNotice').classList.add('hidden');}
  renderChips();renderObjects();ui.render();drawingLayer.render();
 }

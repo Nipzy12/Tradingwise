@@ -208,7 +208,8 @@ try{
  assert.ok(shell.plot.right<=shell.right.x+2,'chart precedes right pane');
  assert.ok(shell.footer.bottom<shell.status.y,'range controls above status');
  assert.equal(shell.bodyWidth,1440,'no horizontal page overflow');
- assert.ok(shell.favorites.y>=shell.header.bottom&&shell.favorites.h<40,'favorites float over chart without a second header');
+ assert.equal(await desktop.locator('#favoritesBar').isVisible(),false,'floating favorites bar hidden by default');
+ assert.ok(!/plans ·/.test(await desktop.locator('#smcNotice').innerText().catch(()=>'')),'SMC stats badge removed');
  await desktop.screenshot({path:resolve(out,'11-desktop-shell.png')});
  const groups=['cursor','trend','fib','patterns','projection','shapes','annotation','visual','smc','measure'];
  const expected=['pointer','trend','fibo','xabcd','long','brush','text','emoji','obZone','ruler'];
