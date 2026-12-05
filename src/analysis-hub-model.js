@@ -37,7 +37,7 @@ export const HUB_SECTIONS=[
   {id:'technical',label:'Teknikal',icon:'chart'}
  ]},
  {title:'Lainnya',items:[
-  {id:'pine',label:'Editor Pine',icon:'text'},
+  {id:'pine',label:'Editor Skrip',icon:'text'},
   {id:'tester',label:'Strategy Tester',icon:'chart'},
   {id:'toolstrip',label:'Toolbar drawing favorit',icon:'grid'},
   {id:'infoBtn',label:'Tentang Tradingwise',icon:'compass'}
