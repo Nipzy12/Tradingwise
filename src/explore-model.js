@@ -84,11 +84,19 @@ export function priceDecimals(n,id=''){
 export function formatPrice(n,id='',decimals){return n!==null&&n!==undefined&&n!==''&&Number.isFinite(Number(n))?fmt(n,Number.isInteger(decimals)?decimals:priceDecimals(n,id)):'–'}
 export function formatChange(pct){if(pct===null||pct===undefined||!Number.isFinite(Number(pct)))return '–';const v=Number(pct),r=Math.round(v*100)/100;return (r>0?'+':r<0?'-':'')+fmt(Math.abs(r),2)+'%'}
 export function changeClass(pct){const v=Number(pct);return !Number.isFinite(v)||pct===null?'flat':v>0?'up':v<0?'down':'flat'}
-export function formatNewsMeta(sec,source,{timeZone,now=Date.now()}={}){
+// Relative publish time in Indonesian ("baru saja", "5 menit lalu", "2 jam lalu"); null after 24 h.
+export function formatRelativeTime(sec,now=Date.now()){
+ const diff=Math.floor(now/1000-Number(sec));if(!Number.isFinite(diff))return null;
+ if(diff<60)return 'baru saja';if(diff<3600)return Math.floor(diff/60)+' menit lalu';if(diff<86400)return Math.floor(diff/3600)+' jam lalu';return null;
+}
+// News meta line: "5 menit lalu · 16.00 · FXStreet · Forex" within 24 h, else "16.00 · 5 Des · FXStreet · Forex"
+// (time in the device timezone unless one is given).
+export function formatNewsMeta(sec,source,{timeZone,now=Date.now(),category=''}={}){
  const d=new Date(sec*1000),o=timeZone?{timeZone}:{};
  const time=d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',hour12:false,...o});
  const date=d.toLocaleDateString('id-ID',{day:'numeric',month:'short',...o}).replace(/\.$/,'');
- return time+' · '+date+(source?' · '+source:'');
+ const rel=formatRelativeTime(sec,now);
+ return (rel?rel+' · '+time:time+' · '+date)+(source?' · '+source:'')+(category?' · '+category:'');
 }
 export function formatCalendarWhen(sec,{timeZone}={}){
  const d=new Date(sec*1000),o=timeZone?{timeZone}:{};

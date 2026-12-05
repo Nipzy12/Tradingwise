@@ -25,8 +25,9 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
  const loadBoard=(set,spark=true)=>feed(boardKey(set,spark),async()=>{const ids=setItems(set).map(x=>x.id);const data=await fetchBoard(ids,{spark});return {items:orderBySet(data.items,set),missing:data.missing||[],errors:data.errors||[]}});
  const loadSpark=ids=>feed('spark:'+ids.join(','),async()=>{const data=await fetchBoard(ids,{spark:true});return {items:data.items||[]}});
  const loadHot=()=>feed('hot',async()=>{const data=await fetchHotlists({quote:'USDT',limit:20});return {items:[...(data.gainers||[]),...(data.losers||[])],data}});
- const loadNews=()=>feed('news',async()=>{const data=await fetchNews({limit:30});return {items:data.items||[],data}});
+ const loadNews=()=>feed('news',async()=>{const refresh=newsRefresh;newsRefresh=false;const data=await fetchNews({limit:30,refresh});return {items:data.items||[],data}});
  let calRefresh=false;
+ let newsRefresh=false;
  const loadCalendar=()=>feed('calendar',async()=>{const refresh=calRefresh;calRefresh=false;const data=await fetchCalendar({refresh});return {items:data.items||[],data}});
 
  // ---------- small renderers ----------
@@ -58,7 +59,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   if(s.kind==='ideas')return toggle(s.id,ui.ideas,[['foryou','Untuk anda'],['editor','Pilihan editor']])+'<div class="explore-empty" data-explore-state="unavailable"><strong>Tidak terdapat Ide</strong><small>'+esc(UNAVAILABLE)+'</small></div>';
   if(s.kind==='unavailable')return unavailable();
   if(s.kind==='broker')return '<button type="button" class="explore-broker" data-explore-open-view="broker"><span class="eb-logo" aria-hidden="true">cT</span><span class="eb-text"><strong>cTrader</strong><small>Hubungkan akun broker · data akun baca saja, order nyata belum didukung</small></span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>';
-  if(s.kind==='news'){const o=peek('news'),st=sectionState(s,o);if(st!=='ok')return stateBox(s,st,o);return '<div class="explore-news">'+o.items.slice(0,s.limit).map(n=>'<a class="explore-news-item" href="'+esc(n.link)+'" target="_blank" rel="noopener noreferrer"><small>'+esc(formatNewsMeta(n.published,n.source))+'</small><strong>'+esc(n.title)+'</strong></a>').join('')+'</div>'}
+  if(s.kind==='news'){const o=peek('news'),st=sectionState(s,o);if(st!=='ok')return stateBox(s,st,o);return '<div class="explore-news">'+o.items.slice(0,s.limit).map(n=>'<a class="explore-news-item" href="'+esc(n.url||n.link)+'" target="_blank" rel="noopener noreferrer"><small>'+esc(formatNewsMeta(n.published,n.source,{category:n.category}))+'</small><strong>'+esc(n.title)+'</strong></a>').join('')+'</div>'}
   if(s.kind==='calendar'){const o=peek('calendar'),st=sectionState(s,o);if(st!=='ok')return stateBox(s,st,o);const list=s.limit>10?o.items:upcomingEvents(o.items,{limit:s.limit});return '<div class="explore-cal">'+list.map(calRow).join('')+'</div>'}
   if(s.kind==='movers'){
    const kind=ui.movers[s.id]||'gainers',tg=toggle(s.id,kind,[['gainers','Pelaba'],['losers','Perugi']]);
@@ -109,7 +110,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   for(const s of list)void loadSection(s,my);
  }
  function calFoot(){const d=peek('calendar')?.data,src=d?.source&&d.source!=='–'?d.source:'Biquote & Forex Factory';return 'Sumber: '+src+'. Waktu ditampilkan di zona waktu perangkat.'+(d?.stale?' Data dari cache terakhir; sumber sedang tidak merespons.':'')}
- function footNote(){return 'Data: Biquote, Binance Spot (publik)'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita RSS CNBC Indonesia & ANTARA':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender Biquote & Forex Factory':'')+'. Ketuk instrumen untuk membuka chart.'}
+ function footNote(){return 'Data: Biquote, Binance Spot (publik)'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita RSS publik (FXStreet, investingLive, Cointelegraph, CoinDesk, MarketWatch, CNBC Indonesia, ANTARA)':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender Biquote & Forex Factory':'')+'. Ketuk instrumen untuk membuka chart.'}
  function setTab(tab){if(!EXPLORE_TABS.some(t=>t.id===tab))return;ui.tab=tab;renderTabs();renderBody();$('exploreScroll').scrollTop=0;$('exploreTabs').querySelector('[aria-selected=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
  // Sub-views (Berita, Kalender, Semua simbol) get one history entry so Android back returns to the overview.
  let inHistory=false,popPending=false;
@@ -122,7 +123,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   if(view==='news'||view==='calendar'){
    $('exploreSubTitle').textContent=view==='news'?'Berita':'Kalender Ekonomi';
    const s=view==='news'?{...SECTIONS.news,id:'subNews',limit:30,title:''}:{...SECTIONS.calendarFull,id:'subCal',title:''};
-   const paint=()=>{$('exploreSubBody').innerHTML='<section class="explore-section" data-explore-section="'+s.id+'"><div class="explore-sec-body">'+body(s)+'</div></section><p class="explore-foot">'+(view==='news'?'Judul dan tautan dari RSS publik CNBC Indonesia dan ANTARA. Artikel dibuka di situs sumber.':calFoot())+'</p>'};
+   const paint=()=>{$('exploreSubBody').innerHTML='<section class="explore-section" data-explore-section="'+s.id+'"><div class="explore-sec-body">'+body(s)+'</div></section><p class="explore-foot">'+(view==='news'?'Judul dan tautan dari RSS publik FXStreet, investingLive, Cointelegraph, CoinDesk, MarketWatch, CNBC Indonesia dan ANTARA. Artikel dibuka di situs sumber.':calFoot())+'</p>'};
    paint();const my=seq;(view==='news'?loadNews():loadCalendar()).then(()=>{if(ui.view===view&&my===seq)paint()});
   }
  }
@@ -137,7 +138,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   const tab=e.target.closest('[data-explore-tab]');if(tab){setTab(tab.dataset.exploreTab);return}
   const v=e.target.closest('[data-explore-open-view]');if(v){const id=v.dataset.exploreOpenView;if(id==='broker')onBroker();else show(id);return}
   const t=e.target.closest('[data-explore-toggle]');if(t){const sid=t.dataset.exploreToggle,s=SECTIONS[sid];if(s?.kind==='ideas')ui.ideas=t.dataset.value;else{ui.movers[sid]=t.dataset.value;void loadMoverSparks(s,seq)}paintSection(sid);return}
-  const r=e.target.closest('[data-explore-retry]');if(r){const s=SECTIONS[r.dataset.exploreRetry]||null;for(const k of [...cache.keys()])if(cache.get(k)?.outcome?.status==='error'){if(k==='calendar')calRefresh=true;cache.delete(k)}if(s){paintSection(s.id);void loadSection(s,seq)}else renderBody();return}
+  const r=e.target.closest('[data-explore-retry]');if(r){const s=SECTIONS[r.dataset.exploreRetry]||null;for(const k of [...cache.keys()])if(cache.get(k)?.outcome?.status==='error'){if(k==='calendar')calRefresh=true;if(k==='news')newsRefresh=true;cache.delete(k)}if(s){paintSection(s.id);void loadSection(s,seq)}else renderBody();return}
  });
  page.addEventListener('change',e=>{if(e.target.id==='exploreStockMarket'){ui.market=e.target.value;renderBody()}});
  $('exploreSearchBtn').onclick=()=>{show('all');onAllSymbols?.(true)};

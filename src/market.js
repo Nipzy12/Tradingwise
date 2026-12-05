@@ -109,7 +109,9 @@ export async function fetchBoard(ids,{spark=true,signal}={}){
  }
  return out;
 }
-export async function fetchNews({limit=30,signal}={}){return readFeed(EDGE_ORIGIN+'/api/market/news?'+new URLSearchParams({limit:String(limit)}),{signal})}
+// Market news: public RSS feeds merged server-side (/api/news, 5 min server cache). refresh=true asks for a
+// fresh fetch (throttled there to once per 30 s). The browser never fetches the RSS feeds itself.
+export async function fetchNews({limit=30,signal,refresh=false,category='',q=''}={}){const p={limit:String(limit)};if(refresh)p.refresh='1';if(category)p.category=category;if(q)p.q=q;return readFeed(EDGE_ORIGIN+'/api/news?'+new URLSearchParams(p),{signal})}
 // Economic calendar: Biquote + Forex Factory merged server-side (/api/calendar, 5 min server cache).
 // refresh=true asks the server for a fresh fetch (throttled there to once per 30 s); the browser never caches it.
 export async function fetchCalendar({signal,refresh=false}={}){return readFeed(EDGE_ORIGIN+'/api/calendar'+(refresh?'?refresh=1':''),{signal})}

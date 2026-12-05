@@ -6,7 +6,7 @@ export const RIGHT_PANELS=Object.freeze([
  {id:'objects',title:'Object Tree',label:'Object tree & data window',icon:'layers',source:'chart'},
  {id:'hotlists',title:'Hotlists',label:'Hotlists: top gainers, losers, paling aktif',icon:'flame',source:'binance-24h'},
  {id:'calendar',title:'Kalender',label:'Kalender ekonomi',icon:'calendar',source:'econ-calendar'},
- {id:'news',title:'Berita',label:'Berita',icon:'news',source:'none'},
+ {id:'news',title:'Berita',label:'Berita',icon:'news',source:'market-news'},
  {id:'notifications',title:'Notifikasi',label:'Notifikasi & log',icon:'bell',source:'session-log'},
  {id:'copilot',title:'AI Copilot',label:'AI Copilot (pakai API key sendiri)',icon:'sparkle',source:'byok-ai'}
 ].map(Object.freeze));
