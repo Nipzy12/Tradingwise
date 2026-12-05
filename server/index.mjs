@@ -8,7 +8,8 @@ import {BinanceStreams,BiquoteHub} from './streams.mjs';
 import {websocketUpgrade} from './ws-server.mjs';
 import {AlertEngine,authenticate,SMC_ALERT_TYPES} from './alerts.mjs';
 import {AlertStore} from './alert-store.mjs';
-import {BoardReader,NewsReader,feedSwitches,BOARD_MAX} from './explore-feeds.mjs';
+import {BoardReader,feedSwitches,BOARD_MAX} from './explore-feeds.mjs';
+import {MarketNews} from './market-news.mjs';
 import {EconCalendar} from './econ-calendar.mjs';
 
 const ROOT=resolve(fileURLToPath(new URL('../',import.meta.url)));
@@ -16,7 +17,7 @@ const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=u
 const CONFIG={...DEFAULT_BASES};for(const name of Object.keys(DEFAULT_BASES))if(process.env[name])CONFIG[name]=process.env[name].replace(/\/$/,'');
 export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,root=ROOT,alertOptions={},aiProxyOptions={}}={}){
  const aiProxy=createAIProxy({fetchFn,...aiProxyOptions});
- const catalog=new MarketCatalog({fetchFn,bases});const hotlists=new HotlistReader({catalog,fetchFn,bases});const feeds=feedSwitches(process.env);const board=new BoardReader({catalog,fetchFn,bases});const news=new NewsReader({fetchFn,enabled:feeds.news});const calendar=new EconCalendar({fetchFn,enabled:feeds.calendar});const binance=new BinanceStreams({WebSocketImpl,bases});const biquote=new BiquoteHub({fetchFn,WebSocketImpl,bases});const sessions=new Set();
+ const catalog=new MarketCatalog({fetchFn,bases});const hotlists=new HotlistReader({catalog,fetchFn,bases});const feeds=feedSwitches(process.env);const board=new BoardReader({catalog,fetchFn,bases});const news=new MarketNews({fetchFn,enabled:feeds.news});const calendar=new EconCalendar({fetchFn,enabled:feeds.calendar});const binance=new BinanceStreams({WebSocketImpl,bases});const biquote=new BiquoteHub({fetchFn,WebSocketImpl,bases});const sessions=new Set();
  const alerts=new AlertEngine({catalog,binance,biquote,fetchFn,bases,store:new AlertStore(process.env.ALERT_STORE_PATH||join(root,'data','alerts.json')),adminToken:process.env.ALERT_ADMIN_TOKEN||'',webhookUrl:process.env.ALERT_WEBHOOK_URL||'',secret:process.env.ALERT_WEBHOOK_SECRET||'',...alertOptions});
  const server=createServer(async(req,res)=>{
   const reply=(status,payload)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(payload))};
@@ -58,7 +59,8 @@ export function buildServer({fetchFn=fetch,WebSocketImpl=WebSocket,bases=CONFIG,
     for(const id of ids){parseMarketId(id)}const result=await readTickers({ids,catalog,fetchFn,bases});reply(result.errors.length&&!result.items.length?502:200,result);return;
    }
    if(path==='/api/market/board'){const ids=(url.searchParams.get('symbols')||'').split(',').filter(Boolean);if(!ids.length||ids.length>BOARD_MAX){reply(400,{error:'1-'+BOARD_MAX+' symbols'});return}for(const id of ids)parseMarketId(id);const result=await board.read({ids,spark:url.searchParams.get('spark')!=='0'});reply(result.items.length||!result.errors.length?200:502,result);return}
-   if(path==='/api/market/news'){reply(200,await news.read({limit:url.searchParams.get('limit')}));return}
+   // Market news (public RSS: FXStreet, investingLive, Cointelegraph, CoinDesk, MarketWatch, CNBC Indonesia, ANTARA; 5 min cache). /api/market/news stays as an alias.
+   if(path==='/api/news'||path==='/api/market/news'){const q=url.searchParams;reply(200,await news.read({limit:q.get('limit'),category:q.get('category'),q:q.get('q'),refresh:q.get('refresh')==='1'}));return}
    // Economic calendar (Biquote + Forex Factory, merged, 5 min cache). /api/market/calendar stays as an alias.
    if(path==='/api/calendar'||path==='/api/market/calendar'){const data=await calendar.read({refresh:url.searchParams.get('refresh')==='1'});reply(data.empty?502:200,data.empty?{...data,error:'Sumber kalender tidak merespons'}:data);return}
    if(path==='/api/market/hotlists'){reply(200,await hotlists.read({quote:url.searchParams.get('quote'),limit:url.searchParams.get('limit')}));return}

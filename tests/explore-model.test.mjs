@@ -57,7 +57,7 @@ test('Indonesian number formatting matches the reference style',()=>{
 
 test('news and calendar times use id-ID formatting',()=>{
  const t=Date.UTC(2026,11,5,8,33)/1000;
- assert.equal(formatNewsMeta(t,'CNBC Indonesia',{timeZone:'Asia/Makassar'}),'16.33 · 5 Des · CNBC Indonesia');
+ assert.equal(formatNewsMeta(t,'CNBC Indonesia',{timeZone:'Asia/Makassar',now:(t+3*86400)*1000}),'16.33 · 5 Des · CNBC Indonesia');
  assert.deepEqual(formatCalendarWhen(t,{timeZone:'Asia/Makassar'}),{date:'5 Des',time:'16.33'});
 });
 
