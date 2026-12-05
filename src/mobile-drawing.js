@@ -289,10 +289,15 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  // for an instant before the new drawing is selected, and that must not pop the history entry.
  function syncHistory(){
   const on=drawMode();
-  if(on){clearTimeout(st.dropTimer);st.dropTimer=null;if(!st.history){try{const token=++st.token;history.pushState({...(history.state||{}),twSheet:false,twDraw:token},'');st.history={token}}catch{}}return}
-  if(st.history&&!st.dropTimer)st.dropTimer=setTimeout(()=>{st.dropTimer=null;if(drawMode()||!st.history)return;const token=st.history.token;st.history=null;try{if(history.state?.twDraw===token&&!history.state?.twSheet){st.ignorePop=true;history.back()}}catch{}},0);
+  if(on){clearTimeout(st.dropTimer);st.dropTimer=null;if(!st.history){
+   // A sheet that just closed is still popping its own history entry; push ours only after that lands.
+   if(window.twHistoryPending?.()){clearTimeout(st.pushRetry);st.pushRetry=setTimeout(syncHistory,30);return}
+   try{const token=++st.token;history.pushState({...(history.state||{}),twSheet:false,twDraw:token},'');st.history={token}}catch{}}return}
+  clearTimeout(st.pushRetry);
+  if(st.history&&!st.dropTimer)st.dropTimer=setTimeout(()=>{st.dropTimer=null;if(drawMode()||!st.history)return;if(window.twHistoryPending?.()){syncHistory();return}const token=st.history.token;st.history=null;try{if(history.state?.twDraw===token&&!history.state?.twSheet){st.ignorePop=true;history.back()}}catch{}},0);
  }
  window.addEventListener('popstate',()=>{
+  if(window.twHistoryPending?.())return; // that pop is a closed sheet dropping its entry, not a back press
   if(st.ignorePop){st.ignorePop=false;return}
   if(!st.history||history.state?.twDraw===st.history.token)return;
   st.history=null;

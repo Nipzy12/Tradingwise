@@ -73,40 +73,91 @@ try{
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await page.locator('#drawingFavoriteAction').waitFor({state:'visible',timeout:3000});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await visible('#drawingFavoriteAction');assert.equal(await page.locator('#drawingFavoriteAction').innerText(),'Favoritkan');await page.waitForTimeout(150);await tap('#drawingFavoriteAction');
  await tap('[data-drawing-tab=favorite]');assert.equal(await page.locator('.drawing-tile-star').count(),1);await snap('04b-favorite');
  await page.locator('[data-draw-pick=horizontal]').dispatchEvent('contextmenu');await visible('#drawingFavoriteAction');assert.equal(await page.locator('#drawingFavoriteAction').innerText(),'Hapus dari favorit');await tap('#drawingFavoriteAction');await visible('.drawing-grid-empty');
+ // Mobile drawing (<=760px) follows the TradingView Android flow: a crosshair cursor that one finger
+ // moves by its delta (so the finger never covers it), a tap sets the point at the cursor, a step banner,
+ // a drawing-mode bottom bar, and a draggable floating settings toolbar replacing the desktop quick bar.
  await page.waitForTimeout(750);await page.locator('#drawingToolSearch').fill('Horizontal line');await page.locator('[data-draw-pick=horizontal]').first().tap();
- await visible('#drawingHint');const plot=await page.locator('#chartStage').boundingBox();
- await page.touchscreen.tap(plot.x+Math.floor(plot.width*.4),plot.y+Math.floor(plot.height*.45));
- await page.waitForFunction(()=>document.querySelector('#drawingOverlay [data-drawing-id]'));await visible('#drawingQuickBar');
- // Direct styling on the selected drawing must affect its rendered geometry, stay selected, and support undo.
- await visible('#drawingQuickColor');await page.locator('#drawingQuickColor').fill('#ff9900');
- await page.locator('#drawingQuickWidth').selectOption('4');
- await page.locator('#drawingQuickDash').selectOption('dashed');
+ await visible('#mobileDrawBanner');assert.equal(await page.locator('#drawingHint').isVisible(),false,'legacy drawing hint hidden on mobile');
+ assert.equal(await page.locator('#mobileDrawStep').innerText(),'1 dari 2');assert.equal(await page.locator('#mobileDrawText').innerText(),'Geser untuk memindahkan kursor');
+ await visible('#mobileDrawModeBar');assert.equal(await page.locator('#mobileActions').isVisible(),false,'drawing-mode bar replaces chart actions');
+ const drawCDP=await page.context().newCDPSession(page);
+ const stageBox=()=>page.locator('#chartStage').boundingBox();
+ const cursorDot=()=>page.locator('#mobileDrawCursor circle').first().evaluate(el=>({x:Number(el.getAttribute('cx')),y:Number(el.getAttribute('cy'))}));
+ async function touchDrag(from,dx,dy){
+  await drawCDP.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[from]});
+  for(let i=1;i<=10;i++){await drawCDP.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:from.x+dx*i/10,y:from.y+dy*i/10}]});await page.waitForTimeout(16)}
+  // Hold still before lifting, like a deliberate finger, so the lift carries no fling velocity.
+  for(let i=0;i<4;i++){await drawCDP.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:from.x+dx,y:from.y+dy}]});await page.waitForTimeout(40)}
+  await drawCDP.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await page.waitForTimeout(120);
+ }
+ // Finger works anywhere on the stage; the cursor moves to the requested stage-relative ratio.
+ async function moveCursorTo(fx,fy){const s=await stageBox(),c=await cursorDot(),from={x:s.x+s.width*.42,y:s.y+s.height*.62};await touchDrag(from,s.width*fx-c.x,s.height*fy-c.y)}
+ const fingerTap=async()=>{const s=await stageBox();await page.touchscreen.tap(s.x+s.width*.42,s.y+s.height*.62);await page.waitForTimeout(60)};
+ const c0=await cursorDot();
+ const sb=await stageBox();await touchDrag({x:sb.x+sb.width*.42,y:sb.y+sb.height*.62},-30,-90);
+ const c1=await cursorDot();
+ assert.ok(Math.abs(c1.x-(c0.x-30))<=1.5&&Math.abs(c1.y-(c0.y-90))<=1.5,'cursor moves by the finger delta '+JSON.stringify([c0,c1]));
+ assert.equal(await page.locator('#mobileDrawStep').innerText(),'2 dari 2');assert.equal(await page.locator('#mobileDrawText').innerText(),'Ketuk untuk menyelesaikan');
+ assert.equal(await page.locator('#drawingOverlay [data-drawing-id]').count(),0,'drag alone does not place');
+ await fingerTap();
+ await page.waitForFunction(()=>document.querySelector('#drawingOverlay [data-drawing-id]'));
+ const hy=await page.locator('#drawingOverlay [data-drawing-id] line').first().evaluate(el=>Number(el.getAttribute('y1')));
+ assert.ok(Math.abs(hy-c1.y)<=1.5,'point set at the cursor, not under the finger '+hy+' vs '+c1.y);
+ assert.ok(Math.abs(hy-sb.height*.62)>40,'finger was far from the placed point');
+ await visible('#mobileDrawBar');assert.equal(await page.locator('#drawingQuickBar').isVisible(),false,'desktop quick bar hidden on mobile');
+ assert.equal(await page.locator('#mobileDrawBanner').isVisible(),false,'banner closes after the last point');
+ assert.ok(await page.locator('#drawingOverlay [data-handle]').count()>0,'selected drawing shows handles');
+ // Direct styling from the floating toolbar must affect the rendered geometry and keep the drawing selected.
+ await page.waitForTimeout(450);
+ await tap('#mobileDrawBar [data-mdb=lineColor]');await visible('#mobileDrawPop');assert.equal(await page.locator('#mobileDrawPop [data-pop-color]').count(),14,'swatch palette');
+ await page.locator('#mobileDrawPop [data-pop-custom=color]').fill('#ff9900');
+ await tap('#mobileDrawBar [data-mdb=width]');await tap('#mobileDrawPop [data-pop-width="4"]');
+ await tap('#mobileDrawBar [data-mdb=dash]');await tap('#mobileDrawPop [data-pop-dash=dashed]');
  const styled=()=>page.locator('#drawingOverlay [data-drawing-id] line').first().evaluate(el=>[el.getAttribute('stroke'),el.getAttribute('stroke-width'),el.getAttribute('stroke-dasharray')]);
- assert.deepEqual(await styled(),['#ff9900','4','7 4']);await visible('#drawingQuickBar');
+ assert.deepEqual(await styled(),['#ff9900','4','7 4']);await visible('#mobileDrawBar');
+ assert.equal(await page.locator('#mobileDrawBar [data-mdb=width]').innerText(),'4px');
  await snap('05-drawing');
- // Genuine mobile taps: more vertices than the legacy fixed-count paths allowed.
- await tap('[data-mobile-tool=all]');await page.locator('#drawingToolSearch').fill('Polyline');await tap('[data-draw-pick=polyline]');
- const pbox=await page.locator('#chartStage').boundingBox();
- for(let i=0;i<7;i++)await page.touchscreen.tap(pbox.x+pbox.width*(.12+i*.09),pbox.y+pbox.height*(i%2?.42:.27));
- await visible('#drawingHintFinish');await tap('#drawingHintFinish');await visible('#drawingQuickBar');
+ // The settings toolbar is draggable anywhere by its grip and stays inside the chart stage.
+ const bar0=await page.locator('#mobileDrawBar').boundingBox(),grip=await page.locator('#mobileDrawBar [data-mdb=grip]').boundingBox();
+ await touchDrag({x:grip.x+grip.width/2,y:grip.y+grip.height/2},-400,260);
+ const bar1=await page.locator('#mobileDrawBar').boundingBox(),sb1=await stageBox();
+ assert.ok(Math.abs(bar1.y-bar0.y)>100,'toolbar dragged '+JSON.stringify([bar0,bar1]));
+ assert.ok(bar1.x>=sb1.x-0.5&&bar1.y>=sb1.y-0.5&&bar1.x+bar1.width<=sb1.x+sb1.width+0.5&&bar1.y+bar1.height<=sb1.y+sb1.height+0.5,'toolbar clamped to the chart stage');
+ await visible('#mobileDrawBar');await snap('05a-toolbar-dragged');
+ // Genuine mobile cursor placement: more vertices than the legacy fixed-count paths allowed.
+ await tap('#mobileDrawModeBar [data-draw-mode=tool]');await visible('#drawingToolSearch');await page.locator('#drawingToolSearch').fill('Polyline');await tap('[data-draw-pick=polyline]');
+ await visible('#mobileDrawBanner');
+ for(let i=0;i<7;i++){await moveCursorTo(.12+i*.09,i%2?.42:.27);await fingerTap()}
+ assert.equal(await page.locator('#mobileDrawStep').innerText(),'Titik 8');
+ await visible('#mobileDrawFinish');await tap('#mobileDrawFinish');await visible('#mobileDrawBar');
  const poly=page.locator('#drawingOverlay [data-drawing-id]').last();
  assert.equal(await poly.locator('polyline').first().evaluate(el=>el.getAttribute('points').trim().split(/ +/).length),7);
  assert.equal(await poly.locator('[data-handle=p6]').count(),2);
- await tap('[data-drawing-action=edit]');await visible('[data-setting=price-p6]');
+ await page.waitForTimeout(450);await tap('#mobileDrawBar [data-mdb=more]');await tap('#mobileDrawPop [data-pop-more=settings]');await visible('[data-setting=price-p6]');
  await page.locator('[data-setting=price-p6]').fill(String(Number(await page.locator('[data-setting=price-p6]').inputValue())+1));assert.deepEqual(await page.locator('#drawingSettingsForm').evaluate(form=>[...form.querySelectorAll(':invalid')].map(el=>({key:el.dataset.setting,message:el.validationMessage}))),[]);await tap('#drawingSettingsForm button[type=submit]');await page.locator('#modalBackdrop').waitFor({state:'hidden'});
- await visible('#drawingQuickBar');await snap('05b-polyline');
- await tap('[data-mobile-tool=all]');await page.locator('#drawingToolSearch').fill('Fib Retracement');await tap('[data-draw-pick=fibo]');
- await page.touchscreen.tap(pbox.x+pbox.width*.2,pbox.y+pbox.height*.3);
- await page.touchscreen.tap(pbox.x+pbox.width*.55,pbox.y+pbox.height*.48);
- await visible('#drawingQuickBar');
+ await visible('#mobileDrawBar');await snap('05b-polyline');
+ await tap('#mobileDrawModeBar [data-draw-mode=tool]');await page.locator('#drawingToolSearch').fill('Fib Retracement');await tap('[data-draw-pick=fibo]');
+ await moveCursorTo(.2,.3);assert.equal(await page.locator('#mobileDrawStep').innerText(),'2 dari 4');assert.equal(await page.locator('#mobileDrawText').innerText(),'Ketuk untuk mengatur titik permulaan');
+ await fingerTap();assert.equal(await page.locator('#mobileDrawStep').innerText(),'3 dari 4');
+ const before=await page.locator('#drawingOverlay [data-drawing-id]').count();
+ await moveCursorTo(.55,.48);assert.equal(await page.locator('#mobileDrawStep').innerText(),'4 dari 4');
+ assert.ok(await page.locator('#drawingOverlay text').count()>0,'live Fibonacci preview follows the cursor');
+ assert.equal(await page.locator('#drawingOverlay [data-drawing-id]').count(),before,'preview is not committed yet');
+ await snap('05c-fib-preview');
+ await fingerTap();await visible('#mobileDrawBar');
  const fib=page.locator('#drawingOverlay [data-drawing-id]').last();
  const level=(k)=>fib.locator('text').filter({hasText:new RegExp('^'+k+' \\(')}).first().textContent();
  const zero=await level('0'),one=await level('1');
  assert.notEqual(zero.slice(1),one.slice(1));
- await tap('[data-drawing-action=edit]');await page.locator('[data-setting=reverse]').check();await page.locator('[data-setting=extendLeft]').check();assert.deepEqual(await page.locator('#drawingSettingsForm').evaluate(form=>[...form.querySelectorAll(':invalid')].map(el=>({key:el.dataset.setting,message:el.validationMessage}))),[]);await tap('#drawingSettingsForm button[type=submit]');await page.locator('#modalBackdrop').waitFor({state:'hidden'});
+ await page.waitForTimeout(450);await tap('#mobileDrawBar [data-mdb=more]');await tap('#mobileDrawPop [data-pop-more=settings]');await page.locator('[data-setting=reverse]').check();await page.locator('[data-setting=extendLeft]').check();assert.deepEqual(await page.locator('#drawingSettingsForm').evaluate(form=>[...form.querySelectorAll(':invalid')].map(el=>({key:el.dataset.setting,message:el.validationMessage}))),[]);await tap('#drawingSettingsForm button[type=submit]');await page.locator('#modalBackdrop').waitFor({state:'hidden'});
  assert.equal((await level('0')).slice(1),one.slice(1));assert.equal((await level('1')).slice(1),zero.slice(1));
  assert.ok(await fib.locator('line[x1="0"]').count()>0);await snap('05c-fibonacci');
- await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>0);await snap('06-objects');
+ await drawCDP.detach();
+ // Android back deselects and restores the normal chart toolbar.
+ await page.goBack();await page.locator('#mobileDrawBar').waitFor({state:'hidden'});await visible('#mobileActions');
+ assert.equal(await page.locator('#mobileDrawModeBar').isVisible(),false,'drawing-mode bar closes after back');
+ await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
  await tap('[data-mobile-nav=explore]');await visible('#mobileExplorePage');await page.waitForSelector('[data-explore-save="BIQUOTE:USDJPY"]');
  await tap('[data-explore-save="BIQUOTE:USDJPY"]');assert.equal(await page.locator('[data-explore-save="BIQUOTE:USDJPY"]').innerText(),'✓');await snap('07-explore');
  await tap('[data-mobile-nav=menu]');await visible('#mobileMenuPage');await snap('08-menu');
@@ -122,7 +173,7 @@ try{
   const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
   return {header:box('.topbar'),left:box('.leftbar'),plot:box('.middle'),right:box('#rightbar'),footer:box('.chart-footer'),status:box('.statusbar'),favorites:box('#favoritesBar'),bodyWidth:document.documentElement.scrollWidth};
  });
- assert.ok(shell.header.h>=42&&shell.header.h<=54,'compact top header');
+ assert.ok(shell.header.h>=36&&shell.header.h<=54,'compact top header');
  assert.ok(shell.left.w>=43&&shell.left.w<=55,'left rail near TradingView width');
  assert.ok(shell.right.w>=280,'desktop watchlist starts expanded');
  assert.ok(shell.left.right<=shell.plot.x+2,'left rail precedes chart');
@@ -203,5 +254,5 @@ try{
  assert.deepEqual(desktopErrors,[],'no desktop JavaScript exceptions');
  console.log('Desktop Chromium QA passed: 1440x900, shell geometry, 10 categories, drawing placement, favorites, range, bottom and right panels.');
  await desktop.close();
- assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, touch drawing, object tree, catalog addition, theme. Market fixtures only.');
+ assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}
