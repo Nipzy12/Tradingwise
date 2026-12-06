@@ -37,7 +37,7 @@ export function indicatorLines(candles,enabled=[],custom=[]){
  if(enabled.includes('sma20'))add('sma20','SMA 20',sma(closes,20),'#44a6ee');
  if(enabled.includes('bb')){const b=bollinger(closes);add('bbmid','BB Basis',b.mid,'#b6b3cc');add('bbup','BB Upper',b.top,'#767df6');add('bblo','BB Lower',b.bottom,'#767df6');}
  if(enabled.includes('vwap'))add('vwap','VWAP',vwap(candles),'#e7ce73');
- if(enabled.includes('volume'))add('volume','Volume',candles.map(c=>c.volume),'#7893b1','volume','histogram');
+ if(enabled.includes('volume')){add('volume','Volume',candles.map(c=>c.volume),'#7893b1','volume','histogram');const v=lines.at(-1);const dir=new Map(candles.map(c=>[c.time,c.close>=c.open]));for(const pt of v.values)pt.color=dir.get(pt.time)?'#08998166':'#f2364566'}
  if(enabled.includes('rsi'))add('rsi','RSI 14',rsi(closes,14),'#a687f4','rsi');
  if(enabled.includes('macd')){const m=macd(closes);add('macd','MACD',m.line,'#6ca4ed','macd');add('macdsig','Signal',m.signal,'#e7a54f','macd');add('macdhist','Histogram',m.hist,'#668fbc','macd','histogram');}
  for(const series of custom){try{if(series.values.length===candles.length)add(series.key,series.name,series.values,series.color,series.pane||'main');}catch{}}

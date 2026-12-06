@@ -1,6 +1,8 @@
 // Tradingwise mobile drawing model (pure, also used by node:test).
 // Cursor-based placement, selection toolbar controls and floating-toolbar geometry for <=760px.
-import {TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS} from './drawing-model.js';
+import {TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,normalizeVisibleTimeframes} from './drawing-model.js';
+import {normalizeTf,shortLabel} from './timeframes.js';
+import {canAutoDetect,canFlip} from './auto-detect.js';
 
 export const FREEHAND_TOOLS=['brush','highlighter'];
 export const TEXT_TOOLS=['text','liquidity','rectangle','obZone','fvgZone','note','priceNote','label','comment','signpost','flag','pin','idea','emoji','sticker','visualIcon'];
@@ -71,7 +73,29 @@ export function selectionControls(type){
  out.push('delete','more');
  return out;
 }
-export const MORE_ACTIONS=[['settings','Pengaturan'],['duplicate','Duplikat'],['lock','Kunci'],['hide','Sembunyikan'],['front','Bawa ke depan'],['back','Kirim ke belakang']];
+// ••• menu of the floating toolbar (far right, after Hapus). Separators are {sep:true}; submenus carry `sub`.
+// Auto Detect is listed for every tool but only enabled for Fibonacci & pattern tools on a time-based chart;
+// Balik Arah only for Fibonacci tools. Disabled rows stay tappable so the UI can explain why (toast).
+export function moreMenu(d,{tf=null,timeBased=true}={}){
+ const type=d?.type,vis=normalizeVisibleTimeframes(d?.visibleTimeframes),cur=normalizeTf(tf)||tf||null;
+ const auto=canAutoDetect(type);
+ return [
+  {id:'autoDetect',icon:'✨',label:'Auto Detect',badge:'Smart',enabled:auto&&timeBased,reason:!auto?'Auto Detect tersedia untuk alat Fibonacci & Pattern':!timeBased?'nontime':''},
+  {sep:true},
+  {id:'flip',icon:'⇅',label:'Balik Arah',enabled:canFlip(type),reason:canFlip(type)?'':'Balik Arah hanya untuk alat Fibonacci'},
+  {id:'order',label:'Urutan visual',sub:[{id:'front',label:'Bawa ke depan'},{id:'back',label:'Kirim ke belakang'}]},
+  {id:'visibility',label:'Visibilitas interval',sub:[{id:'tfAll',label:'Semua timeframe',checked:vis==='all'},{id:'tfCurrent',label:'Timeframe aktif saja'+(cur?' ('+shortLabel(cur)+')':''),checked:vis!=='all'&&vis.length===1&&vis[0]===cur}]},
+  {sep:true},
+  {id:'duplicate',label:'Duplikat',hint:'Ctrl + Drag'},
+  {id:'copy',label:'Salin',hint:'Ctrl + C'},
+  {sep:true},
+  {id:'settings',label:'Pengaturan'},
+  {id:'lock',label:d?.locked?'Buka kunci':'Kunci'},
+  {id:'hide',label:'Sembunyikan'}
+ ];
+}
+// Every actionable id of the ••• menu, in menu order (submenu items included).
+export const MORE_ACTIONS=moreMenu({type:'fibo'}).flatMap(x=>x.sep?[]:x.sub?x.sub.map(s=>[s.id,s.label]):[[x.id,x.label]]);
 
 // Toolbar position is stored as a 0..1 ratio of the free space, so it survives rotation/resizes.
 export function normalizeBarPosition(v){

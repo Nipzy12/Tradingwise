@@ -172,6 +172,9 @@ export function shiftDrawing(d,candles,deltaLogical,deltaPrice){
  if(out.points)out.points=out.points.map(move);
  return out;
 }
+// Ctrl+V / "Salin": a copy of a drawing moved a few bars to the right (same prices), unlocked, visible, without id.
+export const PASTE_OFFSET_BARS=5;
+export function pastedDrawing(d,candles,bars=PASTE_OFFSET_BARS){const out=shiftDrawing(d,candles,bars,0);delete out.id;out.locked=false;out.hidden=false;return out}
 export function rangeStats(d,candles){
  const a=resolveAnchor(candles,d.a),b=resolveAnchor(candles,d.b),diff=b.price-a.price;
  return {diff,percent:a.price?diff/a.price*100:null,bars:Math.abs(Math.round(b.logical-a.logical)),seconds:Math.abs((b.time??timeAt(candles,b.logical)??0)-(a.time??timeAt(candles,a.logical)??0))};

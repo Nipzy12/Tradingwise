@@ -1,5 +1,5 @@
 import {renderAdvanced,NOTE_TYPES} from './drawing-advanced.js';
-import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,resolveCoordinateX,visibleOnTimeframe,MAX_DRAWINGS,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,shiftDrawing,rangeStats,fibPrices,clipLine} from './drawing-model.js';
+import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,resolveCoordinateX,visibleOnTimeframe,MAX_DRAWINGS,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,shiftDrawing,pastedDrawing,rangeStats,fibPrices,clipLine} from './drawing-model.js';
 const $=id=>document.getElementById(id);
 const enc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const freehand=t=>t==='brush'||t==='highlighter';
@@ -29,6 +29,10 @@ export class DrawingLayer{
   document.addEventListener('keydown',e=>{
    if(['TEXTAREA','INPUT','SELECT'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable||!$('modalBackdrop')?.classList.contains('hidden'))return;
    if((e.key==='Delete'||e.key==='Backspace')&&this.selected){e.preventDefault();this.remove(this.selected)}
+   // Ctrl/Cmd + C copies the selected drawing, Ctrl/Cmd + V pastes it on the current symbol (offset a few bars).
+   const mod=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey,key=String(e.key||'').toLowerCase();
+   if(mod&&(key==='c'||e.code==='KeyC')&&this.selected&&!String(globalThis.getSelection?.()||'')){e.preventDefault();this.copy(this.selected)}
+   if(mod&&(key==='v'||e.code==='KeyV')&&this.clipboard){e.preventDefault();this.paste()}
    if(e.key==='Escape'){if(isVariablePath(this.tool)&&this.finishPath()){e.preventDefault();return}this.setTool('pointer');this.select(null)}
   });
   $('drawingQuickBar')?.addEventListener('click',e=>{
@@ -108,7 +112,14 @@ export class DrawingLayer{
   if(this.tool==='pointer'||this.tool==='eraser'){
    if(!id)return;e.preventDefault();e.stopPropagation();this.select(id);
    if(this.tool==='eraser'){if(!this.lockAll&&!this.drawings.find(d=>d.id===id)?.locked)this.remove(id);else this.onToast?.('Objek dikunci.');return}
-   const d=this.drawings.find(x=>x.id===id),p=this.fromEvent(e,{snap:false});if(!d||d.locked||this.lockAll||!p)return;
+   const d=this.drawings.find(x=>x.id===id),p=this.fromEvent(e,{snap:false});
+   // Ctrl/Cmd + drag on a drawing body: drag a fresh copy, the original stays.
+   if(d&&p&&(e.ctrlKey||e.metaKey)&&!handle&&this.tool==='pointer'&&!this.lockAll&&this.drawings.length<MAX_DRAWINGS){
+    const before=deep(this.drawings),copy=deep(d);copy.id=String(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));copy.locked=false;copy.hidden=false;
+    this.drawings.push(copy);this.selected=copy.id;
+    this.gesture={mode:'edit',id:copy.id,handle:null,original:deep(copy),before,start:p,x:e.clientX,y:e.clientY,moved:false,copyOf:d.id};this.capture(e);this.render();return;
+   }
+   if(!d||d.locked||this.lockAll||!p)return;
    this.gesture={mode:'edit',id,handle,original:deep(d),before:deep(this.drawings),start:p,x:e.clientX,y:e.clientY,moved:false};this.capture(e);return;
   }
   const p=this.fromEvent(e);if(!p)return;
@@ -153,7 +164,7 @@ export class DrawingLayer{
   const g=this.gesture;if(!g)return;
   this.release(e);this.gesture=null;
   if(g.mode==='edit'){
-   if(g.moved){const d=this.drawings.find(x=>x.id===g.id),fixed=normalizeDrawing(d,this.chart.candles);if(!fixed){this.drawings=g.before;this.onToast?.('Koordinat tidak valid: TP dan SL harus berlawanan sisi entry.');this.render();return}this.drawings=this.drawings.map(x=>x.id===g.id?fixed:x);this.remember(g.before);this.changed()}else this.render();return;
+   if(g.moved){const d=this.drawings.find(x=>x.id===g.id),fixed=normalizeDrawing(d,this.chart.candles);if(!fixed){this.drawings=g.before;this.onToast?.('Koordinat tidak valid: TP dan SL harus berlawanan sisi entry.');this.render();return}this.drawings=this.drawings.map(x=>x.id===g.id?fixed:x);this.remember(g.before);this.changed();if(g.copyOf)this.onToast?.('Duplikat dibuat (Ctrl + Drag)')}else{if(g.copyOf){this.drawings=g.before;this.selected=g.copyOf}this.render()}return;
   }
   const p=this.fromEvent(e,{clamp:true})||g.last;
   let points;
@@ -197,6 +208,18 @@ export class DrawingLayer{
  }
  toggleFlag(id,key){if(!['locked','hidden'].includes(key))return;const d=this.drawings.find(x=>x.id===id);if(d)this.update(id,{[key]:!d[key]})}
  duplicate(id){const d=this.drawings.find(x=>x.id===id);if(!d)return;const copy=shiftDrawing(d,this.chart.candles,3,0);delete copy.id;copy.locked=false;copy.hidden=false;return this.add(copy)}
+ // In-app clipboard (also mirrored to the system clipboard as JSON when allowed; failures are ignored).
+ copy(id){
+  const d=this.drawings.find(x=>x.id===id);if(!d)return false;this.clipboard=deep(d);
+  try{const w=globalThis.navigator?.clipboard?.writeText?.(JSON.stringify({app:'tradingwise',kind:'drawing',drawing:d}));w?.catch?.(()=>{})}catch{}
+  this.onToast?.('Drawing disalin · Ctrl + V untuk menempel');return true;
+ }
+ paste(){
+  if(!this.clipboard||!this.ready||!this.chart.candles.length)return null;
+  const id=this.add(pastedDrawing(this.clipboard,this.chart.candles));
+  if(id){this.clipboard=deep(this.drawings.find(x=>x.id===id));this.onToast?.('Drawing ditempel')}
+  return id;
+ }
  saveTemplate(d){this.templates[d.type]={style:normalizeStyle(d.type,d.style),levels:d.levels,risk:d.risk,text:d.text,reverse:d.reverse};try{localStorage.setItem('tw-drawing-templates-v1',JSON.stringify(this.templates))}catch{}}
  remove(id){if(!this.drawings.some(x=>x.id===id))return;this.remember();this.drawings=this.drawings.filter(x=>x.id!==id);if(this.selected===id)this.selected=null;this.changed()}
  clear(){if(!this.drawings.length)return;this.remember();this.drawings=[];this.selected=null;this.changed()}

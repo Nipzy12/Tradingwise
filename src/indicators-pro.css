@@ -1,0 +1,67 @@
+/* Indicators pro: legend rows with 4 actions, settings modal, catalog categories. Original Tradingwise CSS. */
+@media(min-width:761px){.chart-header-overlay{max-height:none}}
+.indicator-chips{max-height:min(46vh,330px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;display:flex;flex-direction:column;align-items:flex-start;gap:1px;pointer-events:auto}
+.ind-row.indicator-chip{display:inline-flex;align-items:center;gap:6px;min-height:20px;max-width:100%;padding:0 4px;text-shadow:0 0 3px var(--tw-bg);border-radius:4px;cursor:pointer;color:var(--tw-text);font-size:12px;line-height:18px;border:1px solid transparent;pointer-events:auto;user-select:none}
+.ind-row .chip-dot{flex:0 0 auto}
+.ind-row .ind-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.ind-row .ind-values{display:inline-flex;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ind-row .ind-values b{font-weight:500}
+.ind-row .ind-err{color:var(--tw-down)}
+.ind-row.has-error .ind-name{color:var(--tw-down)}
+.ind-row .ind-actions{display:none;align-items:center;gap:1px;margin-left:2px}
+.ind-row:hover .ind-actions,.ind-row.show-actions .ind-actions,.ind-row:focus-within .ind-actions{display:inline-flex}
+.ind-row:hover,.ind-row.show-actions{border-color:var(--tw-line);background:var(--tw-raised)}
+.ind-act{display:inline-flex;align-items:center;justify-content:center;width:22px;height:20px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--tw-muted);cursor:pointer}
+.ind-act svg{width:15px;height:15px;display:block}
+.ind-act:hover{background:var(--tw-hover);color:var(--tw-text-strong)}
+.ind-act-remove:hover{color:var(--tw-down)}
+.ind-row.is-hidden .chip-dot,.ind-row.is-hidden .ind-name{opacity:.45}
+.ind-row.is-hidden .ind-name{text-decoration:line-through}
+.ind-row.is-hidden .ind-act-toggle{color:var(--tw-accent-text)}
+.object-item.is-hidden strong{opacity:.5}
+/* settings modal */
+.ind-settings{display:flex;flex-direction:column;gap:8px;min-width:min(380px,82vw)}
+.ind-tabs{display:flex;gap:2px;border-bottom:1px solid var(--tw-line);margin-bottom:4px}
+.ind-tabs button{border:0;background:transparent;color:var(--tw-muted);padding:7px 12px;font-size:13px;cursor:pointer;border-bottom:2px solid transparent}
+.ind-tabs button.active{color:var(--tw-text-strong);border-bottom-color:var(--tw-accent)}
+.ind-tab-body{display:flex;flex-direction:column;gap:7px;max-height:min(52vh,460px);overflow:auto;padding-right:2px}
+.ind-tab-body.hidden{display:none}
+.ind-field{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--tw-text)}
+.ind-field>span:first-child{flex:1 1 auto}
+.ind-field input[type=number],.ind-field input[type=text],.ind-field select,.ind-style-row select{width:140px;height:30px;padding:0 8px;border:1px solid var(--tw-line);border-radius:4px;background:var(--tw-bg);color:var(--tw-text);font-size:13px}
+.ind-field input[type=color],.ind-style-row input[type=color]{width:40px;height:28px;padding:2px;border:1px solid var(--tw-line);border-radius:4px;background:var(--tw-bg);cursor:pointer}
+.ind-bool{display:flex;align-items:center;gap:8px;justify-content:flex-start;font-size:13px;color:var(--tw-text);cursor:pointer}
+.ind-bool input{width:16px;height:16px;accent-color:var(--tw-accent)}
+.ind-subhead{margin-top:6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--tw-muted)}
+.ind-style-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px}
+.ind-style-row select{width:74px}
+.ind-muted{color:var(--tw-muted);font-size:11px}
+.ind-settings-actions{display:flex;align-items:center;gap:8px;border-top:1px solid var(--tw-line);padding-top:10px;margin-top:4px}
+.ind-settings-actions .grow{flex:1}
+/* catalog */
+.ind-cats{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+.ind-cat{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border:1px solid var(--tw-line);border-radius:14px;background:transparent;color:var(--tw-text);font-size:12px;cursor:pointer;white-space:nowrap}
+.ind-cat svg{width:13px;height:13px}
+.ind-cat:hover{background:var(--tw-hover)}
+.ind-cat.active{background:var(--tw-accent-soft);border-color:var(--tw-accent);color:var(--tw-accent-text)}
+.ind-item .modal-symbol{flex:1 1 auto;min-width:0}
+.ind-item .modal-symbol small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ind-item .ind-star{font-size:17px;width:34px;min-height:34px;border:0;background:transparent;color:var(--tw-muted);cursor:pointer}
+.ind-item .ind-del-custom{width:30px;min-height:30px;border:0;background:transparent;color:var(--tw-muted);cursor:pointer}
+.ind-item .ind-del-custom:hover{color:var(--tw-down)}
+.ind-badge{font-style:normal;font-size:10px;padding:0 5px;border-radius:3px;background:var(--tw-accent-soft);color:var(--tw-accent-text);margin-left:4px}
+@media(max-width:760px){
+ .ind-row.indicator-chip{min-height:30px;font-size:12px}
+ .ind-act{width:32px;height:28px}
+ .ind-row .ind-name{max-width:150px}
+ .ind-cats{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+ .ind-field input[type=number],.ind-field input[type=text],.ind-field select{width:120px;height:36px}
+}
+.ind-item .modal-symbol{display:flex;align-items:center;gap:10px}
+.ind-item .modal-symbol>span:first-child{flex:1 1 auto;min-width:0}
+.ind-item .right-tag{flex:0 0 auto;white-space:nowrap}
+/* Mobile: the legend opens below the floating symbol bar and its toggle (tv-theme's top:8px overlapped both). */
+@media(max-width:760px){
+ .chart-window.mobile-info-open .chart-header-overlay:not(.hidden){top:70px;left:8px;max-height:min(44vh,300px);overflow:auto;background:color-mix(in srgb,var(--tw-bg) 82%,transparent);border-radius:6px;padding:4px}
+ .chart-header-overlay .indicator-chips{max-height:none;overflow:visible}
+}

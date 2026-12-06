@@ -108,7 +108,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   badge.classList.toggle('live',l.live);badge.classList.toggle('error',l.state==='error');
   const pinned=ui.hasFavorite('symbols',state.symbol);
   $('mobileFavorite').textContent=pinned?'★':'☆';$('mobileFavorite').setAttribute('aria-pressed',String(pinned));$('mobileFavorite').classList.toggle('is-favorite',pinned);
-  $('mobileIndicatorCount').textContent=String(state.enabled.length+state.custom.length);
+  $('mobileIndicatorCount').textContent=String((state.indicators?state.indicators.length:state.enabled.length));
   $('mobileCurrencyCode').textContent=currencyLabel();$('mobileCurrency').title=display?'Konversi tampilan berdasarkan kurs referensi, bukan harga historis yang dikonversi':'Mata uang quote dari instrumen';
   $('mobileCurrency').disabled=!quote;
   $('mobileLog').setAttribute('aria-pressed',String(prefs().settings.priceScale==='logarithmic'));
@@ -152,7 +152,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const broker='<button type="button" class="hub-broker" data-hub-action="'+HUB_BROKER.id+'">'+svg(HUB_BROKER.icon)+'<span><strong>'+esc(HUB_BROKER.label)+'</strong><small>'+esc(HUB_BROKER.sub)+'</small></span></button>';
   const sections=HUB_SECTIONS.map(sec=>'<div class="hub-heading">'+esc(sec.title)+'</div><div class="hub-grid">'+sec.items.map(it=>tile(it)).join('')+'</div>').join('');
   const favorites=prefs().favorites.indicators.map(id=>CATALOG.find(c=>c.id===id)).filter(Boolean);
-  const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+(state.enabled.includes(c.id)?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
+  const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+((state.enabled.includes(c.id))?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
   openModal('Pusat analisa','<div id="analysisHub">'+layout+broker+sections+favHtml+'</div>',root=>{
    root.onclick=e=>{const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();hubAction(id)};
   })
