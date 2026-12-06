@@ -273,3 +273,8 @@ export function deriveParams(candles,type){
  if(type==='range')return {range:box};
  return {lines:3};
 }
+// Tick / range timeframes already are non-time bars: brick types (Renko, Line Break, Kagi, P&F, ATR "Rentang") and the
+// session profiles (TPO, session volume profile) would be computed on synthetic times, so they fall back to candles
+// there. The saved chart type is kept and comes back on a time-based interval.
+export const SYNTHETIC_BLOCKED_TYPES=Object.freeze([...NON_TIME_TYPES,'tpo','svp']);
+export function effectiveChartType(type,synthetic){return synthetic&&SYNTHETIC_BLOCKED_TYPES.includes(type)?'candles':normalizeChartType(type)}

@@ -2,7 +2,9 @@
 // Every tool maps to an EXISTING Tradingwise action supplied by app.js (see `actions` contract below).
 // Pure ESM, no DOM, so it is unit-tested with node:test.
 
-export const TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
+import {normalizeTf,BUILTIN_TIMEFRAMES,shortLabel} from './timeframes.js';
+// Built-in intervals of the grouped menu; custom ids (e.g. 10m, 6h, 50t, 5r) are accepted too.
+export const TIMEFRAMES=BUILTIN_TIMEFRAMES;
 export const AGENT_INDICATORS={ema9:'EMA 9',ema21:'EMA 21',sma20:'SMA 20',bb:'Bollinger Bands (20,2)',vwap:'VWAP',volume:'Volume',rsi:'RSI 14',macd:'MACD','smc-entry-pro-v5':'SMC Entry Models PRO v5'};
 const fn=(name,description,properties={},required=[])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}});
 const T={type:['number','string'],description:'Waktu candle: unix detik atau ISO 8601 (UTC). Ambil dari data candle di konteks.'};
@@ -13,7 +15,7 @@ export const AGENT_TOOLS=Object.freeze([
  fn('get_indicator_values','Baca nilai terakhir indikator yang sedang aktif di chart.'),
  fn('get_smc_signals','Baca hasil SMC Entry Models (struktur, pending entry, trade, statistik). Indikator SMC harus aktif.'),
  fn('set_symbol','Ganti simbol chart. Contoh: BTCUSDT, XAUUSD, BINANCE:ETHUSDT.',{symbol:{type:'string'}},['symbol']),
- fn('set_timeframe','Ganti timeframe chart.',{timeframe:{type:'string',enum:TIMEFRAMES}},['timeframe']),
+ fn('set_timeframe','Ganti timeframe chart. Format: angka + satuan: t=tick, s=detik, m=menit, h=jam, d=hari, w=minggu, mo=bulan, r=rentang (mis. 15m, 45m, 4h, 1d, 1w, 3mo, 30s, 100t, 10r).',{timeframe:{type:'string',description:'Contoh: '+TIMEFRAMES.join(', ')}},['timeframe']),
  fn('add_indicator','Aktifkan indikator bawaan.',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
  fn('remove_indicator','Matikan indikator bawaan.',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
  fn('draw_trendline','Gambar trend line antara dua titik (waktu, harga).',{time1:T,price1:P,time2:T,price2:P,label:{type:'string'}},['time1','price1','time2','price2']),
@@ -45,7 +47,7 @@ export function validateToolArgs(name,args={},{candles=[]}={}){
  switch(name){
   case 'get_chart_state':return {bars:Math.max(5,Math.min(120,Number.isInteger(+a.bars)?+a.bars:40))};
   case 'set_symbol':{const s=String(a.symbol||'').trim().toUpperCase();if(!/^[A-Z0-9_.:-]{2,40}$/.test(s))throw Error('symbol tidak valid');return {symbol:s}}
-  case 'set_timeframe':{const tf=String(a.timeframe||'').trim().toLowerCase();if(!TIMEFRAMES.includes(tf))throw Error('timeframe harus salah satu: '+TIMEFRAMES.join(', '));return {timeframe:tf}}
+  case 'set_timeframe':{const tf=normalizeTf(String(a.timeframe||''));if(!tf)throw Error('timeframe tidak valid, contoh: '+TIMEFRAMES.join(', '));return {timeframe:tf}}
   case 'add_indicator':case 'remove_indicator':{const id=String(a.indicator||'');if(!(id in AGENT_INDICATORS))throw Error('indikator tidak dikenal');return {indicator:id}}
   case 'draw_trendline':case 'draw_fibonacci':{const o={time1:time('time1'),price1:price('price1'),time2:time('time2'),price2:price('price2')};if(o.time1===o.time2&&o.price1===o.price2)throw Error('dua titik tidak boleh sama');if(name==='draw_trendline'&&a.label)o.label=String(a.label).slice(0,60);return o}
   case 'draw_horizontal_line':{const o={price:price('price')};if(a.label)o.label=String(a.label).slice(0,60);return o}
@@ -60,7 +62,7 @@ export function describeStep(name,args={}){
  const d=t=>{const s=toSeconds(t);return Number.isFinite(s)?new Date(s*1000).toISOString().slice(0,16).replace('T',' '):String(t)};
  switch(name){
   case 'get_chart_state':return 'Membaca chart';case 'get_indicator_values':return 'Membaca nilai indikator';case 'get_smc_signals':return 'Membaca sinyal SMC';case 'list_drawings':return 'Membaca daftar drawing';
-  case 'set_symbol':return 'Ganti simbol → '+args.symbol;case 'set_timeframe':return 'Ganti timeframe → '+String(args.timeframe).toUpperCase();
+  case 'set_symbol':return 'Ganti simbol → '+args.symbol;case 'set_timeframe':return 'Ganti timeframe → '+shortLabel(args.timeframe);
   case 'add_indicator':return 'Tambah indikator '+(AGENT_INDICATORS[args.indicator]||args.indicator);case 'remove_indicator':return 'Matikan indikator '+(AGENT_INDICATORS[args.indicator]||args.indicator);
   case 'draw_trendline':return `Gambar trend line ${d(args.time1)} @ ${f(args.price1)} → ${d(args.time2)} @ ${f(args.price2)}`;
   case 'draw_fibonacci':return `Gambar Fibonacci ${f(args.price1)} → ${f(args.price2)}`;
@@ -128,7 +130,7 @@ export function chartStateResult(st,bars=40){
 // Context message sent with each request. Contains market data only: no API keys, no cTrader account ids.
 export function buildChartContext(st,{bars=40}={}){
  const s=chartStateResult(st,bars);const ind=indicatorSnapshot(st.lines).items.map(i=>`${i.name}=${i.value}`).join(', ');
- return [`Simbol: ${s.symbol} · Timeframe: ${String(s.timeframe).toUpperCase()} · Candle dimuat: ${s.loadedBars}${s.range?` (${s.range.from} → ${s.range.to} UTC)`:''}`,
+ return [`Simbol: ${s.symbol} · Timeframe: ${shortLabel(s.timeframe)} · Candle dimuat: ${s.loadedBars}${s.range?` (${s.range.from} → ${s.range.to} UTC)`:''}`,
   s.last?`Candle terakhir ${s.last.time} UTC: O ${s.last.open} H ${s.last.high} L ${s.last.low} C ${s.last.close} V ${s.last.volume}`:'Belum ada candle.',
   `Indikator aktif: ${(s.indicators||[]).join(', ')||'tidak ada'}${ind?' · nilai terakhir: '+ind:''}`,`Drawing di chart: ${s.drawings}`,
   `${s.candles.length} candle terakhir ${s.candleFormat}: ${JSON.stringify(s.candles)}`].join('\n');

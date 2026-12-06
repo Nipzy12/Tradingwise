@@ -524,5 +524,60 @@ try{
  assert.deepEqual(toolErrors,[],'no JavaScript exceptions in chart power tools');
  await tools.close();
  }
+ {// Timeframe menu: grouped accordion, pin star → toolbar, 45m resampled from 15m, 100-tick stream with Live Stream badge.
+ const tfp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const tfErrors=[];tfp.on('pageerror',e=>tfErrors.push(e.message));
+ await tfp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};const asked=[];
+ await tfp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;asked.push(q.get('interval'));const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
+  const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
+  for(let t=end;t>=first&&rows.length<limit;t-=step){const o=63000+Math.sin(t/3600/5)*400;rows.unshift([t*1000,String(o),String(o+60),String(o-60),String(o+Math.sin(t/900)*30),'5',t*1000+step*1000-1])}
+  route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await tfp.route(/\/api\/v3\/trades\?/,route=>{const now=Date.now(),rows=[];for(let i=0;i<450;i++)rows.push({id:1000+i,price:String(63000+Math.sin(i/9)*25),qty:'0.01',time:now-(450-i)*200,isBuyerMaker:i%2===0});route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await tfp.addInitScript(()=>{
+  try{if(!sessionStorage.getItem('tfq')){sessionStorage.setItem('tfq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'1h'}))}}catch{}
+  let tid=5000;const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3;clearInterval(s.iv)}};
+   setTimeout(()=>{s.readyState=1;s.onopen?.({});if(/@trade/.test(url))s.iv=setInterval(()=>{if(s.readyState!==1)return;for(let k=0;k<10;k++){tid++;s.onmessage?.({data:JSON.stringify({e:'trade',s:'BTCUSDT',t:tid,p:String(63000+Math.sin(tid/7)*30),q:'0.02',T:Date.now()})})}},100)},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
+ });
+ await tfp.goto(base);
+ await tfp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h');
+ const label=await tfp.evaluate(()=>document.querySelector('#legendExchange')?.textContent||'');
+ assert.deepEqual(await tfp.locator('#tfGroup .tf').evaluateAll(b=>b.map(x=>x.dataset.tf)),['5m','15m','1h','4h','1d'],'default pins = previous fixed toolbar set');
+ await tfp.locator('#tfMoreBtn').click();
+ assert.deepEqual(await tfp.locator('#timeframeMenu .tf-menu-head span').allTextContents(),['TICK','DETIK','MENIT','JAM','HARI','RENTANG'],'menu groups render');
+ assert.equal(await tfp.locator('#timeframeMenu [data-tf-pick]').count(),31,'31 built-in intervals');
+ await tfp.locator('#timeframeMenu [data-tf-group=range]').click();
+ assert.equal(await tfp.locator('#timeframeMenu [data-tf-group=range]').getAttribute('aria-expanded'),'false','group collapses');
+ await tfp.locator('#timeframeMenu [data-tf-star="45m"]').click();
+ await tfp.locator('#timeframeMenu [data-tf-custom]').fill('99h');await tfp.locator('#timeframeMenu [data-tf-add]').click();
+ assert.ok((await tfp.locator('#timeframeMenu .tf-menu-error').textContent()).length>0,'invalid custom interval rejected');
+ await tfp.keyboard.press('Escape');
+ assert.ok(await tfp.locator('#tfGroup .tf[data-tf="45m"]').count()===1,'pin adds a toolbar button');
+ const prefs=await tfp.evaluate(()=>{const k=Object.keys(localStorage).find(k=>/^tradingwise-ui/.test(k));const v=JSON.parse(localStorage.getItem(k));return {pins:v.favorites.timeframes,collapsed:v.tfCollapsed}});
+ assert.ok(prefs.pins.includes('45m')&&prefs.collapsed.includes('range'),'pins + collapsed groups persisted');
+ if(/BINANCE/.test(label)){
+  asked.length=0;await tfp.locator('#tfGroup .tf[data-tf="45m"]').click();
+  await tfp.waitForFunction(()=>document.querySelector('#tfGroup .tf.active')?.dataset.tf==='45m'&&document.querySelector('#chartLoader').classList.contains('hidden'));await tfp.waitForTimeout(300);
+  assert.ok(asked.includes('15m')&&!asked.includes('45m'),'45m fetched from the 15m base: '+asked.join(','));
+  const gaps=await tfp.evaluate(()=>{const d=(window.__twSeries.map(x=>x.data()).filter(d=>d.length&&'open' in d[0]).sort((a,b)=>b.length-a.length)[0]||[]);const out=new Set();for(let i=Math.max(1,d.length-50);i<d.length;i++)out.add(d[i].time-d[i-1].time);return {n:d.length,gaps:[...out],aligned:d.slice(-20).every(b=>b.time%2700===0)}});
+  assert.ok(gaps.n>50&&gaps.gaps.length===1&&gaps.gaps[0]===2700&&gaps.aligned,'45m produces aggregated, epoch-aligned bars '+JSON.stringify(gaps));
+  assert.ok(await tfp.locator('#streamBadge.hidden').count()===1,'badge hidden on time timeframes');
+  await tfp.locator('#tfMoreBtn').click();await tfp.locator('#timeframeMenu [data-tf-pick="100t"]').click();
+  await tfp.waitForFunction(()=>document.querySelector('#tfGroup .tf.active')?.dataset.tf==='100t'&&document.querySelector('#chartLoader').classList.contains('hidden'));
+  await tfp.waitForFunction(()=>/Live Stream/.test(document.querySelector('#streamBadge:not(.hidden)')?.textContent||''));
+  const t1=await tfp.evaluate(()=>document.querySelector('#streamBadge').textContent);await tfp.waitForTimeout(900);const t2=await tfp.evaluate(()=>document.querySelector('#streamBadge').textContent);
+  const n=s=>Number((s.match(/([\d.]+) tick/)||[])[1]?.replace(/\./g,''));
+  assert.ok(n(t2)>n(t1)&&n(t1)>=450,'tick count grows while collecting: '+t1+' → '+t2);
+  const syn=await tfp.evaluate(()=>{const d=(window.__twSeries.map(x=>x.data()).filter(d=>d.length&&'open' in d[0]).sort((a,b)=>b.length-a.length)[0]||[]);return {seq:d.every((b,i)=>!i||b.time===d[i-1].time+1),nontime:document.querySelector('#chartStage').classList.contains('chart-nontime')}});
+  assert.ok(syn.seq&&syn.nontime,'tick mode uses sequential synthetic times and hides time-anchored overlays');
+  await tfp.locator('#tfGroup .tf[data-tf="1h"]').click();
+  await tfp.waitForFunction(()=>document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h'&&document.querySelector('#chartLoader').classList.contains('hidden'));
+  assert.ok(await tfp.locator('#streamBadge.hidden').count()===1&&!(await tfp.evaluate(()=>document.querySelector('#chartStage').classList.contains('chart-nontime'))),'back to 1h restores the time axis');
+  console.log('Timeframe menu QA passed: 6 groups / 31 intervals, collapse + pin persisted, custom validation, 45m from 15m (2700 s bars), 100-tick stream with Live Stream badge, back to 1h.');
+ }else console.log('Timeframe menu QA (data part) skipped: chart did not route to Binance ('+label+')');
+ assert.deepEqual(tfErrors,[],'no JavaScript exceptions in timeframe QA');
+ await tfp.close();
+ }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

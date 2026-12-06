@@ -1,4 +1,5 @@
 // Tradingwise drawing model. All coordinates are native provider price + UTC time.
+import {normalizeTf} from './timeframes.js';
 export const TOOL_GROUPS = [
  ['Kursor',[['pointer','Kursor / pilih','i-pointer',0],['eraser','Penghapus objek','i-trash',0]]],
  ['Trend & level',[['trend','Trend line','i-trend',2],['ray','Ray','i-trend',2],['extended','Extended line','i-trend',2],['arrow','Arrow line','i-trend',2],['horizontal','Horizontal line','i-horizontal',1],['horizontalRay','Horizontal ray','i-horizontal',1],['vertical','Vertical line','i-vertical',1],['crossline','Cross line','i-compare',1],['channel','Parallel channel','i-trend',3]]],
@@ -50,6 +51,7 @@ export function normalizeAnchor(candles,p){
 }
 // --- Drawings across timeframes ---------------------------------------------------------------
 // Drawings are stored per symbol only (not symbol+timeframe) so a line drawn on 5m also shows on 15m/1h/4h.
+// The ten ids of the old fixed toolbar: only used to recognise legacy `${symbol}:${tf}` storage keys.
 export const DRAWING_TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
 export const MAX_DRAWINGS=1000;
 export const drawingStoreKey=symbol=>String(symbol||'');
@@ -77,10 +79,11 @@ export function migrateDrawingStore(store){
 export function normalizeVisibleTimeframes(v){
  if(v==='all'||v===undefined||v===null)return 'all';
  if(!Array.isArray(v))return 'all';
- const list=[...new Set(v.filter(x=>DRAWING_TIMEFRAMES.includes(x)))];
+ // Any valid interval id (built-in, aggregated or custom); old ids like '1H' / 'D' are migrated to '1h' / '1d'.
+ const list=[...new Set(v.map(normalizeTf).filter(Boolean))];
  return list.length?list:'all';
 }
-export const visibleOnTimeframe=(d,tf)=>{const v=normalizeVisibleTimeframes(d?.visibleTimeframes);return v==='all'||!tf||v.includes(tf)};
+export const visibleOnTimeframe=(d,tf)=>{const v=normalizeVisibleTimeframes(d?.visibleTimeframes);return v==='all'||!tf||v.includes(normalizeTf(tf)||tf)};
 // X coordinate for a drawing time on the active timeframe.
 // 1) exact bar time -> timeScale().timeToCoordinate(); 2) otherwise floor to the bar with candle.time <= time (binary search)
 // plus the proportional offset inside that bar (10:05 on M15 sits 1/3 of the way from the 10:00 bar to the 10:15 bar, which

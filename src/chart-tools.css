@@ -92,3 +92,41 @@
 .layout-sidebar{width:100%;text-align:left;padding:6px 9px;border-radius:5px;color:inherit;cursor:pointer}
 .layout-sidebar:hover{background:var(--tw-hover,#2a2e39)}
 .layout-note{margin:4px 9px 6px;font-size:11px;color:var(--tw-muted,#787b86);line-height:1.4}
+
+/* --- Grouped timeframe menu (TICK / DETIK / MENIT / JAM / HARI / RENTANG) + pinned toolbar --- */
+.tf-menu{position:fixed;z-index:1200;width:262px;max-height:min(720px,calc(100vh - 56px));overflow:auto;padding:4px 0;border-radius:8px;background:var(--tw-raised,#1e222d);border:1px solid var(--tw-line,#363a45);box-shadow:0 8px 24px #000a;color:var(--tw-text,#d1d4dc);font-size:13px}
+.tf-menu.hidden{display:none}
+.tf-menu-list{display:flex;flex-direction:column}
+.tf-menu-head{display:flex;align-items:center;justify-content:space-between;width:100%;padding:9px 12px 5px;font-size:11px;font-weight:600;letter-spacing:.9px;font-variant:small-caps;color:var(--tw-muted,#787b86);background:none;cursor:pointer}
+.tf-menu-head:hover{color:var(--tw-text,#d1d4dc)}
+.tf-menu-head .tf-chevron{width:10px;height:10px;transition:transform .15s}
+.tf-menu-head[aria-expanded=false] .tf-chevron{transform:rotate(-90deg)}
+.tf-menu-items[hidden]{display:none}
+.tf-menu-item{display:flex;align-items:center;gap:2px;padding:0 6px 0 4px}
+.tf-menu-item:hover{background:var(--tw-hover,#2a2e39)}
+.tf-menu-pick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:32px;padding:5px 8px;text-align:left;color:inherit;background:none;border-radius:4px}
+.tf-menu-pick small{margin-left:auto;font-size:10px;color:var(--tw-muted,#787b86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.tf-menu-item.active .tf-menu-pick{color:var(--tw-accent-text,#2962ff);font-weight:600}
+.tf-menu-pick:disabled{opacity:.45;cursor:not-allowed}
+.tf-menu-star,.tf-menu-remove{flex:0 0 26px;height:26px;display:grid;place-items:center;border-radius:4px;color:var(--tw-muted,#787b86);background:none;opacity:.55}
+.tf-menu-item:hover .tf-menu-star,.tf-menu-item:hover .tf-menu-remove,.tf-menu-star.is-pinned{opacity:1}
+.tf-menu-star.is-pinned{color:#f7a600}
+.tf-menu-star:hover,.tf-menu-remove:hover{background:var(--tw-line,#363a45);color:var(--tw-text-strong,#fff)}
+.tf-menu-star svg{width:15px;height:15px}
+.tf-menu-remove{font-size:16px;line-height:1}
+.tf-menu-custom{display:flex;gap:6px;padding:8px 10px 4px;border-top:1px solid var(--tw-line,#363a45);margin-top:4px}
+.tf-menu-custom input{flex:1;min-width:0;height:30px;padding:4px 8px;border-radius:4px;border:1px solid var(--tw-line,#363a45);background:var(--tw-bg,#131722);color:inherit;font:inherit;font-size:12px}
+.tf-menu-custom button{height:30px;padding:0 10px;border-radius:4px;border:1px solid var(--tw-line,#363a45);color:inherit;font-size:12px}
+.tf-menu-custom button:hover{background:var(--tw-hover,#2a2e39)}
+.tf-menu-error{padding:2px 12px 6px;font-size:11px;color:#f7a600;min-height:4px}
+.tf-sheet .tf-menu-list{max-height:none}
+@media (max-width:760px){.tf-menu-pick{min-height:42px}.tf-menu-star,.tf-menu-remove{flex-basis:38px;height:38px;opacity:1}}
+
+/* --- "Live Stream" badge for tick / second / range intervals --- */
+.stream-badge{position:absolute;top:8px;right:72px;z-index:6;display:flex;align-items:center;gap:6px;max-width:calc(100% - 300px);padding:3px 8px;border-radius:4px;font-size:11px;line-height:1.4;color:var(--tw-muted,#787b86);background:var(--tw-raised,#1e222d);border:1px solid var(--tw-line,#363a45);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.94}
+.stream-badge b{color:var(--tw-text,#d1d4dc);font-weight:600}
+.stream-badge i{width:7px;height:7px;border-radius:50%;background:#f23645;flex:0 0 7px;animation:twStreamPulse 1.4s ease-in-out infinite}
+.stream-badge.closed b{color:#f7a600}
+.stream-badge.hidden{display:none}
+@keyframes twStreamPulse{0%,100%{opacity:1}50%{opacity:.3}}
+@media (max-width:760px){.stream-badge{top:auto;bottom:30px;right:60px;max-width:calc(100% - 80px);font-size:10px}}

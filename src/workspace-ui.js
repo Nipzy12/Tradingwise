@@ -3,8 +3,11 @@
 import {normalizeChartLayout,normalizeLayoutSync} from './chart-layouts.js';
 import {
  readUiPreferences, writeUiPreferences, normalizeUiPreferences, normalizeBarRatio,
- toggleFavorite, hasFavorite, orderWatchlist, TIMEFRAMES, DEFAULT_UI_PREFS
+ toggleFavorite, hasFavorite, orderWatchlist, TIMEFRAMES, DEFAULT_UI_PREFS,
+ addCustomTimeframe, removeCustomTimeframe, toggleTfGroup
 } from './ui-preferences.js';
+import {mountTimeframeMenu,toolbarHtml} from './timeframe-menu.js';
+import {shortLabel,fullLabel} from './timeframes.js';
 import {TOOL_CATALOG,isVariablePath} from './drawing-model.js';
 import {DESKTOP_GROUPS,desktopGroupItems} from './drawing-desktop-model.js';
 import {mountDesktopDrawingToolbar} from './drawing-desktop.js';
@@ -14,12 +17,13 @@ import {normalizeCalendarFilters} from './calendar-panel-model.js';
 
 const el=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-const labelTf=t=>({ '1h':'1H','2h':'2H','4h':'4H','1d':'D','1w':'W' })[t]||t;
+const labelTf=t=>shortLabel(t);
 const TOOLS=Object.fromEntries(Object.values(TOOL_CATALOG).filter(t=>t.points>0).map(t=>[t.id,[t.label,t.icon]]));
 const icon=id=>'<svg><use href="#'+esc(id)+'"/></svg>';
 const fill=(node,markup)=>{if(node.dataset.rendered!==markup){node.dataset.rendered=markup;node.innerHTML=markup}};
 
-export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal}){
+export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability=()=>({ok:true}),isMobile=()=>false}){
+ let tfMenu=null;
  let prefs=readUiPreferences(localStorage);
  const save=()=>{prefs=writeUiPreferences(localStorage,prefs)};
  const current=(kind,id)=>hasFavorite(prefs,kind,id);
@@ -38,9 +42,11 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
    button.setAttribute('aria-pressed',String(favorite));
    button.title=favorite?'Hapus simbol dari Favorit':'Simpan simbol ke Favorit';
   }
-  document.querySelectorAll('#tfGroup [data-tf]').forEach(b=>{
-   b.hidden=!current('timeframes',b.dataset.tf)&&b.dataset.tf!==state.tf;
-  });
+  // Toolbar interval buttons = pinned intervals (+ the active one), rebuilt from prefs; disabled ones carry a reason.
+  const group=el('tfGroup');
+  if(group){fill(group,toolbarHtml({pins:prefs.favorites.timeframes,active:state.tf}));
+   group.querySelectorAll('[data-tf]').forEach(b=>{const a=tfAvailability(b.dataset.tf)||{ok:true};b.disabled=!a.ok;b.title=a.ok?fullLabel(b.dataset.tf):a.reason;b.classList.toggle('active',b.dataset.tf===state.tf)})}
+  tfMenu?.render();
   const root=el('favoritesBar');if(!root)return;
   fill(el('favoriteSymbols'),prefs.favorites.symbols.map(id=>{
    const info=marketInfo(id);return '<button class="favorite-chip'+(id===state.symbol?' active':'')+'" data-quick-symbol="'+esc(id)+'" title="'+esc(info.name||id)+'">'+esc(info.symbol||id)+'</button>';
@@ -87,19 +93,16 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
    modeControls();paint();
   });
  }
- function timeframesModal(){
-  const html='<p class="settings-note">Klik interval untuk memilih. Klik bintang untuk menampilkan atau menyembunyikannya di toolbar.</p><div class="modal-list">'+TIMEFRAMES.map(tf=>{
-   const pinned=current('timeframes',tf);
-   return '<div class="market-result"><button class="modal-symbol" data-timeframe-select="'+tf+'"><span><strong>'+labelTf(tf)+'</strong><small>Timeframe</small></span><span class="right-tag">'+(state.tf===tf?'Aktif':'Pilih')+'</span></button><button class="favorite-toggle'+(pinned?' is-favorite':'')+'" data-timeframe-pin="'+tf+'" aria-label="'+(pinned?'Lepas':'Pin')+' timeframe">'+(pinned?'★':'☆')+'</button></div>';
-  }).join('')+'</div>';
-  openModal('Timeframe & Favorit',html,root=>{
-   root.onclick=e=>{
-    const star=e.target.closest('[data-timeframe-pin]');
-    if(star){favorite('timeframes',star.dataset.timeframePin);timeframesModal();return}
-    const select=e.target.closest('[data-timeframe-select]');
-    if(select){updateTF(select.dataset.timeframeSelect);closeModal()}
-   };
-  });
+ // Grouped timeframe menu (desktop dropdown / mobile sheet), src/timeframe-menu.js.
+ function timeframesModal(){if(!tfMenu)mountTfMenu();tfMenu.open()}
+ function mountTfMenu(){
+  tfMenu=mountTimeframeMenu({button:el('tfMoreBtn'),getActive:()=>state.tf,availability:tf=>tfAvailability(tf),isMobile,openModal,closeModal,toast,
+   onSelect:tf=>updateTF(tf),
+   prefs:{get:()=>prefs,
+    togglePin:id=>{try{prefs=toggleFavorite(prefs,'timeframes',id);save();render();toast((current('timeframes',id)?'Dipin ke':'Dilepas dari')+' toolbar: '+shortLabel(id))}catch(e){toast(e.message,'error')}},
+    addCustom:id=>{prefs=addCustomTimeframe(prefs,id);save();render()},
+    removeCustom:id=>{prefs=removeCustomTimeframe(prefs,id);save();render();toast('Interval kustom '+shortLabel(id)+' dihapus')},
+    toggleGroup:g=>{prefs=toggleTfGroup(prefs,g);save()}}});
  }
  function favoritesModal(){
   const sections=[
@@ -211,7 +214,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   el('drawingToolsBtn').onclick=drawingToolsModal;
   mountDesktopDrawingToolbar({layer:drawingLayer,hasFavorite:id=>current('tools',id),onFavorite:id=>favorite('tools',id)});
   window.addEventListener('tw:draw-tool',()=>{render()});
-  el('tfMoreBtn').onclick=timeframesModal;
+  mountTfMenu();
   el('chartSettingsBtn').onclick=chartSettingsModal;
   el('favoritesManageBtn').onclick=favoritesModal;
   el('favoritesBar').addEventListener('click',e=>{

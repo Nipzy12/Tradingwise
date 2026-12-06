@@ -227,7 +227,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  function install(){
   if(installed)return;installed=true;
   pairWheel=wheel($('mobilePairWheel'),{items:()=>favoriteWheel(prefs().favorites.symbols,state.symbol),selected:()=>state.symbol,label:id=>marketInfo(id).symbol||id.split(':').at(-1),choose:id=>{showChart();updateSymbol(id)},open:()=>click('symbolBtn')});
-  tfWheel=wheel($('mobileTfWheel'),{items:()=>favoriteWheel(prefs().favorites.timeframes,state.tf,tf=>supportsTimeframe(state.symbol,tf)),selected:()=>state.tf,label:tfLabel,choose:tf=>{if(supportsTimeframe(state.symbol,tf)){showChart();updateTF(tf)}},open:()=>ui.timeframesModal()});
+  tfWheel=wheel($('mobileTfWheel'),{items:()=>favoriteWheel(prefs().favorites.timeframes,state.tf,tf=>supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))),selected:()=>state.tf,label:tfLabel,choose:tf=>{if(supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))){showChart();updateTF(tf)}},open:()=>ui.timeframesModal()});
   $('mobileHeaderSymbol').onclick=()=>click('symbolBtn');
   $('mobileFavorite').onclick=()=>ui.toggleFavorite('symbols',state.symbol);
   $('mobileCurrency').onclick=currencyModal;

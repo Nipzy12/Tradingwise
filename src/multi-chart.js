@@ -2,11 +2,12 @@
 // drawings, badges, Copilot, Script Editor, history pager). Panels 1..7 are lighter charts: own symbol / interval,
 // own market feed (Binance / Deriv / Biquote via startMarketFeed) and history pager, candles + volume, the active chart type.
 import {ChartEngine} from './chart.js';
-import {getCandles,subscribeMarket,tickToCandle,PERIODS} from './market.js';
-import {startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,DERIV_GRANULARITY,MAX_HISTORY_BARS} from './market-data-service.js';
+import {getCandles,subscribeMarket,tickToCandle} from './market.js';
+import {tfSeconds,shortLabel,isSyntheticTf,tfKind} from './timeframes.js';
+import {startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,historyAlign,MAX_HISTORY_BARS} from './market-data-service.js';
 import {createHistoryPager} from './history-pager.js';
 import {indicatorLines} from './indicators.js';
-import {isTimeBased} from './chart-types.js';
+import {isTimeBased,effectiveChartType} from './chart-types.js';
 import {CHART_LAYOUTS,LAYOUT_GROUPS,SYNC_KEYS,MAX_PANELS,layoutById,layoutPreviewRects,normalizeLayoutSync,syncedRange,barAtTime} from './chart-layouts.js';
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const short=id=>String(id||'').split(':').pop();
@@ -21,7 +22,9 @@ export function mountMultiChart({stage,chart,getMain,marketInfo,getPrefs,savePre
  const all=()=>[mainPanel,...panels];
  const lw=p=>p.chart.engine?.chart;
  const series=p=>p.chart.engine?.main;
- const period=p=>PERIODS[p.tf]||3600;
+ const period=p=>tfSeconds(p.tf)||60;
+ // Tick / range panels sit on synthetic times: never time-synced with other panels.
+ const timeSyncable=()=>isTimeBased(getMain().type)&&!all().some(p=>isSyntheticTf(p.tf));
 
  // ---- extra panel lifecycle ----
  function createPanel(index,symbol,tf){
@@ -31,26 +34,26 @@ export function mountMultiChart({stage,chart,getMain,marketInfo,getPrefs,savePre
   st.append(host,canvas,label);cell.appendChild(st);grid.appendChild(cell);
   const p={index,cell,stage:st,host,label,symbol,tf,candles:[],feed:null,req:0,status:'',lastVol:0};
   p.chart=new ChartEngine(st,{host,canvas,getSymbol:()=>p.symbol,tfSeconds:()=>period(p),onMove:()=>{}});
-  const m=getMain();p.chart.setTheme(m.theme);p.chart.setPreferences(chart.preferences);if(m.type!=='candles')p.chart.setType(m.type);
+  const m=getMain();p.chart.setTheme(m.theme);p.chart.setPreferences(chart.preferences);p.chart.setTimeAxis({synthetic:isSyntheticTf(tf),seconds:tfKind(tf)==='second'});p.chart.setType(effectiveChartType(m.type,isSyntheticTf(tf)));
   p.pager=createHistoryPager({getCandles:()=>p.candles,getRange:()=>p.chart.visibleLogicalRange(),isPaused:()=>!p.candles.length,maxBars:MAX_HISTORY_BARS,
    loadPage:({provider,id,tf,info,oldest,signal})=>fetchOlderCandles({provider,id,tf,info,oldest,signal}),
-   apply:(older,ctx)=>{if(ctx.id!==p.symbol||ctx.tf!==p.tf)return undefined;const {merged,added}=mergeOlderCandles(older,p.candles,{align:ctx.provider==='DERIV'?DERIV_GRANULARITY[ctx.tf]||0:0});if(added<=0&&merged===p.candles)return 0;const shift=merged.length-p.candles.length;p.candles=merged;p.chart.prependCandles(merged,shift);volume(p,true);return Math.max(0,shift)}});
+   apply:(older,ctx)=>{if(ctx.id!==p.symbol||ctx.tf!==p.tf)return undefined;const {merged,added}=mergeOlderCandles(older,p.candles,{align:historyAlign(ctx.provider,ctx.tf)});if(added<=0&&merged===p.candles)return 0;const shift=merged.length-p.candles.length;p.candles=merged;p.chart.prependCandles(merged,shift);volume(p,true);return Math.max(0,shift)}});
   p.chart.engine.onVisible=range=>{p.pager.onRange(range??p.chart.visibleLogicalRange());onRange(p)};
   hookCrosshair(p);
   load(p);
   return p;
  }
  function volume(p,force=false){if(!force&&Date.now()-p.lastVol<1000)return;p.lastVol=Date.now();try{p.chart.setLines(indicatorLines(p.candles,['volume'],[]))}catch{}}
- function setLabel(p){p.label.innerHTML='<b>'+esc(short(p.symbol))+'</b> · '+esc(p.tf)+(p.status?' <span>'+esc(p.status)+'</span>':'')}
+ function setLabel(p){p.label.innerHTML='<b>'+esc(short(p.symbol))+'</b> · '+esc(shortLabel(p.tf))+(p.status?' <span>'+esc(p.status)+'</span>':'')}
  async function load(p){
-  try{p.feed?.stop()}catch{}p.feed=null;p.pager.reset(null);const req=++p.req;p.status='memuat…';p.candles=[];setLabel(p);
+  try{p.feed?.stop()}catch{}p.feed=null;p.pager.reset(null);const req=++p.req;p.chart.setTimeAxis({synthetic:isSyntheticTf(p.tf),seconds:tfKind(p.tf)==='second'});p.chart.setType(effectiveChartType(getMain().type,isSyntheticTf(p.tf)));p.status='memuat…';p.candles=[];setLabel(p);
   try{
    const info=marketInfo(p.symbol);const feed=startMarketFeed({id:p.symbol,tf:p.tf,mode:dataMode(),info,gateway:{getCandles,subscribeMarket}});p.feed=feed;
    const result=await feed.ready;if(req!==p.req)return;
    p.candles=result.candles;p.status=result.provider||'';setLabel(p);
    p.chart.setCandles(p.candles,{fit:true});volume(p,true);
-   p.pager.reset({id:p.symbol,tf:p.tf,info,provider:result.provider,pageable:canPageHistory(result.provider)});
-   const update=bar=>{if(req!==p.req)return;const last=p.candles.at(-1);if(!last||bar.time<last.time)return;const fresh=bar.time>last.time;
+   p.pager.reset({id:p.symbol,tf:p.tf,info,provider:result.provider,pageable:canPageHistory(result.provider,p.tf)});
+   const update=bar=>{if(req!==p.req)return;const last=p.candles.at(-1);if(last&&bar.time<last.time)return;const fresh=!last||bar.time>last.time;
     if(fresh){p.candles.push(bar);if(p.candles.length>MAX_HISTORY_BARS)p.candles.shift();p.chart.setCandles(p.candles,{fit:false});volume(p,true)}
     else{p.candles[p.candles.length-1]=bar;if(p.chart.canUpdateLast)p.chart.updateLast();else p.chart.setCandles(p.candles,{fit:false});volume(p)}};
    feed.listen({candle:update,status:status=>{if(req!==p.req)return;p.status=(result.provider||'')+(status==='live'?' • LIVE':status==='closed'?' • tutup':'');setLabel(p)},tick:tick=>{if(req!==p.req)return;const nb=tickToCandle(tick,p.candles.at(-1),p.tf);if(nb)update(nb)}});
@@ -72,7 +75,7 @@ export function mountMultiChart({stage,chart,getMain,marketInfo,getPrefs,savePre
   menu.render?.();
  }
  function setActive(i){active=i;for(const p of all())p.cell.classList.toggle('active',layout.n>1&&p.index===i)}
- grid.addEventListener('pointerdown',e=>{const cell=e.target.closest('.chart-cell');if(!cell||layout.n<2)return;const i=Number(cell.dataset.panel);if(i!==active){setActive(i);if(i>0){const p=panels[i-1];toast('Panel '+(i+1)+' aktif · '+short(p.symbol)+' · '+p.tf)}}},true);
+ grid.addEventListener('pointerdown',e=>{const cell=e.target.closest('.chart-cell');if(!cell||layout.n<2)return;const i=Number(cell.dataset.panel);if(i!==active){setActive(i);if(i>0){const p=panels[i-1];toast('Panel '+(i+1)+' aktif · '+short(p.symbol)+' · '+shortLabel(p.tf))}}},true);
 
  // Symbol / interval routing from the header, watchlist and search. Returns true when the main chart should not change.
  function route(kind,value){
@@ -92,13 +95,13 @@ export function mountMultiChart({stage,chart,getMain,marketInfo,getPrefs,savePre
    if(param?.sourceEvent===undefined&&param?.point!==undefined&&param?.time!==undefined)return; // our own setCrosshairPosition echo
    guard=true;
    try{for(const q of all()){if(q===p||!lw(q))continue;
-    if(!param?.time||!isTimeBased(getMain().type)){lw(q).clearCrosshairPosition();continue}
+    if(!param?.time||!timeSyncable()){lw(q).clearCrosshairPosition();continue}
     const bar=barAtTime(q.candles,param.time);if(bar&&series(q))lw(q).setCrosshairPosition(bar.close,bar.time,series(q));else lw(q).clearCrosshairPosition()}}
    finally{guard=false}
   });
  }
  hookCrosshair(mainPanel);
- function onRange(p){const cur=p.chart.visibleLogicalRange();if(p.syncedTo&&cur&&Math.abs(cur.from-p.syncedTo.from)<.05&&Math.abs(cur.to-p.syncedTo.to)<.05)return;p.syncedTo=null;if(guard||layout.n<2||(!sync.time&&!sync.range)||!isTimeBased(getMain().type))return;rangeSrc=p;if(!rangeRaf)rangeRaf=requestAnimationFrame(runRange)}
+ function onRange(p){const cur=p.chart.visibleLogicalRange();if(p.syncedTo&&cur&&Math.abs(cur.from-p.syncedTo.from)<.05&&Math.abs(cur.to-p.syncedTo.to)<.05)return;p.syncedTo=null;if(guard||layout.n<2||(!sync.time&&!sync.range)||!timeSyncable())return;rangeSrc=p;if(!rangeRaf)rangeRaf=requestAnimationFrame(runRange)}
  function runRange(){
   rangeRaf=0;const p=rangeSrc;if(!p)return;const src=p.chart.visibleLogicalRange();if(!src)return;
   guard=true;
@@ -112,7 +115,7 @@ export function mountMultiChart({stage,chart,getMain,marketInfo,getPrefs,savePre
  let inner=prevVisible;const wrapped=range=>{inner?.(range);onRange(mainPanel)};
 
  // Theme, preferences and chart type follow the main chart.
- for(const name of ['setTheme','setPreferences','setType']){const orig=chart[name].bind(chart);chart[name]=(...a)=>{const r=orig(...a);for(const p of panels){try{p.chart[name](...a)}catch(e){console.warn('Panel '+name,e)}}return r}}
+ for(const name of ['setTheme','setPreferences','setType']){const orig=chart[name].bind(chart);chart[name]=(...a)=>{const r=orig(...a);for(const p of panels){try{if(name==='setType')p.chart.setType(effectiveChartType(getMain().type,isSyntheticTf(p.tf)));else p.chart[name](...a)}catch(e){console.warn('Panel '+name,e)}}return r}}
 
  // ---- dropdown on the header grid button ----
  const menu={};

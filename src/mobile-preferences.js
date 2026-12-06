@@ -1,9 +1,12 @@
 // Mobile chart navigation and quote display. Never alters original market OHLC.
-export const MOBILE_TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
+import {BUILTIN_TIMEFRAMES,shortLabel,normalizeTf} from './timeframes.js';
+import {tfAvailability} from './market-data-service.js';
+export const MOBILE_TIMEFRAMES=BUILTIN_TIMEFRAMES;
 export const CURRENCIES=['USD','IDR','EUR','GBP','JPY','SGD','AUD','CAD','CHF','CNY','HKD','MYR','THB','INR','KRW','PHP','NZD'];
-export const tfLabel=tf=>({'1d':'D1','1w':'W1','1h':'1H','2h':'2H','4h':'4H'})[tf]||tf;
-export function supportsTimeframe(symbol,tf){
- return MOBILE_TIMEFRAMES.includes(tf)&&!(symbol.startsWith('BIQUOTE:')&&['3m','2h'].includes(tf))&&!(symbol.startsWith('CTRADER:')&&tf==='2h');
+export const tfLabel=tf=>({'1d':'D1','1w':'W1'})[tf]||shortLabel(tf);
+// Same availability rules as the desktop toolbar / grouped menu (src/market-data-service.js tfAvailability).
+export function supportsTimeframe(symbol,tf,mode='auto',info={}){
+ const id=normalizeTf(tf);return Boolean(id&&id===tf&&tfAvailability({id:symbol,tf:id,mode,info}).ok);
 }
 export function favoriteWheel(favorites,current,valid=()=>true){
  const values=[...new Set((Array.isArray(favorites)?favorites:[]).filter(x=>typeof x==='string'&&valid(x)))];
