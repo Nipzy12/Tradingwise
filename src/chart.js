@@ -33,6 +33,7 @@ export class ChartEngine{
  setPreferences(prefs){this.preferences={...this.preferences,...prefs};this.engine.setPreferences?.(this.preferences)}
  coordinateToLogical(x){return this.engine.coordinateToLogical(x)}
  logicalToCoordinate(i){return this.engine.logicalToCoordinate(i)}
+ timeToCoordinate(t){return this.engine.timeToCoordinate?.(t)??null}
  coordinateToPrice(y){return this.engine.coordinateToPrice(y)}
  priceToCoordinate(p){return this.engine.priceToCoordinate(p)}
  fit(){this.engine.fit()}
@@ -50,6 +51,7 @@ class LWChart{
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
   this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{this.onRangeType(range);this.onVisible?.(range)});
+  this.chart.timeScale().subscribeSizeChange(()=>this.onSize?.());
  }
  colors(){const p=this.outer.preferences,t=themes[this.outer.theme];return {up:p.upColor||t.up,down:p.downColor||t.down,text:t.text,accent:'#2962ff',poc:'#f7a600'}}
  // Box / range size for derived types: fixed per symbol+interval+type so live ticks do not rebuild every brick.
@@ -190,7 +192,9 @@ class LWChart{
  setPriceDisplay(){const format=this.priceFormat();this.main.applyOptions({priceFormat:format});for(const s of this.priceSeries||[])s.applyOptions({priceFormat:format});}
  autoScale(){this.chart.priceScale('right').applyOptions({autoScale:true})}
  coordinateToLogical(x){return this.chart.timeScale().coordinateToLogical(x)}
- logicalToCoordinate(i){return this.chart.timeScale().logicalToCoordinate(i)}
+ // v5 returns 0 for fractional logical indexes: interpolate between the neighbouring whole bars instead.
+ logicalToCoordinate(i){const ts=this.chart.timeScale();if(!Number.isFinite(i)||Number.isInteger(i))return ts.logicalToCoordinate(i);const lo=Math.floor(i),x0=ts.logicalToCoordinate(lo),x1=ts.logicalToCoordinate(lo+1);return x0===null||x1===null?null:x0+(x1-x0)*(i-lo)}
+ timeToCoordinate(t){try{return this.chart.timeScale().timeToCoordinate(t)}catch{return null}}
  coordinateToPrice(y){return this.main.coordinateToPrice(y)}
  priceToCoordinate(p){return this.main.priceToCoordinate(p)}
  fit(){this.showLast(initialVisibleBars(this.stage.clientWidth,window.matchMedia('(max-width:760px)').matches))}

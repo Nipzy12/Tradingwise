@@ -353,6 +353,52 @@ try{
  }else console.log('Infinite history QA skipped: chart did not route to Binance ('+h0.label+')');
  assert.deepEqual(histErrors,[],'no JavaScript exceptions during history paging');
  await hist.close();
+ {// Drawings across timeframes: stored per symbol, anchored by UTC time, drawn inside the matching bar on 15m / 1h.
+ const dtf=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const dtfErrors=[];dtf.on('pageerror',e=>dtfErrors.push(e.message));
+ await dtf.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ const SEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
+ await dtf.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams,step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
+  const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-2000*step,rows=[];
+  for(let t=end;t>=first&&rows.length<limit;t-=step){const o=63000+Math.sin(t/3600/5)*400;rows.unshift([t*1000,String(o),String(o+60),String(o-60),String(o+Math.sin(t/900)*30),'5',t*1000+step*1000-1])}
+  route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await dtf.addInitScript(()=>{
+  try{if(!sessionStorage.getItem('dtf')){sessionStorage.setItem('dtf','1');const t=Math.floor(Date.now()/1000/900)*900-900*20;
+   localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'5m',drawings:{'BINANCE:BTCUSDT:15m':[{id:'legacy-h',type:'horizontal',a:{time:t,price:63000,logical:0},b:{time:t,price:63000,logical:0}}]}}))}}catch{}
+  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;return c}}}});
+ });
+ await dtf.goto(base);
+ await dtf.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='5m');
+ await dtf.waitForTimeout(400);
+ const label=await dtf.evaluate(()=>document.querySelector('#legendExchange')?.textContent||'');
+ if(/BINANCE/.test(label)){
+  assert.ok(await dtf.locator('#drawingOverlay [data-drawing-id="legacy-h"]').count()>0,'old per-timeframe (15m) drawing migrated and shown on 5m');
+  await dtf.locator('[data-drawing-group=trend]').click();await dtf.locator('#desktopDrawingFlyout [data-draw-pick=trend]').click();
+  await dtf.waitForFunction(()=>document.querySelector('#drawingOverlay').style.pointerEvents==='auto');
+  const r=await dtf.locator('#chartStage').boundingBox();
+  await dtf.mouse.click(r.x+r.width*.30,r.y+r.height*.35);await dtf.mouse.click(r.x+r.width*.62,r.y+r.height*.55);
+  await dtf.waitForFunction(()=>JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')||'{}').drawings?.['BINANCE:BTCUSDT']?.some(d=>d.type==='trend'));
+  await dtf.keyboard.press('Escape');
+  const stored=await dtf.evaluate(()=>{const w=JSON.parse(localStorage.getItem('lumavun-supercharts-workspace'));return {keys:Object.keys(w.drawings),trend:w.drawings['BINANCE:BTCUSDT'].find(d=>d.type==='trend')}});
+  assert.deepEqual(stored.keys,['BINANCE:BTCUSDT'],'drawings stored per symbol only');
+  const id=stored.trend.id,t=Math.min(stored.trend.a.time,stored.trend.b.time);
+  for(const tf of ['15m','1h','5m']){
+   await dtf.evaluate(tf=>document.querySelector('#tfGroup .tf[data-tf="'+tf+'"]').click(),tf);
+   await dtf.waitForFunction(tf=>document.querySelector('#tfGroup .tf.active')?.dataset.tf===tf&&document.querySelector('#chartLoader').classList.contains('hidden'),tf);
+   await dtf.waitForTimeout(300);
+   const m=await dtf.evaluate(({id,t,step})=>{const ts=window.__twChart.timeScale(),b0=Math.floor(t/step)*step,x0=ts.timeToCoordinate(b0),x1=ts.timeToCoordinate(b0+step);
+    const ln=document.querySelector('#drawingOverlay [data-drawing-id="'+CSS.escape(id)+'"] line');return {present:!!ln,x:ln?Math.min(+ln.getAttribute('x1'),+ln.getAttribute('x2')):null,x0,x1}},{id,t,step:SEC[tf]});
+   assert.ok(m.present,'trendline still present on '+tf);
+   assert.ok(m.x0!==null&&m.x1!==null&&m.x>=m.x0-0.5&&m.x<=m.x1+0.5,tf+': anchor x '+m.x+' inside its bar ['+m.x0+', '+m.x1+']');
+  }
+  const after=await dtf.evaluate(id=>JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')).drawings['BINANCE:BTCUSDT'].find(d=>d.id===id),id);
+  assert.equal(after.a.time,stored.trend.a.time,'anchor time unchanged after switching timeframes');assert.equal(after.b.time,stored.trend.b.time);
+  console.log('Drawings across timeframes QA passed: per-symbol storage + migration, trendline from 5m inside its bar on 15m and 1h, exact times kept.');
+ }else console.log('Drawings across timeframes QA skipped: chart did not route to Binance ('+label+')');
+ assert.deepEqual(dtfErrors,[],'no JavaScript exceptions while switching timeframes with drawings');
+ await dtf.close();
+ }
  {// Chart power tools (navigation pill, chart types, economic badges, multi-chart layout) on the desktop fixture.
  const tools=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  await tools.addInitScript(()=>{
