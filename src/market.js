@@ -1,4 +1,5 @@
 import {ctraderSymbols,ctraderCandles,pollCtrader} from './ctrader.js';
+import {bucketStart} from './timeframes.js';
 import {binanceSearch,binanceCandles,binanceTickers,binanceSocket,binanceHotlists} from './binance-direct.js';
 // Browser market-data adapter. All prices and symbol metadata come from the Node gateway.
 export const MARKETS=[];
@@ -72,7 +73,8 @@ export async function fetchHotlists({quote='USDT',limit=20}={}){
  return readJson(EDGE_ORIGIN+'/api/market/hotlists?'+params);
 }
 function weekStart(timestamp){const d=new Date(timestamp*1000);return Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)/1000)}
-export function tickToCandle(tick,last,tf){if(!tick||tick.stale||['closed','halted'].includes(tick.marketState))return null;const bucket=tf==='1w'?weekStart(tick.time):Math.floor(tick.time/PERIODS[tf])*PERIODS[tf];if(last&&bucket<last.time)return null;const price=Number(tick.price);if(!(price>0))return null;if(last&&bucket===last.time)return {...last,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price,isOpen:true};return {time:bucket,open:price,high:price,low:price,close:price,volume:0,isOpen:true}}
+// Gateway ticks update the forming bar of any time-based interval (aggregated ones too). Tick/range tfs: ignored.
+export function tickToCandle(tick,last,tf){if(!tick||tick.stale||['closed','halted'].includes(tick.marketState))return null;const bucket=PERIODS[tf]&&tf!=='1w'?Math.floor(tick.time/PERIODS[tf])*PERIODS[tf]:bucketStart(Number(tick.time),tf);if(bucket===null||!Number.isFinite(bucket))return null;if(last&&bucket<last.time)return null;const price=Number(tick.price);if(!(price>0))return null;if(last&&bucket===last.time)return {...last,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price,isOpen:true};return {time:bucket,open:price,high:price,low:price,close:price,volume:0,isOpen:true}}
 export function subscribeMarket(id,tf,onCandle,onStatus,onTick){
  if(id.startsWith('CTRADER:'))return pollCtrader(id,tf,onCandle,onStatus);
  if(EDGE_ORIGIN&&id.startsWith('BINANCE:'))return binanceSocket(id,tf,onCandle,onStatus);

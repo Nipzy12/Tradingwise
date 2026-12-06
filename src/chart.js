@@ -5,6 +5,19 @@ import {OverlayPrimitive,hlcBandDrawer,kagiDrawer,pnfDrawer,footprintDrawer,svpD
 import {initialVisibleBars} from './mobile-shell-model.js';
 const $=id=>document.getElementById(id);
 const themes={dark:{background:'#131722',grid:'#1e222d',minor:'#191d28',text:'#b2b5be',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#2a2e39',label:'#363a45'},light:{background:'#ffffff',grid:'#f0f3fa',minor:'#f5f7fb',text:'#131722',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#e0e3eb',label:'#131722'}};
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const two=n=>String(n).padStart(2,'0');
+// Crosshair time label, same layout as the Lightweight Charts default ("07 Dec '26 10:15"), plus seconds when needed.
+function crossLabel(t,seconds){
+ if(typeof t!=='number'||!Number.isFinite(t))return '—';const d=new Date(t*1000);
+ return two(d.getUTCDate())+' '+MONTHS[d.getUTCMonth()]+" '"+two(d.getUTCFullYear()%100)+' '+two(d.getUTCHours())+':'+two(d.getUTCMinutes())+(seconds?':'+two(d.getUTCSeconds()):'');
+}
+// Axis tick label for synthetic (tick / range) axes from the bar's real time.
+function tickLabel(t){
+ if(typeof t!=='number'||!Number.isFinite(t))return '';const d=new Date(t*1000);
+ // LWC picks the tick type from the synthetic time (2001…), so it is meaningless here: always show the real clock time.
+ return two(d.getUTCHours())+':'+two(d.getUTCMinutes())+':'+two(d.getUTCSeconds());
+}
 export class ChartEngine{
  constructor(stage,{getSymbol,onMove,host,canvas,tfSeconds,notice}={}){
   this.stage=stage;this.getSymbol=getSymbol;this.onMove=onMove;this.hostEl=host||null;this.canvasEl=canvas||null;this.tfSeconds=tfSeconds||null;this.noticeEl=notice||null;this.candles=[];this.lines=[];this.priceDisplay=null;this.type='candles';this.theme='dark';this.preferences={grid:true,crosshair:true,lastPrice:true,barSpacing:8,rightOffset:7,priceScale:'normal',upColor:'#089981',downColor:'#f23645'};this.isLW=!!window.LightweightCharts?.createChart;
@@ -19,8 +32,21 @@ export class ChartEngine{
  get canUpdateLast(){return typeof this.engine.updateLast==='function'}
  updateLast(){this.engine.updateLast?.()}
  setLines(lines){this.lines=lines;this.engine.setLines(lines)}
- setType(type){this.type=normalizeChartType(type);this.stage.classList.toggle('chart-nontime',!isTimeBased(this.type));this.setNotice('');this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
- get timeBased(){return isTimeBased(this.type)}
+ setType(type){this.type=normalizeChartType(type);this.stage.classList.toggle('chart-nontime',!isTimeBased(this.type)||Boolean(this.syntheticAxis));this.setNotice('');this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
+ get timeBased(){return isTimeBased(this.type)&&!this.syntheticAxis}
+ // Tick / range timeframes put bars on sequential synthetic times; axis labels show each bar's real time instead.
+ // Time-anchored overlays (drawings, SMC zones, news badges, multi-chart time sync) are hidden like brick types.
+ setTimeAxis({synthetic=false,seconds=false}={}){
+  this.syntheticAxis=Boolean(synthetic);this.secondsAxis=Boolean(seconds);
+  this.stage.classList.toggle('chart-nontime',!isTimeBased(this.type)||this.syntheticAxis);
+  this.engine.setTimeAxis?.();
+ }
+ // Real time for a bar time (synthetic axes map through the loaded candles).
+ realTimeOf(time){
+  if(!this.syntheticAxis)return time;const c=this.candles;let lo=0,hi=c.length-1;
+  while(lo<=hi){const m=(lo+hi)>>1;if(c[m].time===time)return c[m].realTime??null;if(c[m].time<time)lo=m+1;else hi=m-1}
+  return null;
+ }
  // Small status line for derived / estimated chart types (box size, "perkiraan").
  setNotice(text){let el=this.noticeEl;if(!el&&text){el=this.noticeEl=document.createElement('div');el.className='chart-type-notice';el.setAttribute('role','status');this.stage.appendChild(el)}if(!el)return;el.textContent=text||'';el.classList.toggle('hidden',!text)}
  setPriceDisplay(display){this.priceDisplay=display;this.engine.setPriceDisplay?.();}
@@ -48,10 +74,15 @@ class LWChart{
  init(){
   const L=window.LightweightCharts,t=themes[this.outer.theme];if(this.container)this.container.style.display='none';this.host.style.display='block';
   this.chart=L.createChart(this.host,{autoSize:true,layout:{background:{type:'solid',color:t.background},textColor:t.text,fontFamily:"-apple-system,BlinkMacSystemFont,'Trebuchet MS',Roboto,Ubuntu,sans-serif",fontSize:12},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border,scaleMargins:{top:.10,bottom:.06}},timeScale:{borderColor:t.border,timeVisible:true,secondsVisible:false,rightOffset:7,barSpacing:8},crosshair:{mode:L.CrosshairMode?.Normal??0,vertLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label},horzLine:{color:t.cursor,width:1,style:3,labelBackgroundColor:t.label}},handleScroll:true,handleScale:true});
+  this.setTimeAxis();
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
   this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{this.onRangeType(range);this.onVisible?.(range)});
   this.chart.timeScale().subscribeSizeChange(()=>this.onSize?.());
+ }
+ setTimeAxis(){
+  const o=this.outer;
+  this.chart?.applyOptions({timeScale:{secondsVisible:Boolean(o.secondsAxis||o.syntheticAxis),tickMarkFormatter:(t,type)=>o.syntheticAxis?tickLabel(o.realTimeOf(t),type):null},localization:{timeFormatter:t=>crossLabel(o.syntheticAxis?o.realTimeOf(t):t,Boolean(o.secondsAxis||o.syntheticAxis))}});
  }
  colors(){const p=this.outer.preferences,t=themes[this.outer.theme];return {up:p.upColor||t.up,down:p.downColor||t.down,text:t.text,accent:'#2962ff',poc:'#f7a600'}}
  // Box / range size for derived types: fixed per symbol+interval+type so live ticks do not rebuild every brick.

@@ -6,12 +6,14 @@ import {DEFAULT_LAYOUT_SYNC,normalizeChartLayout,normalizeLayoutSync} from './ch
 import {TOOL_IDS} from './drawing-model.js';
 import {normalizeRightPanel,DEFAULT_RIGHT_PANEL} from './right-panels-model.js';
 import {normalizeCalendarFilters,DEFAULT_CAL_FILTERS} from './calendar-panel-model.js';
+import {normalizeTf,normalizeTfList,normalizeCustomList,normalizeCollapsed,DEFAULT_PINNED,MAX_PINNED,BUILTIN_TIMEFRAMES} from './timeframes.js';
 const INDICATOR_IDS=['smc-entry-pro-v5','ema9','ema21','sma20','bb','vwap','volume','rsi','macd'];
-export const TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
+// Every built-in interval of the grouped menu (custom ones live in prefs.customTimeframes).
+export const TIMEFRAMES=BUILTIN_TIMEFRAMES;
 export const DEFAULT_UI_PREFS=Object.freeze({
  favorites:{
   symbols:['BIQUOTE:XAUUSD','BINANCE:BTCUSDT'],
-  timeframes:['5m','15m','1h','4h','1d'],
+  timeframes:[...DEFAULT_PINNED],
   tools:[],
   indicators:['ema9','ema21']
  },
@@ -31,7 +33,9 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  mobileDrawBar:null,
  desktopDrawBar:null,
  dataSource:'auto',
- calendarFilters:DEFAULT_CAL_FILTERS
+ calendarFilters:DEFAULT_CAL_FILTERS,
+ customTimeframes:[],
+ tfCollapsed:[]
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -51,7 +55,8 @@ export function normalizeUiPreferences(input={}){
  return {
   favorites:{
    symbols:pick('symbols',x=>symbolPattern.test(x),80),
-   timeframes:pick('timeframes',x=>TIMEFRAMES.includes(x),10),
+   // Toolbar pins: built-in or custom ids; old ids ('1H','D','W') are migrated to the lowercase form.
+   timeframes:'timeframes' in favorites?normalizeTfList(favorites.timeframes,MAX_PINNED):[...defaults.favorites.timeframes],
    tools:pick('tools',x=>TOOL_IDS.includes(x),TOOL_IDS.length),
    indicators:pick('indicators',x=>INDICATOR_IDS.includes(x),INDICATOR_IDS.length)
   },
@@ -83,7 +88,9 @@ export function normalizeUiPreferences(input={}){
   desktopDrawBar:normalizeBarRatio(raw.desktopDrawBar),
   // chart data source: auto (Binance/Deriv real-time, Biquote fallback) or a manual pick
   dataSource:['auto','binance','deriv','biquote'].includes(raw.dataSource)?raw.dataSource:'auto',
-  calendarFilters:normalizeCalendarFilters(raw.calendarFilters)
+  calendarFilters:normalizeCalendarFilters(raw.calendarFilters),
+  customTimeframes:normalizeCustomList(raw.customTimeframes),
+  tfCollapsed:normalizeCollapsed(raw.tfCollapsed)
  };
 }
 export function readUiPreferences(storage){
@@ -102,12 +109,14 @@ export function hasFavorite(pref,kind,value){return Boolean(pref?.favorites?.[ki
 export function toggleFavorite(pref,kind,value){
  if(!['symbols','timeframes','tools','indicators'].includes(kind))throw Error('Invalid favorites collection');
  const normalized=normalizeUiPreferences(pref);
+ if(kind==='timeframes')value=normalizeTf(value)||value;
  const current=normalized.favorites[kind];
  if(current.includes(value))normalized.favorites[kind]=current.filter(x=>x!==value);
  else {
   const valid=normalizeUiPreferences({favorites:{[kind]:[value]}}).favorites[kind];
   if(valid.length!==1)throw Error('Invalid favorite value');
-  normalized.favorites[kind]=[...current,value];
+  if(current.length>=(kind==='timeframes'?MAX_PINNED:Infinity))throw Error('Maksimal '+MAX_PINNED+' timeframe di toolbar');
+  normalized.favorites[kind]=[...current,valid[0]];
  }
  return normalized;
 }
@@ -120,4 +129,20 @@ export function orderWatchlist(ids,mode='manual',favorites=[],changes={}){
   return (Number.isFinite(bb)?bb:-Infinity)-(Number.isFinite(aa)?aa:-Infinity)
  });
  return unique;
+}
+// Custom intervals ("Tambah interval kustom..."): add / remove. Removing also unpins it.
+export function addCustomTimeframe(pref,id){
+ const n=normalizeUiPreferences(pref),tf=normalizeTf(id);if(!tf)throw Error('Interval tidak valid');
+ if(!BUILTIN_TIMEFRAMES.includes(tf)&&!n.customTimeframes.includes(tf))n.customTimeframes=normalizeCustomList([...n.customTimeframes,tf]);
+ return n;
+}
+export function removeCustomTimeframe(pref,id){
+ const n=normalizeUiPreferences(pref),tf=normalizeTf(id);
+ n.customTimeframes=n.customTimeframes.filter(x=>x!==tf);n.favorites.timeframes=n.favorites.timeframes.filter(x=>x!==tf);
+ return n;
+}
+export function toggleTfGroup(pref,group){
+ const n=normalizeUiPreferences(pref);
+ n.tfCollapsed=n.tfCollapsed.includes(group)?n.tfCollapsed.filter(x=>x!==group):normalizeCollapsed([...n.tfCollapsed,group]);
+ return n;
 }

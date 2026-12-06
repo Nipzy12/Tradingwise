@@ -55,9 +55,12 @@ test('auto routing: crypto→Binance, forex/gold→Deriv, rest→Biquote; unsupp
  assert.deepEqual(planSources({id:'BINANCE:BTCUSDT',tf:'1h'}).chain,['BINANCE','BIQUOTE']);
  assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'15m'}).chain,['DERIV','BIQUOTE']);
  assert.deepEqual(planSources({id:'BIQUOTE:US30',tf:'1h'}).chain,['BIQUOTE']);
- const w=planSources({id:'BIQUOTE:XAUUSD',tf:'1w'});assert.deepEqual(w.chain,['BIQUOTE']);assert.match(w.notes[0],/Deriv tidak punya timeframe 1W/);
- // 3m: Deriv can, Biquote cannot
- assert.deepEqual(planSources({id:'BIQUOTE:EURUSD',tf:'3m'}).chain,['DERIV']);
+ // 1W on Deriv is resampled from 1D; 3m on Biquote is resampled from 1m (timeframe menu, Update 18)
+ assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'1w'}).chain,['DERIV','BIQUOTE']);
+ assert.deepEqual(planSources({id:'BIQUOTE:EURUSD',tf:'3m'}).chain,['DERIV','BIQUOTE']);
+ // tick data: Biquote cannot serve it, the note says why
+ const t=planSources({id:'BIQUOTE:US30',tf:'100t'});assert.deepEqual(t.chain,[]);assert.match(t.notes[0],/Biquote tidak punya data tick/);
+ assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'10r'}).chain,['DERIV']);
  assert.deepEqual(planSources({id:'CTRADER:1:2',tf:'1h',mode:'binance'}).chain,['CTRADER']);
 });
 test('manual routing: chosen source first; impossible choice falls back to Auto with a reason',()=>{
@@ -177,10 +180,10 @@ test('label + menu model: LIVE / TUTUP / reconnect / plain Biquote; disabled opt
  assert.equal(sourceLabel({source:'DERIV',status:'closed'}).text,'DERIV • TUTUP');
  assert.equal(sourceLabel({source:'BIQUOTE',status:'disconnected'}).text,'BIQUOTE');
  assert.equal(sourceLabel({source:'DERIV',status:'reconnecting'}).live,false);
- const opts=menuOptions({id:'BIQUOTE:XAUUSD',tf:'1w',info:{market:'Commodity'},mode:'auto',active:'BIQUOTE'});
+ const opts=menuOptions({id:'BIQUOTE:XAUUSD',tf:'5s',info:{market:'Commodity'},mode:'auto',active:'DERIV'});
  assert.deepEqual(opts.map(o=>o.mode),['auto','binance','deriv','biquote']);
- assert.equal(opts.find(o=>o.mode==='deriv').ok,false);assert.match(opts.find(o=>o.mode==='deriv').detail,/1W/);
- assert.equal(opts[0].selected,true);assert.equal(opts[0].detail,'→ BIQUOTE');
+ assert.equal(opts.find(o=>o.mode==='biquote').ok,false);assert.match(opts.find(o=>o.mode==='biquote').detail,/tick\/detik/);
+ assert.equal(opts[0].selected,true);assert.equal(opts[0].detail,'→ DERIV');
  assert.deepEqual(menuOptions({id:'CTRADER:1:2',tf:'1h',mode:'auto'}),[]);
 });
 test('UI prefs persist dataSource; app wiring closes sockets on pagehide and uses series.update for live candles',()=>{

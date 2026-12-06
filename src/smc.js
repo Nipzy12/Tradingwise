@@ -3,7 +3,7 @@
  * The original Pine v6 file is bundled verbatim under indicators/.
  * A reimplementation, NOT a Pine interpreter or TradingView-equivalent calculation.
  */
-import {PERIODS} from './market.js';
+import {tfSeconds} from './timeframes.js';
 
 export const SMC_ID='smc-entry-pro-v5';
 export const SMC_DEFAULTS=Object.freeze({
@@ -67,7 +67,7 @@ export function computeSMC(candles,settings={},tf='1h',{excludeLast=false}={}){
  const s=smcSettings(settings), cs=excludeLast?candles.slice(0,-1):candles.slice(),n=cs.length;
  const out={structures:[],zones:[],pending:[],trades:[],events:[],htfPoi:null,stats:{buyPlans:0,sellPlans:0,entries:0,tp:0,sl:0},warning:''};
  if(n<Math.max(50,s.swingLen*3+16))return {...out,warning:'Butuh setidaknya 50 candle tertutup untuk SMC.'};
- const ltfSec=PERIODS[tf]||3600,htfSec=PERIODS[s.htfTF]||14400;
+ const ltfSec=tfSeconds(tf)||60,htfSec=tfSeconds(s.htfTF)||14400;
  let groups=[],contexts=[];
  if(s.htfMode!=='Off'){
   if(ltfSec>=htfSec)return {...out,warning:`Timeframe HTF (${s.htfTF}) harus lebih besar dari chart (${tf}). Ubah HTF atau pilih Off.`};
