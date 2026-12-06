@@ -1,5 +1,5 @@
 import {renderAdvanced,NOTE_TYPES} from './drawing-advanced.js';
-import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,shiftDrawing,rangeStats,fibPrices,clipLine} from './drawing-model.js';
+import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,resolveCoordinateX,visibleOnTimeframe,MAX_DRAWINGS,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,shiftDrawing,rangeStats,fibPrices,clipLine} from './drawing-model.js';
 const $=id=>document.getElementById(id);
 const enc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const freehand=t=>t==='brush'||t==='highlighter';
@@ -10,8 +10,8 @@ const xy=p=>n(p.x)+','+n(p.y);
 const deep=a=>clone(a);
 const round=x=>Number.isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:6}):'–';
 export class DrawingLayer{
- constructor(chart,{onChange,onToast,getKey}){
-  Object.assign(this,{chart,onChange,onToast,getKey,svg:$('drawingOverlay'),stage:$('chartStage'),tool:'pointer',drawings:[],undoStack:[],redoStack:[],preview:null,hidden:false,magnet:false,magnetMode:'off',keepDrawing:false,lockAll:false,selected:null,ready:false,pending:null,gesture:null,templates:{}});
+ constructor(chart,{onChange,onToast,getKey,getTimeframe}){
+  Object.assign(this,{chart,onChange,onToast,getKey,getTimeframe,svg:$('drawingOverlay'),stage:$('chartStage'),tool:'pointer',drawings:[],undoStack:[],redoStack:[],preview:null,hidden:false,magnet:false,magnetMode:'off',keepDrawing:false,lockAll:false,selected:null,ready:false,pending:null,gesture:null,templates:{}});
   try{this.templates=JSON.parse(localStorage.getItem('tw-drawing-templates-v1')||'{}')||{}}catch{}
   this.install();this.resizeObserver=new ResizeObserver(()=>this.render());this.resizeObserver.observe(this.stage);
   this.chart.engine.onVisible=()=>this.render();
@@ -187,7 +187,7 @@ export class DrawingLayer{
  remember(before=this.drawings){this.undoStack.push(deep(before));if(this.undoStack.length>60)this.undoStack.shift();this.redoStack=[]}
  add(item){
   const fixed=normalizeDrawing(item,this.chart.candles);if(!fixed){this.onToast?.('Titik drawing tidak valid.');return null}
-  if(this.drawings.length>=500){this.onToast?.('Maksimal 500 objek per chart.');return null}
+  if(this.drawings.length>=MAX_DRAWINGS){this.onToast?.('Maksimal '+MAX_DRAWINGS+' objek per simbol.');return null}
   this.remember();this.drawings.push(fixed);this.selected=fixed.id;this.changed();return fixed.id;
  }
  update(id,patch){
@@ -202,9 +202,11 @@ export class DrawingLayer{
  clear(){if(!this.drawings.length)return;this.remember();this.drawings=[];this.selected=null;this.changed()}
  undo(){if(!this.undoStack.length)return;this.redoStack.push(deep(this.drawings));this.drawings=this.undoStack.pop();this.selected=null;this.changed()}
  redo(){if(!this.redoStack.length)return;this.undoStack.push(deep(this.drawings));this.drawings=this.redoStack.pop();this.selected=null;this.changed()}
- load(items){this.ready=this.chart.candles.length>0;this.pending=null;this.preview=null;this.gesture=null;this.drawings=(Array.isArray(items)?items:[]).slice(0,500).map(x=>normalizeDrawing(x,this.chart.candles)).filter(Boolean);this.undoStack=[];this.redoStack=[];this.selected=null;this.changed()}
+ load(items){this.ready=this.chart.candles.length>0;this.pending=null;this.preview=null;this.gesture=null;this.drawings=(Array.isArray(items)?items:[]).slice(0,MAX_DRAWINGS).map(x=>normalizeDrawing(x,this.chart.candles)).filter(Boolean);this.undoStack=[];this.redoStack=[];this.selected=null;this.changed();this.renderSoon()}
+ // Re-render once more after Lightweight Charts has applied the new data / visible range (timeframe switch, fit, resize).
+ renderSoon(){if(this.soonFrame)return;const raf=globalThis.requestAnimationFrame||(f=>setTimeout(f,16));this.soonFrame=raf(()=>{this.soonFrame=null;this.render()})}
  changed(){this.render();this.onChange?.();this.onSelect?.()}
- point(p){if(!p)return null;const l=resolveAnchor(this.chart.candles,p).logical,x=this.chart.logicalToCoordinate(l),y=this.chart.priceToCoordinate(p.price);return x!==null&&y!==null&&Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null}
+ point(p){if(!p)return null;const x=Number.isFinite(p.time)&&p.time>0?resolveCoordinateX(p.time,this.chart.candles,this.chart):this.chart.logicalToCoordinate(p.logical),y=this.chart.priceToCoordinate(p.price);return x!==null&&y!==null&&Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null}
  render(){
   const {w,h,right,bottom}=this.bounds();if(w<10||h<10)return;
   this.svg.setAttribute('viewBox','0 0 '+w+' '+h);this.svg.setAttribute('width',w);this.svg.setAttribute('height',h);
@@ -218,7 +220,7 @@ export class DrawingLayer{
   if(this.hidden||!this.ready){this.svg.innerHTML='';this.onRender?.();return}
   const parts=['<defs><clipPath id="drawClip"><rect x="0" y="0" width="'+right+'" height="'+bottom+'"/></clipPath></defs><g clip-path="url(#drawClip)">'];
   for(const d of [...this.drawings,...(this.preview?[this.preview]:[])]){
-   if(d.hidden||!d.a||!d.b)continue;
+   if(d.hidden||!d.a||!d.b||!visibleOnTimeframe(d,this.getTimeframe?.()))continue;
    const a=this.point(d.a),b=this.point(d.b),c=this.point(d.c);if(!a||!b)continue;
    const active=d.id&&this.selected===d.id,style=normalizeStyle(d.type,d.style),id=d.id?' data-drawing-id="'+enc(d.id)+'"':'',color=style.color,dash=style.dash==='dashed'?'7 4':style.dash==='dotted'?'2 4':'none';
    const stroke=' stroke="'+color+'" stroke-width="'+style.width+'" stroke-dasharray="'+dash+'"';

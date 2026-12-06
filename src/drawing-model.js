@@ -25,7 +25,7 @@ export function clone(value){return JSON.parse(JSON.stringify(value))}
 const number=(x,fallback=0)=>Number.isFinite(Number(x))&&x!==null&&x!==''?Number(x):fallback;
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 const hex=(s,fallback)=>typeof s==='string'&&/^#[a-f0-9]{6}$/i.test(s)?s:fallback;
-const valid=p=>p&&Number.isFinite(p.price)&&Math.abs(p.price)<=1e15&&Number.isFinite(p.logical)&&Math.abs(p.logical)<=1e8;
+const valid=p=>p&&Number.isFinite(p.price)&&Math.abs(p.price)<=1e15&&((Number.isFinite(p.time)&&p.time>0)||(Number.isFinite(p.logical)&&Math.abs(p.logical)<=1e8));
 export function stepSeconds(candles){const n=candles.length;if(n<2)return 60;const a=[];for(let i=Math.max(1,n-10);i<n;i++)if(candles[i].time>candles[i-1].time)a.push(candles[i].time-candles[i-1].time);a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)]||60}
 export function timeAt(candles,logical){
  const n=candles.length;if(!n)return null;
@@ -44,7 +44,70 @@ export function anchor(candles,logical,price){return {logical,price,time:timeAt(
 export function resolveAnchor(candles,p){return {...p,logical:logicalAt(candles,p.time,p.logical)}}
 export function normalizeAnchor(candles,p){
  if(!valid(p))return null;
- return {logical:logicalAt(candles,p.time,p.logical),price:p.price,time:Number.isFinite(p.time)?p.time:timeAt(candles,p.logical)};
+ const hasTime=Number.isFinite(p.time)&&p.time>0,logical=hasTime?logicalAt(candles,p.time,Number.isFinite(p.logical)?p.logical:0):p.logical;
+ // time (UTC seconds) is the source of truth; logical is only a cache for the timeframe currently loaded.
+ return {logical,price:p.price,time:hasTime?p.time:timeAt(candles,p.logical)};
+}
+// --- Drawings across timeframes ---------------------------------------------------------------
+// Drawings are stored per symbol only (not symbol+timeframe) so a line drawn on 5m also shows on 15m/1h/4h.
+export const DRAWING_TIMEFRAMES=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w'];
+export const MAX_DRAWINGS=1000;
+export const drawingStoreKey=symbol=>String(symbol||'');
+const TF_SUFFIX=new RegExp('^(.+):('+DRAWING_TIMEFRAMES.join('|')+')$');
+const sameDrawing=(x,y)=>{try{return JSON.stringify(x)===JSON.stringify(y)}catch{return false}};
+// One-time migration of the old `${symbol}:${tf}` buckets into `${symbol}`. Lossless: same id + same content is kept once,
+// same id with different content keeps both (the later one gets a suffixed id). Existing per-symbol drawings come first.
+export function migrateDrawingStore(store){
+ const src=store&&typeof store==='object'&&!Array.isArray(store)?store:{};
+ const out={},legacy=[];
+ for(const [key,list] of Object.entries(src)){if(!Array.isArray(list))continue;const m=key.match(TF_SUFFIX);if(m)legacy.push([m[1],DRAWING_TIMEFRAMES.indexOf(m[2]),list]);else out[key]=[...(out[key]||[]),...list]}
+ legacy.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]-b[1]);
+ let moved=0;
+ for(const [symbol,,list] of legacy){
+  const target=out[symbol]||(out[symbol]=[]),ids=new Map(target.map(d=>[String(d?.id),d]));
+  for(const d of list){
+   if(!d||typeof d!=='object')continue;const id=String(d.id??'');
+   if(id&&ids.has(id)){if(sameDrawing(ids.get(id),d))continue;let n=2,next=id+'-'+n;while(ids.has(next))next=id+'-'+(++n);const copy={...d,id:next};target.push(copy);ids.set(next,copy);moved++;continue}
+   target.push(d);if(id)ids.set(id,d);moved++;
+  }
+ }
+ for(const k of Object.keys(out))if(!out[k].length)delete out[k];
+ return {store:out,migrated:legacy.length>0,moved};
+}
+export function normalizeVisibleTimeframes(v){
+ if(v==='all'||v===undefined||v===null)return 'all';
+ if(!Array.isArray(v))return 'all';
+ const list=[...new Set(v.filter(x=>DRAWING_TIMEFRAMES.includes(x)))];
+ return list.length?list:'all';
+}
+export const visibleOnTimeframe=(d,tf)=>{const v=normalizeVisibleTimeframes(d?.visibleTimeframes);return v==='all'||!tf||v.includes(tf)};
+// X coordinate for a drawing time on the active timeframe.
+// 1) exact bar time -> timeScale().timeToCoordinate(); 2) otherwise floor to the bar with candle.time <= time (binary search)
+// plus the proportional offset inside that bar (10:05 on M15 sits 1/3 of the way from the 10:00 bar to the 10:15 bar, which
+// keeps a trendline's slope identical on every timeframe); 3) after the last / before the first loaded bar the bar spacing is
+// extrapolated with (possibly negative) logical indexes, which Lightweight Charts can convert to coordinates.
+export function resolveLogical(targetTime,candles){
+ if(!Number.isFinite(targetTime)||!candles?.length)return null;
+ return logicalAt(candles,targetTime,null);
+}
+export function resolveCoordinateX(targetTime,candles,scale){
+ if(!Number.isFinite(targetTime)||!candles?.length||!scale)return null;
+ const n=candles.length;
+ if(targetTime>=candles[0].time&&targetTime<=candles[n-1].time&&scale.timeToCoordinate){
+  let l=0,r=n-1;while(l<r){const m=(l+r)>>1;if(candles[m].time<targetTime)l=m+1;else r=m}
+  if(candles[l].time===targetTime){const x=scale.timeToCoordinate(targetTime);if(x!==null&&x!==undefined&&Number.isFinite(x))return x}
+ }
+ const logical=resolveLogical(targetTime,candles);if(logical===null||!Number.isFinite(logical))return null;
+ return logicalToX(logical,scale);
+}
+// Lightweight Charts v5 only converts whole logical indexes (a fractional index returns 0), so interpolate between the two
+// neighbouring whole indexes. Whole indexes outside the loaded data (negative / future) are supported by the library.
+export function logicalToX(logical,scale){
+ if(!Number.isFinite(logical)||!scale?.logicalToCoordinate)return null;
+ const ok=v=>v!==null&&v!==undefined&&Number.isFinite(v);
+ const lo=Math.floor(logical),frac=logical-lo;
+ const x0=scale.logicalToCoordinate(lo);if(!ok(x0))return null;if(frac<1e-9)return x0;
+ const x1=scale.logicalToCoordinate(lo+1);return ok(x1)?x0+(x1-x0)*frac:null;
 }
 export function normalizeStyle(type,style={}){
  if(!style||typeof style!=='object')style={};
@@ -78,7 +141,7 @@ export function positionStats(d){
 export function normalizeDrawing(d,candles=[]){
  if(!d||!TOOL_IDS.includes(d.type))return null;
  const a=normalizeAnchor(candles,d.a),b=normalizeAnchor(candles,d.b||d.a);if(!a||!b)return null;
- const out={id:String(d.id||globalThis.crypto?.randomUUID?.()||Date.now()+Math.random()).slice(0,80),type:d.type,a,b,style:normalizeStyle(d.type,d.style),text:String(d.text??'').slice(0,200),locked:d.locked===true,hidden:d.hidden===true};
+ const out={id:String(d.id||globalThis.crypto?.randomUUID?.()||Date.now()+Math.random()).slice(0,80),type:d.type,a,b,style:normalizeStyle(d.type,d.style),text:String(d.text??'').slice(0,200),locked:d.locked===true,hidden:d.hidden===true,visibleTimeframes:normalizeVisibleTimeframes(d.visibleTimeframes)};
  for(const k of POINT_KEYS.slice(2,TOOL_CATALOG[d.type].points)){out[k]=normalizeAnchor(candles,d[k]);if(!out[k])return null}
  if(['long','short'].includes(d.type)){
   out.risk=normalizeRisk(d.risk);out.c=normalizeAnchor(candles,d.c);
@@ -101,7 +164,7 @@ export function normalizeDrawing(d,candles=[]){
 }
 export function shiftDrawing(d,candles,deltaLogical,deltaPrice){
  const out=clone(d);
- const move=p=>{const l=logicalAt(candles,p.time,p.logical)+deltaLogical;return anchor(candles,l,p.price+deltaPrice)};
+ const move=p=>{if(Math.abs(deltaLogical)<1e-9)return {...p,price:p.price+deltaPrice};const l=logicalAt(candles,p.time,p.logical)+deltaLogical;return anchor(candles,l,p.price+deltaPrice)};
  for(const k of POINT_KEYS)if(out[k])out[k]=move(out[k]);
  if(out.points)out.points=out.points.map(move);
  return out;
