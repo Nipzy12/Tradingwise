@@ -7,7 +7,8 @@ import {TOOL_IDS} from './drawing-model.js';
 import {normalizeRightPanel,DEFAULT_RIGHT_PANEL} from './right-panels-model.js';
 import {normalizeCalendarFilters,DEFAULT_CAL_FILTERS} from './calendar-panel-model.js';
 import {normalizeTf,normalizeTfList,normalizeCustomList,normalizeCollapsed,DEFAULT_PINNED,MAX_PINNED,BUILTIN_TIMEFRAMES} from './timeframes.js';
-const INDICATOR_IDS=['smc-entry-pro-v5','ema9','ema21','sma20','bb','vwap','volume','rsi','macd'];
+// Indicator favourites: legacy ids (ema9 …), catalog ids (supertrend …) and custom ids (custom-…).
+const INDICATOR_ID_RE=/^[a-z][a-z0-9-]{0,47}$/;
 // Every built-in interval of the grouped menu (custom ones live in prefs.customTimeframes).
 export const TIMEFRAMES=BUILTIN_TIMEFRAMES;
 export const DEFAULT_UI_PREFS=Object.freeze({
@@ -58,7 +59,7 @@ export function normalizeUiPreferences(input={}){
    // Toolbar pins: built-in or custom ids; old ids ('1H','D','W') are migrated to the lowercase form.
    timeframes:'timeframes' in favorites?normalizeTfList(favorites.timeframes,MAX_PINNED):[...defaults.favorites.timeframes],
    tools:pick('tools',x=>TOOL_IDS.includes(x),TOOL_IDS.length),
-   indicators:pick('indicators',x=>INDICATOR_IDS.includes(x),INDICATOR_IDS.length)
+   indicators:pick('indicators',x=>typeof x==='string'&&INDICATOR_ID_RE.test(x),80)
   },
   settings:{
    grid:bool(settings.grid,defaults.settings.grid),

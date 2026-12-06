@@ -5,7 +5,9 @@
 import {normalizeTf,BUILTIN_TIMEFRAMES,shortLabel} from './timeframes.js';
 // Built-in intervals of the grouped menu; custom ids (e.g. 10m, 6h, 50t, 5r) are accepted too.
 export const TIMEFRAMES=BUILTIN_TIMEFRAMES;
-export const AGENT_INDICATORS={ema9:'EMA 9',ema21:'EMA 21',sma20:'SMA 20',bb:'Bollinger Bands (20,2)',vwap:'VWAP',volume:'Volume',rsi:'RSI 14',macd:'MACD','smc-entry-pro-v5':'SMC Entry Models PRO v5'};
+import {BUILTIN_INDICATORS} from './indicator-scripts.js';
+// Old ids (ema9, ema21, sma20 …) stay valid; every catalog id (supertrend, ichimoku, auto-sr …) is accepted too.
+export const AGENT_INDICATORS=Object.freeze({ema9:'EMA 9',ema21:'EMA 21',sma20:'SMA 20',...Object.fromEntries(BUILTIN_INDICATORS.map(d=>[d.id,d.name])),bb:'Bollinger Bands (20,2)',rsi:'RSI 14','smc-entry-pro-v5':'SMC Entry Models PRO v5'});
 const fn=(name,description,properties={},required=[])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}});
 const T={type:['number','string'],description:'Waktu candle: unix detik atau ISO 8601 (UTC). Ambil dari data candle di konteks.'};
 const P={type:'number',description:'Harga'};
@@ -16,8 +18,8 @@ export const AGENT_TOOLS=Object.freeze([
  fn('get_smc_signals','Baca hasil SMC Entry Models (struktur, pending entry, trade, statistik). Indikator SMC harus aktif.'),
  fn('set_symbol','Ganti simbol chart. Contoh: BTCUSDT, XAUUSD, BINANCE:ETHUSDT.',{symbol:{type:'string'}},['symbol']),
  fn('set_timeframe','Ganti timeframe chart. Format: angka + satuan: t=tick, s=detik, m=menit, h=jam, d=hari, w=minggu, mo=bulan, r=rentang (mis. 15m, 45m, 4h, 1d, 1w, 3mo, 30s, 100t, 10r).',{timeframe:{type:'string',description:'Contoh: '+TIMEFRAMES.join(', ')}},['timeframe']),
- fn('add_indicator','Aktifkan indikator bawaan.',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
- fn('remove_indicator','Matikan indikator bawaan.',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
+ fn('add_indicator','Tambahkan indikator dari katalog (id lama ema9/ema21/sma20 juga diterima).',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
+ fn('remove_indicator','Hapus indikator dari chart (semua instance id tersebut).',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
  fn('draw_trendline','Gambar trend line antara dua titik (waktu, harga).',{time1:T,price1:P,time2:T,price2:P,label:{type:'string'}},['time1','price1','time2','price2']),
  fn('draw_horizontal_line','Gambar garis horizontal (support/resistance) di harga tertentu.',{price:P,label:{type:'string'}},['price']),
  fn('draw_fibonacci','Gambar Fibonacci retracement dari titik 1 (awal swing) ke titik 2 (akhir swing).',{time1:T,price1:P,time2:T,price2:P},['time1','price1','time2','price2']),
@@ -144,12 +146,13 @@ Aturan:
 - delete_drawing dan create_price_alert butuh konfirmasi pengguna; kalau ditolak, jangan ulangi.
 - Ini analisis teknikal edukatif, bukan nasihat keuangan. Jangan menjanjikan profit.`;
 
-export const PINE_SUBSET_DOC=`Parser Pine di Tradingwise hanya mendukung subset kecil:
-- //@version=5 atau 6, indicator("judul", overlay=true|false)
-- variabel = input.int(angka, "label") atau input.float(...)
-- variabel = ta.ema(sumber, panjang) | ta.sma(sumber, panjang) | ta.rsi(sumber, panjang); sumber: close, open, high, low, atau variabel seri lain
-- plot(seri, title="...", color=color.orange|aqua|blue|red|green|purple|yellow|white|fuchsia|teal|lime|gray)
-Tidak didukung: strategy(), if/for/while, operator aritmetika antar seri, request.security, plotshape, var, fungsi buatan sendiri, ta.* selain ema/sma/rsi.`;
+export const PINE_SUBSET_DOC=`Engine skrip Tradingwise (mirip Pine v5/v6, dijalankan per seri/vektor):
+- indicator("judul", shorttitle="..", overlay=true|false) — overlay=false = panel osilator sendiri di bawah chart
+- input(), input.int/float/bool/color/string/source(defval, "judul", minval, maxval, step, options=[...]) → muncul di modal Pengaturan
+- seri: open high low close volume hl2 hlc3 ohlc4 time bar_index; operator + - * / %, perbandingan, and/or/not, ternary ?:, history x[n], [a,b]=f(...), :=, blok if/else
+- ta.*: sma ema wma hma vwma dema tema rma stdev atr tr rsi macd stoch stochrsi cci wpr mom roc ao uo trix bb kc dc supertrend ichimoku sar dmi vwap obv mfi cmf highest lowest change cum crossover crossunder pivothigh pivotlow zigzag srlevels sdzones autotrend pivotpoints smc; math.*; nz/na; color.new/rgb
+- gambar: plot(seri, title, color, linewidth, style=plot.style_line|histogram|columns|circles|stepline|area, offset), hline, fill(plot1, plot2, color), plotshape(kondisi, title, location, style, color, text), plotzigzag/plotlevels/plottrend/plotzones/plotsmc
+Tidak didukung: strategy()/strategy.*, for/while/switch, var/varip, fungsi buatan sendiri, request.*, label.new/line.new/box.new/table.new, array/matrix/map, alert.`;
 export const PINE_SYSTEM_PROMPT=`Kamu asisten Pine Script v6 di Tradingwise. Jawab dalam bahasa pengguna (default Indonesia).
 Saat menulis atau memperbaiki kode, selalu berikan SATU blok \`\`\`pine ... \`\`\` lengkap.
 Utamakan kode yang bisa dijalankan parser Tradingwise:

@@ -1,6 +1,6 @@
 import {POINT_KEYS,isVariablePath,logicalAt,rangeStats} from './drawing-model.js';
 export const NOTE_TYPES=['note','priceNote','label','comment','signpost','flag','pin','idea','emoji','sticker','visualIcon'];
-const PATTERNS={xabcd:'XABCD',cypher:'XABCD',headShoulders:['LS','N1','H','N2','RS','N3','End'],abcd:'ABCD',trianglePattern:'ABC',threeDrives:['1','A','2','B','3','C'],elliottImpulse:['0','1','2','3','4','5'],elliottCorrection:['0','A','B','C'],elliottTriangle:['0','A','B','C','D','E'],elliottDouble:['0','W','X','Y'],elliottTriple:['0','W','X','Y','X','Z']};
+const PATTERNS={xabcd:'XABCD',cypher:'XABCD',headShoulders:['','LS','N1','H','N2','RS',''],abcd:'ABCD',trianglePattern:'ABC',threeDrives:['0','1','A','2','B','3'],elliottImpulse:['0','1','2','3','4','5'],elliottCorrection:['0','A','B','C'],elliottTriangle:['0','A','B','C','D','E'],elliottDouble:['0','W','X','Y'],elliottTriple:['0','W','X','Y','X','Z']};
 const fib=[.236,.382,.5,.618,.786,1,1.618,2.618];
 const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -83,7 +83,7 @@ export function renderAdvanced({d,a,b,c,right,bottom,line,label,rect,group,strok
   label(Math.min(a.x,x2)+4,Math.min(a.y,y2)+12,'Gann square · geometric');return true;
  }
  if(t==='gannBox'){rect(a.x,a.y,b.x,b.y);for(const v of [.25,.5,.75]){const x=a.x+(b.x-a.x)*v,y=a.y+(b.y-a.y)*v;line({x,y:a.y},{x,y:b.y});line({x:a.x,y},{x:b.x,y})}line(a,b);line({x:a.x,y:b.y},{x:b.x,y:a.y});return true}
- if(Object.hasOwn(PATTERNS,t)){polygon(points,false);const names=PATTERNS[t];points.forEach((p,i)=>text(p,names[i]??String(i+1)));return true}
+ if(Object.hasOwn(PATTERNS,t)){polygon(points,false);if(t==='headShoulders'&&points.length>=5)line(points[2],points[4],'opacity=".7"','ray');const names=PATTERNS[t];points.forEach((p,i)=>{const s=names[i]??String(i+1);if(s)text(p,s)});return true}
  if(t==='datePriceRange'){rect(a.x,a.y,b.x,b.y);const r=rangeStats(d,chart.candles);label(Math.min(a.x,b.x)+4,Math.min(a.y,b.y)-5,round(r.diff)+' ('+round(r.percent)+'%) · '+r.bars+' bars');return true}
  if(t==='sector'){if(c){const r=Math.hypot(b.x-a.x,b.y-a.y),ang=Math.atan2(c.y-a.y,c.x-a.x),end={x:a.x+r*Math.cos(ang),y:a.y+r*Math.sin(ang)};if(r>0)group.push('<path d="M'+xy(a)+' L'+xy(b)+' A'+n(r)+' '+n(r)+' 0 0 1 '+xy(end)+' Z" fill="'+style.fill+'" fill-opacity="'+style.opacity+'"'+stroke+' pointer-events="all"/>')}else line(a,b);return true}
  if(t==='arrowMarker'){arrow(a,b);return true}

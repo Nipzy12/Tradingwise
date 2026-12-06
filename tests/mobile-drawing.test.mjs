@@ -52,7 +52,8 @@ test('floating toolbar controls match what each drawing supports',()=>{
  const text=selectionControls('text');assert.ok(text.includes('text'));assert.ok(!text.includes('width'));assert.ok(!text.includes('dash'));
  for(const id of TOOL_IDS){const c=selectionControls(id);assert.equal(c[0],'grip',id);assert.ok(c.includes('delete')&&c.at(-1)==='more',id)}
  assert.deepEqual(selectionControls('pointer'),[]);
- assert.deepEqual(MORE_ACTIONS.map(x=>x[0]),['settings','duplicate','lock','hide','front','back']);
+ assert.deepEqual(MORE_ACTIONS.map(x=>x[0]),['autoDetect','flip','front','back','tfAll','tfCurrent','duplicate','copy','settings','lock','hide']);
+ for(const id of TOOL_IDS){const c=selectionControls(id);assert.equal(c.indexOf('more'),c.indexOf('delete')+1,id+': ••• right after Hapus')}
 });
 
 test('floating toolbar drag is clamped to the chart area and the saved position round-trips',()=>{

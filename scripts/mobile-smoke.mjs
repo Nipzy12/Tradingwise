@@ -579,5 +579,161 @@ try{
  assert.deepEqual(tfErrors,[],'no JavaScript exceptions in timeframe QA');
  await tfp.close();
  }
+ {// ===== Drawing ••• & Auto Detect QA (wip/drawings-autodetect) =====
+ // Desktop 1440x900 on mocked Binance klines: ••• menu order + Smart badge, Auto Detect on Fib Retracement and XABCD lands on
+ // fractal pivot candles (exact time + wick), Balik Arah swaps anchors, "Timeframe aktif saja" hides on 4h and shows again on
+ // 1h, anchors persist after reload; then a 393px touch page checks the submenu opens inline on tap.
+ const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};
+ const H=3600,NOW=Math.floor(Date.now()/1000/H)*H;
+ const seed=[{id:'qa-fib',type:'fibo',a:{time:NOW-35*H,price:63100},b:{time:NOW-15*H,price:62900}},{id:'qa-xabcd',type:'xabcd',a:{time:NOW-90*H,price:62800},b:{time:NOW-80*H,price:63200},c:{time:NOW-70*H,price:62900},d:{time:NOW-60*H,price:63150},e:{time:NOW-50*H,price:62850}}];
+ const setup=async(p,seed)=>{
+  await p.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+  await p.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
+   const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
+   for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
+   route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+  await p.addInitScript(seed=>{
+   try{if(!sessionStorage.getItem('dq')){sessionStorage.setItem('dq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{'BINANCE:BTCUSDT':seed}}))}}catch{}
+   const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+   let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);if(!window.__twChart)window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
+  },seed);
+ };
+ const dp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const dErr=[];dp.on('pageerror',e=>dErr.push(e.message));await setup(dp,seed);
+ const ready=tf=>dp.waitForFunction(tf=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf===tf,tf,{timeout:10000});
+ await dp.goto(base);await ready('1h');await dp.waitForTimeout(300);
+ const stored=()=>dp.evaluate(()=>{const w=JSON.parse(localStorage.getItem('lumavun-supercharts-workspace'));return Object.fromEntries((w.drawings['BINANCE:BTCUSDT']||[]).map(d=>[d.id,d]))});
+ const market=()=>dp.evaluate(()=>{const d=(window.__twSeries.map(x=>x.data()).filter(d=>d.length&&'open' in d[0]).sort((a,b)=>b.length-a.length)[0]||[]);return {bars:d.map(b=>({time:b.time,high:b.high,low:b.low})),range:window.__twChart.timeScale().getVisibleLogicalRange()}});
+ const pivotOf=(bars,a,k=3)=>{const i=bars.findIndex(b=>b.time===a.time);if(i<k||i>bars.length-1-k)return null;const b=bars[i],type=a.price===b.high?'high':a.price===b.low?'low':null;if(!type)return null;
+  for(let j=i-k;j<=i+k;j++){if(j===i)continue;if(type==='high'?bars[j].high>b.high:bars[j].low<b.low)return null}return {i,type}};
+ // Select a drawing by clicking the middle of its first hit segment.
+ const pick=async id=>{
+  const pt=await dp.evaluate(id=>{const g=document.querySelector('#drawingOverlay [data-drawing-id="'+id+'"]');if(!g)return null;const svg=document.querySelector('#drawingOverlay').getBoundingClientRect();
+   const l=g.querySelector('line[stroke="transparent"]');if(l)return {x:svg.x+(+l.getAttribute('x1')+ +l.getAttribute('x2'))/2,y:svg.y+(+l.getAttribute('y1')+ +l.getAttribute('y2'))/2};
+   const pl=g.querySelector('polyline,polygon');const ps=pl.getAttribute('points').trim().split(/\s+/).map(s=>s.split(',').map(Number));return {x:svg.x+(ps[0][0]+ps[1][0])/2,y:svg.y+(ps[0][1]+ps[1][1])/2}},id);
+  assert.ok(pt,id+' rendered');await dp.mouse.click(pt.x,pt.y);
+  await dp.waitForFunction(id=>!document.querySelector('#mobileDrawBar').classList.contains('hidden')&&document.querySelector('#drawingOverlay [data-drawing-id="'+id+'"] [data-handle]'),id);
+ };
+ const more=async()=>{await dp.locator('#mobileDrawBar [data-mdb=more]').click();await dp.locator('#mobileDrawPop.more-menu').waitFor({state:'visible'})};
+ const toastText=re=>dp.waitForFunction(re=>[...document.querySelectorAll('#toastContainer .toast')].some(t=>new RegExp(re).test(t.textContent)),re,{timeout:4000}).catch(async e=>{throw new Error('errors '+JSON.stringify(dErr)+' toast /'+re+'/ not shown; toasts: '+JSON.stringify(await dp.evaluate(()=>[...document.querySelectorAll('#toastContainer .toast')].map(t=>t.textContent))))});
+ await pick('qa-fib');
+ assert.deepEqual(await dp.locator('#mobileDrawBar [data-mdb]').evaluateAll(b=>b.slice(-2).map(x=>x.dataset.mdb)),['delete','more'],'••• is the far-right button, after Hapus');
+ await more();
+ const menu=await dp.evaluate(()=>[...document.querySelectorAll('#mobileDrawPop > *')].map(e=>e.classList.contains('mdp-sep')?'---':e.querySelector('.mdp-label')?.textContent||''));
+ assert.deepEqual(menu,['Auto Detect','---','Balik Arah','Urutan visual','Visibilitas interval','---','Duplikat','Salin','---','Pengaturan','Kunci','Sembunyikan'],'••• menu order');
+ assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=autoDetect] .mdp-badge').innerText(),'Smart','Smart badge');
+ assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=flip]').getAttribute('aria-disabled'),null,'Balik Arah enabled for fib');
+ await dp.locator('#mobileDrawPop [data-pop-subtoggle=visibility]').hover();
+ await dp.locator('#mobileDrawPop [data-pop-sub=visibility] .mdp-flyout').waitFor({state:'visible'});
+ assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=tfAll]').getAttribute('aria-checked'),'true','Semua timeframe checked by default');
+ await dp.screenshot({path:resolve(out,'d-qa-more-menu.png')});
+ // Auto Detect on Fib Retracement
+ await dp.locator('#mobileDrawPop [data-pop-more=autoDetect]').click();
+ await toastText('✨ Auto Detect: (Bullish|Bearish) Fib \\(Fib Retracement\\) diterapkan pada pivot aktif');
+ let m=await market(),s=await stored();
+ const fa=s['qa-fib'].a,fb=s['qa-fib'].b,pa=pivotOf(m.bars,fa),pb=pivotOf(m.bars,fb);
+ assert.ok(pa&&pb&&pa.type!==pb.type,'fib anchors on opposite fractal pivots (time + wick) '+JSON.stringify({fa,fb}));
+ assert.ok(pa.i>=Math.ceil(m.range.from)&&pb.i<=Math.floor(m.range.to)&&pa.i<pb.i,'fib anchors inside the visible range, chronological');
+ assert.equal(s['qa-fib'].reverse,true,'retracement levels measured from the end of the impulse');
+ // Balik Arah swaps a and b
+ await more();await dp.locator('#mobileDrawPop [data-pop-more=flip]').click();await toastText('Arah Fibonacci dibalik');
+ s=await stored();assert.deepEqual([s['qa-fib'].a.time,s['qa-fib'].a.price,s['qa-fib'].b.time,s['qa-fib'].b.price],[fb.time,fb.price,fa.time,fa.price],'Balik Arah swaps anchors');
+ const flipped=s['qa-fib'];
+ // Visibilitas interval: Timeframe aktif saja -> hidden on 4h, shown again on 1h
+ await more();await dp.locator('#mobileDrawPop [data-pop-subtoggle=visibility]').click();await dp.locator('#mobileDrawPop [data-pop-more=tfCurrent]').click();
+ s=await stored();assert.deepEqual(s['qa-fib'].visibleTimeframes,['1h'],'only the active timeframe');
+ await dp.locator('#tfGroup .tf[data-tf="4h"]').click();await ready('4h');await dp.waitForTimeout(250);
+ assert.equal(await dp.locator('#drawingOverlay [data-drawing-id="qa-fib"]').count(),0,'hidden on 4h');
+ assert.ok(await dp.locator('#drawingOverlay [data-drawing-id="qa-xabcd"]').count()>0,'other drawings still on 4h');
+ await dp.locator('#tfGroup .tf[data-tf="1h"]').click();await ready('1h');await dp.waitForTimeout(250);
+ assert.ok(await dp.locator('#drawingOverlay [data-drawing-id="qa-fib"]').count()>0,'back on 1h');
+ // Auto Detect on XABCD: 5 alternating fractal pivots
+ await pick('qa-xabcd');await more();await dp.locator('#mobileDrawPop [data-pop-more=autoDetect]').click();
+ await toastText('✨ Auto Detect: Pola XABCD \\((Bullish|Bearish)\\) diterapkan pada pivot aktif');
+ m=await market();s=await stored();
+ const xs=['a','b','c','d','e'].map(k=>pivotOf(m.bars,s['qa-xabcd'][k]));
+ assert.ok(xs.every(Boolean),'XABCD anchors on fractal pivot candles '+JSON.stringify(s['qa-xabcd']));
+ assert.ok(xs.every((p,i)=>!i||(p.type!==xs[i-1].type&&p.i>xs[i-1].i)),'XABCD pivots alternate high/low in time order');
+ await dp.screenshot({path:resolve(out,'d-qa-xabcd.png')});
+ // Ctrl+C / Ctrl+V pastes a copy on the current symbol
+ const count=Object.keys(s).length;await dp.keyboard.press('Control+c');await dp.keyboard.press('Control+v');
+ await dp.waitForFunction(n=>JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')).drawings['BINANCE:BTCUSDT'].length===n+1,count);
+ // Persistence after reload
+ const xabcd=(await stored())['qa-xabcd'];
+ await dp.reload();await ready('1h');await dp.waitForTimeout(300);s=await stored();
+ assert.deepEqual([s['qa-fib'].a,s['qa-fib'].b].map(p=>[p.time,p.price]),[flipped.a,flipped.b].map(p=>[p.time,p.price]),'fib anchors persist after reload');
+ assert.deepEqual(['a','b','c','d','e'].map(k=>s['qa-xabcd'][k].time),['a','b','c','d','e'].map(k=>xabcd[k].time),'XABCD anchors persist after reload');
+ assert.deepEqual(s['qa-fib'].visibleTimeframes,['1h']);
+ assert.deepEqual(dErr,[],'no JavaScript exceptions in drawing ••• QA');
+ await dp.close();
+ // Mobile 393px: tap ••• then tap "Urutan visual" -> submenu expands inline.
+ const mp=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ const mErr=[];mp.on('pageerror',e=>mErr.push(e.message));await setup(mp,[{id:'qa-trend',type:'trend',a:{time:NOW-14*H,price:62950},b:{time:NOW-3*H,price:63050}}]);
+ await mp.goto(base);await mp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'),null,{timeout:10000});await mp.waitForTimeout(300);
+ const mpt=await mp.evaluate(()=>{const l=document.querySelector('#drawingOverlay [data-drawing-id="qa-trend"] line[stroke="transparent"]');const svg=document.querySelector('#drawingOverlay').getBoundingClientRect();return {x:svg.x+(+l.getAttribute('x1')+ +l.getAttribute('x2'))/2,y:svg.y+(+l.getAttribute('y1')+ +l.getAttribute('y2'))/2}});
+ await mp.touchscreen.tap(mpt.x,mpt.y);await mp.waitForFunction(()=>!document.querySelector('#mobileDrawBar').classList.contains('hidden'));await mp.waitForTimeout(450);
+ await mp.locator('#mobileDrawBar [data-mdb=more]').tap();await mp.locator('#mobileDrawPop.more-menu').waitFor({state:'visible'});
+ await mp.locator('#mobileDrawPop [data-pop-subtoggle=order]').tap();
+ await mp.locator('#mobileDrawPop [data-pop-more=front]').waitFor({state:'visible'});
+ const inside=await mp.evaluate(()=>{const p=document.querySelector('#mobileDrawPop').getBoundingClientRect(),f=document.querySelector('#mobileDrawPop [data-pop-more=back]').getBoundingClientRect();return f.left>=p.left-1&&f.right<=p.right+1&&p.right<=393});
+ assert.ok(inside,'mobile submenu expands inline inside the popover');
+ await mp.screenshot({path:resolve(out,'d-qa-mobile-submenu.png')});
+ assert.deepEqual(mErr,[],'no JavaScript exceptions in mobile ••• QA');
+ await mp.close();
+ console.log('Drawing ••• & Auto Detect QA passed: menu order + Smart badge, Auto Detect Fib Retracement + XABCD on fractal pivots, Balik Arah, interval visibility 1h/4h, Ctrl+C/V, persistence after reload, mobile inline submenu.');
+ }
+ // ===================================================================== Indicators pro QA (self-contained)
+ // Legend 4 actions, hide/show, settings persistence across reload, {} → Script Editor, catalog search / category /
+ // favourite, oscillator panes added and removed. Own page so it merges independently of other smoke sections.
+ {
+ const ind=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ await ind.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
+ const indErrors=[];ind.on('pageerror',e=>indErrors.push(e.message));
+ await ind.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ const ready=()=>ind.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);
+ await ind.goto(base+'/index.html');await ready();await ind.waitForTimeout(400);
+ const panes=()=>ind.evaluate(()=>window.__twCharts[0].panes().length);
+ const rowSel=name=>`#indicatorChips [data-ind-row]:has(.ind-name:text-matches("^${name}"))`;
+ const addInd=async(q,id)=>{await ind.locator('#indicatorsBtn').click();await ind.locator('#indicatorSearch').fill(q);await ind.locator(`#indicatorResults [data-indicator="${id}"]`).click();await ind.locator('#modalClose').click();await ind.waitForTimeout(250)};
+ const p0=await panes();await addInd('rsi','rsi');const p1=await panes();await addInd('macd','macd');const p2=await panes();
+ assert.ok(p1===p0+1&&p2===p0+2,`RSI + MACD add oscillator panes (${p0}→${p1}→${p2})`);
+ const rsi=ind.locator(rowSel('RSI'));await rsi.hover();
+ const acts=await rsi.locator('[data-ind-action]').evaluateAll(els=>els.filter(e=>e.offsetParent).map(e=>e.dataset.indAction));
+ assert.deepEqual(acts,['toggle','settings','source','remove'],'legend row shows 4 actions on hover');
+ await rsi.locator('[data-ind-action=toggle]').click();await ind.waitForTimeout(250);
+ assert.ok(/is-hidden/.test(await rsi.getAttribute('class'))&&await panes()===p2-1,'eye hides RSI (row dimmed, pane dropped)');
+ await rsi.hover();await rsi.locator('[data-ind-action=toggle]').click();await ind.waitForTimeout(250);
+ assert.ok(!/is-hidden/.test(await rsi.getAttribute('class'))&&await panes()===p2,'eye shows RSI again');
+ await rsi.hover();await rsi.locator('[data-ind-action=settings]').click();
+ await ind.locator('#indSettings [data-input-key=len]').fill('21');await ind.locator('#indSettingsApply').click();await ind.waitForTimeout(300);
+ assert.ok(await ind.locator(rowSel('RSI 21')).count()===1,'settings change RSI length 14→21');
+ await ind.reload();await ready();await ind.waitForTimeout(400);
+ assert.ok(await ind.locator(rowSel('RSI 21')).count()===1,'RSI 21 persists after reload');
+ const rsi2=ind.locator(rowSel('RSI 21'));await rsi2.hover();await rsi2.locator('[data-ind-action=source]').click();await ind.waitForTimeout(250);
+ const code=await ind.locator('#pineCode').inputValue();
+ assert.ok(/ta\.rsi\(/.test(code)&&/input\.int\(21,/.test(code)&&await ind.locator('#panePine').isVisible(),'{} opens the Script Editor with the RSI source');
+ assert.match(await ind.locator('#panePine .editor-label').textContent(),/RSI/);
+ await ind.locator('#indicatorsBtn').click();await ind.locator('#indicatorSearch').fill('super');
+ assert.ok((await ind.locator('#indicatorResults [data-indicator]').evaluateAll(e=>e.map(x=>x.dataset.indicator))).includes('supertrend'),'search "super" finds SuperTrend');
+ await ind.locator('#indicatorSearch').fill('');await ind.locator('.ind-cat[data-cat=momentum]').click();
+ const mom=await ind.locator('#indicatorResults [data-indicator]').evaluateAll(e=>e.map(x=>x.dataset.indicator));
+ assert.ok(mom.includes('rsi')&&mom.includes('trix')&&!mom.includes('supertrend')&&!mom.includes('ema'),'Momentum category filters: '+mom);
+ await ind.locator('[data-fav-indicator=trix]').click();await ind.locator('#modalClose').click();
+ await ind.reload();await ready();await ind.locator('#indicatorsBtn').click();await ind.locator('.ind-cat[data-cat=favorites]').click();
+ assert.ok((await ind.locator('#indicatorResults [data-indicator]').evaluateAll(e=>e.map(x=>x.dataset.indicator))).includes('trix'),'favourite star persists');
+ await ind.locator('#modalClose').click();
+ const before=await panes();const macd=ind.locator(rowSel('MACD'));await macd.hover();await macd.locator('[data-ind-action=remove]').click();await ind.waitForTimeout(250);
+ assert.ok(await panes()===before-1&&await ind.locator(rowSel('MACD')).count()===0,'trash removes MACD and its pane');
+ assert.deepEqual(indErrors,[],'no JavaScript exceptions in indicators QA');
+ await ind.close();
+ // Mobile: tapping a legend row reveals the 4 actions.
+ const mi=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ await mi.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ await mi.goto(base+'/index.html');await mi.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden'));
+ await mi.locator('#mobileLegendToggle').tap();const row=mi.locator('#indicatorChips [data-ind-row]').first();await row.locator('.ind-name').tap();
+ assert.equal(await row.locator('[data-ind-action]').evaluateAll(els=>els.filter(e=>e.offsetParent).length),4,'mobile tap shows 4 actions');
+ await mi.close();
+ console.log('Indicators pro QA passed: 4 legend actions (desktop hover + mobile tap), eye hide/show, RSI 14→21 persisted after reload, {} opens RSI source, search/category/favourite, oscillator panes added + removed.');
+ }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

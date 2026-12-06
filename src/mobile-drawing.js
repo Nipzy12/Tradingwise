@@ -1,8 +1,10 @@
 // Tradingwise mobile drawing (<=760px): crosshair-cursor placement, drawing-mode toolbar,
 // floating settings toolbar for the selected drawing. Desktop (mouse) shares the floating settings toolbar,
 // the selection axis highlights and a hover crosshair with price/time labels; cursor placement stays mobile-only.
-import {TOOL_CATALOG,POINT_KEYS,isVariablePath,anchor,normalizeStyle,stepSeconds} from './drawing-model.js';
-import {placementPlan,placementStatus,moveCursor,isTap,snapToBar,selectionControls,MORE_ACTIONS,LINE_WIDTHS,LINE_DASHES,SWATCHES,TAP_SLOP,normalizeBarPosition,barRatio,barFromRatio,defaultBarPosition,clampBar,formatAxisTime,EXTEND_LEFT_TOOLS} from './mobile-drawing-model.js';
+import {TOOL_CATALOG,POINT_KEYS,isVariablePath,anchor,normalizeStyle,stepSeconds,visibleOnTimeframe} from './drawing-model.js';
+import {autoDetect,flipPatch,canFlip,NON_TIME_MESSAGE} from './auto-detect.js';
+import {normalizeTf,shortLabel,isSyntheticTf} from './timeframes.js';
+import {placementPlan,placementStatus,moveCursor,isTap,snapToBar,selectionControls,moreMenu,LINE_WIDTHS,LINE_DASHES,SWATCHES,TAP_SLOP,normalizeBarPosition,barRatio,barFromRatio,defaultBarPosition,clampBar,formatAxisTime,EXTEND_LEFT_TOOLS} from './mobile-drawing-model.js';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const r1=x=>Number.isFinite(x)?Math.round(x*10)/10:0;
@@ -212,7 +214,7 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  }
  function syncBar(){
   const d=!st.active&&!layer.hidden?selected():null;
-  if(!d||d.hidden){if(!bar.classList.contains('hidden')){bar.classList.add('hidden');closePop()}st.barFor=null;return}
+  if(!d||d.hidden||!visibleOnTimeframe(d,layer.getTimeframe?.())){if(!bar.classList.contains('hidden')){bar.classList.add('hidden');closePop()}st.barFor=null;return}
   const key=d.id+'|'+JSON.stringify(d.style)+'|'+d.locked+'|'+d.text;
   if(key!==st.barKey){st.barKey=key;bar.innerHTML=controlMarkup(d);bar.classList.toggle('locked',d.locked===true)}
   const first=bar.classList.contains('hidden')||st.barFor!==d.id;bar.classList.remove('hidden');
@@ -243,7 +245,7 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  });
 
  // ---------- popovers ----------
- function closePop(){st.popKind=null;pop.classList.add('hidden');pop.innerHTML='';bar.querySelectorAll('[data-mdb].open').forEach(b=>b.classList.remove('open'))}
+ function closePop(){st.popKind=null;pop.classList.add('hidden');pop.classList.remove('more-menu');pop.innerHTML='';bar.querySelectorAll('[data-mdb].open').forEach(b=>b.classList.remove('open'))}
  function setStyle(d,patch){const style=normalizeStyle(d.type,{...d.style,...patch});layer.update(d.id,{style})}
  function openPop(kind,d){
   const s=normalizeStyle(d.type,d.style);let html='';
@@ -262,15 +264,37 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   }else if(kind==='template'){
    const has=Boolean(layer.templates?.[d.type]);
    html='<div class="mdp-title">Template '+esc(TOOL_CATALOG[d.type]?.label||'')+'</div><button type="button" class="mdp-row" data-pop-template="save"><span>Simpan gaya sebagai default</span></button><button type="button" class="mdp-row" data-pop-template="apply" '+(has?'':'disabled')+'><span>Terapkan default tersimpan</span></button><button type="button" class="mdp-row" data-pop-template="reset"><span>Reset ke gaya bawaan</span></button>';
-  }else if(kind==='more'){
-   html=MORE_ACTIONS.map(([id,l])=>'<button type="button" class="mdp-row" data-pop-more="'+id+'"><span>'+(id==='lock'&&d.locked?'Buka kunci':l)+'</span></button>').join('');
-  }
+  }else if(kind==='more')html=moreMarkup(d);
   if(!html)return;
-  st.popKind=kind;pop.innerHTML=html;pop.classList.remove('hidden');
+  st.popKind=kind;pop.innerHTML=html;pop.classList.remove('hidden');pop.classList.toggle('more-menu',kind==='more');
   bar.querySelectorAll('[data-mdb]').forEach(b=>b.classList.toggle('open',b.dataset.mdb===kind));
+  positionPop(kind);
+ }
+ function positionPop(kind){
   const S=stageBox(),bl=parseFloat(bar.style.left)||0,bt=parseFloat(bar.style.top)||0,bh=bar.offsetHeight,btn=bar.querySelector('[data-mdb="'+kind+'"]'),pw=pop.offsetWidth,ph=pop.offsetHeight;
   const bx=btn?bl+btn.offsetLeft:bl;let top=bt+bh+6;if(top+ph>S.h-4)top=Math.max(4,bt-ph-6);
   const left=Math.max(4,Math.min(S.w-pw-4,bx));pop.style.left=r1(left)+'px';pop.style.top=r1(top)+'px';
+  // Desktop flyouts open to the right of the menu, or to the left when there is no room.
+  pop.classList.toggle('flyout-left',left+pw+190>S.w);
+ }
+ // ---------- ••• menu: Auto Detect, Balik Arah, order, interval visibility, duplicate/copy, hide ----------
+ function moreMarkup(d){
+  const row=(item,extra='')=>'<span class="mdp-ic" aria-hidden="true">'+esc(item.icon||'')+'</span><span class="mdp-label">'+esc(item.label)+'</span>'+(item.badge?'<span class="mdp-badge">'+esc(item.badge)+'</span>':'')+(item.hint?'<kbd class="mdp-hint">'+esc(item.hint)+'</kbd>':'')+extra;
+  return moreMenu(d,{tf:layer.getTimeframe?.(),timeBased:timeAxis()}).map(item=>{
+   if(item.sep)return '<div class="mdp-sep" role="separator"></div>';
+   if(item.sub)return '<div class="mdp-sub" data-pop-sub="'+item.id+'"><button type="button" class="mdp-row mdp-subhead" data-pop-subtoggle="'+item.id+'" aria-haspopup="menu" aria-expanded="false">'+row(item,'<span class="mdp-chev" aria-hidden="true">›</span>')+'</button><div class="mdp-flyout" role="menu">'+item.sub.map(x=>'<button type="button" class="mdp-row'+(x.checked?' checked':'')+'" data-pop-more="'+x.id+'" role="menuitemradio" aria-checked="'+Boolean(x.checked)+'"><span class="mdp-check" aria-hidden="true">'+(x.checked?'✓':'')+'</span><span class="mdp-label">'+esc(x.label)+'</span></button>').join('')+'</div></div>';
+   const off=item.enabled===false;
+   return '<button type="button" class="mdp-row'+(item.id==='autoDetect'?' mdp-auto':'')+(off?' is-disabled':'')+'" data-pop-more="'+item.id+'"'+(off?' aria-disabled="true" data-reason="'+esc(item.reason==='nontime'?NON_TIME_MESSAGE:item.reason||'')+'"':'')+'>'+row(item)+'</button>';
+  }).join('');
+ }
+ const timeAxis=()=>chart.timeBased!==false&&!isSyntheticTf(layer.getTimeframe?.());
+ function runAutoDetect(d){
+  if(!timeAxis()||!layer.ready||!chart.candles.length){toast?.(NON_TIME_MESSAGE,'',3000);return}
+  if(d.locked||layer.lockAll){toast?.('Objek dikunci.');return}
+  const r=autoDetect(d.type,chart.candles,chart.visibleLogicalRange?.());
+  if(!r.ok){toast?.(r.message,'',3000);return}
+  if(!layer.update(d.id,r.patch)){toast?.('✨ Auto Detect: titik pivot tidak valid untuk alat ini','',3000);return}
+  toast?.(r.message,'success',3000);
  }
  pop.addEventListener('pointerdown',e=>e.stopPropagation());
  pop.addEventListener('click',e=>{
@@ -285,8 +309,16 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
    else if(a==='apply'&&layer.templates?.[d.type]){layer.update(d.id,{style:normalizeStyle(d.type,layer.templates[d.type].style)})}
    else if(a==='reset')layer.update(d.id,{style:normalizeStyle(d.type,{})});
    closePop();sync();return}
-  if(b.dataset.popMore){const a=b.dataset.popMore;closePop();
-   if(a==='settings')layer.onEdit?.(d.id);
+  if(b.dataset.popSubtoggle){const sub=b.closest('.mdp-sub'),open=!sub.classList.contains('open');pop.querySelectorAll('.mdp-sub.open').forEach(x=>{x.classList.remove('open');x.querySelector('[data-pop-subtoggle]')?.setAttribute('aria-expanded','false')});sub.classList.toggle('open',open);b.setAttribute('aria-expanded',String(open));positionPop('more');return}
+  if(b.dataset.popMore){const a=b.dataset.popMore;
+   if(b.getAttribute('aria-disabled')==='true'){if(b.dataset.reason)toast?.(b.dataset.reason,'',3000);return}
+   closePop();
+   if(a==='autoDetect')runAutoDetect(d);
+   else if(a==='flip'){if(!canFlip(d.type))toast?.('Balik Arah hanya untuk alat Fibonacci');else if(d.locked||layer.lockAll)toast?.('Objek dikunci.');else if(layer.update(d.id,flipPatch(d)))toast?.('⇅ Arah Fibonacci dibalik')}
+   else if(a==='tfAll'){layer.update(d.id,{visibleTimeframes:'all'});toast?.('Tampil di semua timeframe')}
+   else if(a==='tfCurrent'){const tf=normalizeTf(layer.getTimeframe?.());if(tf){layer.update(d.id,{visibleTimeframes:[tf]});toast?.('Hanya tampil di timeframe '+shortLabel(tf))}}
+   else if(a==='copy')layer.copy(d.id);
+   else if(a==='settings')layer.onEdit?.(d.id);
    else if(a==='duplicate')layer.duplicate(d.id);
    else if(a==='lock')layer.toggleFlag(d.id,'locked');
    else if(a==='hide'){layer.toggleFlag(d.id,'hidden');layer.select(null);toast?.('Drawing disembunyikan · tampilkan lagi lewat Pohon Objek')}

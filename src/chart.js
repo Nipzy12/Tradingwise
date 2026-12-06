@@ -3,6 +3,7 @@ import {displayCandles,toSeriesData} from './chart-display.js';
 import {normalizeChartType,isTimeBased,deriveParams,seriesData,derivedItems,withAlpha} from './chart-types.js';
 import {OverlayPrimitive,hlcBandDrawer,kagiDrawer,pnfDrawer,footprintDrawer,svpDrawer,tpoDrawer} from './chart-primitives.js';
 import {initialVisibleBars} from './mobile-shell-model.js';
+import {StudyRenderer} from './indicator-chart.js';
 const $=id=>document.getElementById(id);
 const themes={dark:{background:'#131722',grid:'#1e222d',minor:'#191d28',text:'#b2b5be',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#2a2e39',label:'#363a45'},light:{background:'#ffffff',grid:'#f0f3fa',minor:'#f5f7fb',text:'#131722',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#e0e3eb',label:'#131722'}};
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -31,7 +32,9 @@ export class ChartEngine{
  // Live tick on the forming candle: series.update() instead of a full setData.
  get canUpdateLast(){return typeof this.engine.updateLast==='function'}
  updateLast(){this.engine.updateLast?.()}
- setLines(lines){this.lines=lines;this.engine.setLines(lines)}
+ // lines: indicator plots (hidden ones are kept so their series can be toggled); overlays: per-indicator drawings
+ // (hlines, fills, boxes, segments, markers) from src/indicator-registry.js chartModel(). `this.lines` = visible only.
+ setLines(lines,overlays=[]){this.studyLines=Array.isArray(lines)?lines:[];this.studyOverlays=Array.isArray(overlays)?overlays:[];this.lines=this.studyLines.filter(l=>!l.hidden);this.engine.setLines(this.studyLines)}
  setType(type){this.type=normalizeChartType(type);this.stage.classList.toggle('chart-nontime',!isTimeBased(this.type)||Boolean(this.syntheticAxis));this.setNotice('');this.engine.setType(this.type);if(this.priceDisplay)this.engine.setPriceDisplay?.()}
  get timeBased(){return isTimeBased(this.type)&&!this.syntheticAxis}
  // Tick / range timeframes put bars on sequential synthetic times; axis labels show each bar's real time instead.
@@ -119,27 +122,11 @@ class LWChart{
   try{this.main.update(d)}catch{this.setCandles(candles,false)}
   this.overlay?.update();
  }
- setLines(lines){
-  const L=window.LightweightCharts;
-  for(const s of this.series){try{this.chart.removeSeries(s)}catch{}}
-  this.series=[];this.priceSeries=[];let rsiPane=null,macdPane=null;
+ setLines(){
   // Indicators are computed on time bars; derived brick charts have no matching time axis, so they are not drawn there.
-  if(!isTimeBased(this.outer.type))return;
-  for(const line of lines){
-   try{
-    let p=0,opts={color:line.color,lineWidth:2,priceLineVisible:false,lastValueVisible:line.pane!=='volume',crosshairMarkerVisible:false};
-    if(line.pane==='rsi'){if(rsiPane===null)rsiPane=this.chart.panes().length;rsiPane=Math.min(rsiPane,this.chart.panes().length);p=rsiPane;opts.priceFormat={type:'price',precision:2,minMove:.01};}
-    if(line.pane==='macd'){if(macdPane===null)macdPane=this.chart.panes().length;macdPane=Math.min(macdPane,this.chart.panes().length);p=macdPane;opts.priceFormat={type:'price',precision:3,minMove:.001};}
-    if(line.pane==='volume'){opts={priceScaleId:'volume',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'volume'},color:'#566e92'};}
-    const kind=line.kind==='histogram'?L.HistogramSeries:L.LineSeries;
-    const series=this.chart.addSeries(kind,opts,p);
-    if(line.pane==='volume'){series.priceScale().applyOptions({scaleMargins:{top:.78,bottom:0},visible:false});}
-    const volDir=line.pane==='volume'?new Map((this.outer.candles||[]).map(c=>[c.time,c.close>=c.open])):null;
-    series.setData(line.values.map(x=>({...x,...(line.kind==='histogram'&&line.pane==='macd'?{color:x.value>=0?'#089981':'#f23645'}:volDir&&volDir.has(x.time)?{color:volDir.get(x.time)?'#08998166':'#f2364566'}:{})})));
-    this.series.push(series);if(line.pane==='main'){this.priceSeries.push(series);if(this.outer.priceDisplay)series.applyOptions({priceFormat:this.priceFormat()})}
-   }catch(e){console.warn('Indicator render:',line.key,e)}
-  }
-  try{if(this.chart.panes().length>1){for(let i=1;i<this.chart.panes().length;i++)this.chart.panes()[i].setHeight(100)}}catch{}
+  if(!this.studies)this.studies=new StudyRenderer(this);
+  this.priceSeries=this.priceSeries||[];
+  this.studies.render(this.outer.studyLines||[],this.outer.studyOverlays||[],isTimeBased(this.outer.type));
  }
  setPriceMarkers(markers){
   for(const line of this.markerLines||[]){try{this.main.removePriceLine(line)}catch{}}
@@ -205,14 +192,14 @@ class LWChart{
   const drawer=this.overlayFor(type);if(drawer){this.overlay=new OverlayPrimitive(drawer);this.main.attachPrimitive(this.overlay)}
   this.markerLines=[];this.setPriceMarkers(this.outer.markers||[]);
   const timeBased=isTimeBased(type);this.lastTimeBased=timeBased;
-  this.setLines(this.outer.lines||[]);
+  this.setLines();
   this.setPreferences(p);
   // After setPreferences (it re-applies bar spacing), so brick charts open fitted to their own item count.
   if(!timeBased||!wasTime)this.showLast(initialVisibleBars(this.stage.clientWidth,window.matchMedia('(max-width:760px)').matches),true);
   else if(range&&this.outer.candles.length)this.chart.timeScale().setVisibleLogicalRange(range);
   if(this.outer.priceDisplay)this.setPriceDisplay();
  }
- setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});this.overlay?.update();}
+ setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});this.overlay?.update();this.studies?.refresh();}
  setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});
   // Colour options of the active type follow the bullish / bearish preference; per-bar colours are rebuilt.
   const [,options]=this.seriesFor(this.outer.type),keep={};for(const k of Object.keys(options))if(/color/i.test(k))keep[k]=options[k];
@@ -276,7 +263,7 @@ class CanvasChart{
  render(){if(this.pending)return;this.pending=true;requestAnimationFrame(()=>{this.pending=false;this.draw();this.onVisible?.()})}
  draw(){const {w,h,ctx}=this; if(!w||!h)return;const type=['bars','heikin','line','area'].includes(this.outer.type)?this.outer.type:'candles';const t=themes[this.theme],cs=displayCandles(this.outer.candles,type),cols=Math.ceil((w-this.marginRight)/this.step)+3,start=Math.max(0,Math.floor(this.first)-2),end=Math.min(cs.length,start+cols+5);
   ctx.clearRect(0,0,w,h);ctx.fillStyle=t.background;ctx.fillRect(0,0,w,h);
-  const panels=[];if(this.outer.lines.some(l=>l.pane==='rsi'))panels.push('rsi');if(this.outer.lines.some(l=>l.pane==='macd'))panels.push('macd');const subH=panels.length?Math.min(105,Math.max(66,(h-200)/panels.length)):0;
+  const panels=[];for(const l of this.outer.lines)if(l.pane!=='main'&&l.pane!=='volume'&&!panels.includes(l.pane))panels.push(l.pane);const subH=panels.length?Math.min(105,Math.max(66,(h-200)/panels.length)):0;
   this.mainHeight=h-this.marginBottom-subH*panels.length-6*panels.length;
   this.mainHeight=Math.max(105,this.mainHeight);
   const vals=cs.slice(start,end);let lo=Math.min(...vals.map(x=>x.low)),hi=Math.max(...vals.map(x=>x.high));if(!Number.isFinite(lo)){lo=0;hi=100}for(const line of this.outer.lines.filter(l=>l.pane==='main'))for(const p of line.values){if(p.time>=cs[start]?.time&&p.time<=cs[end-1]?.time){lo=Math.min(lo,p.value);hi=Math.max(hi,p.value)}}const margin=(hi-lo)*.12||hi*.008||1;this.scaleMin=lo-margin;this.scaleMax=hi+margin;
@@ -290,10 +277,10 @@ class CanvasChart{
    ctx.strokeStyle=t.line;ctx.lineWidth=2;ctx.beginPath();let started=false;for(let i=start;i<end;i++){const d=cs[i],x=this.logicalToCoordinate(i),y=this.priceToCoordinate(d.close);if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y)}
    if(type==='area'){const firstX=this.logicalToCoordinate(start),lastX=this.logicalToCoordinate(end-1);const fill=ctx.createLinearGradient(0,this.marginTop,0,this.mainHeight);fill.addColorStop(0,'#527fff66');fill.addColorStop(1,'#527fff00');ctx.lineTo(lastX,this.mainHeight);ctx.lineTo(firstX,this.mainHeight);ctx.fillStyle=fill;ctx.fill();ctx.beginPath();for(let i=start;i<end;i++){const x=this.logicalToCoordinate(i),y=this.priceToCoordinate(cs[i].close);i===start?ctx.moveTo(x,y):ctx.lineTo(x,y)}}ctx.stroke()}
   const plotLine=(series,toY,color,width=2)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();let began=false;const timeToIdx=new Map();for(let i=start;i<end;i++)timeToIdx.set(cs[i].time,i);for(const pt of series){const idx=timeToIdx.get(pt.time);if(idx===undefined)continue;const x=this.logicalToCoordinate(idx),y=toY(pt.value);if(!Number.isFinite(y))continue;if(!began){ctx.moveTo(x,y);began=true}else ctx.lineTo(x,y)}if(began)ctx.stroke()};
-  for(const line of this.outer.lines.filter(l=>l.pane==='main'&&l.values.length))plotLine(line.values,v=>this.priceToCoordinate(v),line.color,line.key.startsWith('bb')?1.2:1.7);
+  for(const line of this.outer.lines.filter(l=>l.pane==='main'&&l.values.length&&l.kind!=='histogram'))plotLine(line.values,v=>this.priceToCoordinate(v),line.color,Math.min(2,line.lineWidth||1.7));
   if(cs.length){const last=cs[Math.max(0,Math.min(cs.length-1,end-1))];const lastY=this.priceToCoordinate(last.close);if(this.outer.preferences.lastPrice&&lastY>=0&&lastY<this.mainHeight){ctx.setLineDash([3,3]);ctx.strokeStyle=last.close>=last.open?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.beginPath();ctx.moveTo(0,lastY);ctx.lineTo(w-this.marginRight,lastY);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=last.close>=last.open?this.outer.preferences.upColor:this.outer.preferences.downColor;ctx.fillRect(w-this.marginRight,lastY-10,this.marginRight,20);ctx.fillStyle='#fff';ctx.font='bold 10px var(--mono),monospace';ctx.fillText(this.outer.formatPrice(last.close),w-this.marginRight+5,lastY)}}
   ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(w-this.marginRight+.5,0);ctx.lineTo(w-this.marginRight+.5,h);ctx.moveTo(0,h-this.marginBottom+.5);ctx.lineTo(w,h-this.marginBottom+.5);ctx.stroke();
-  panels.forEach((p,pidx)=>{const lines=this.outer.lines.filter(l=>l.pane===p);const y0=this.mainHeight+6+pidx*(subH+6),y1=Math.min(h-this.marginBottom,y0+subH);ctx.fillStyle=t.background;ctx.fillRect(0,y0,w,y1-y0);ctx.fillStyle=t.text;ctx.font='10px -apple-system,Segoe UI';ctx.fillText(p.toUpperCase(),8,y0+10);const points=lines.flatMap(l=>l.values.filter(x=>x.time>=cs[start]?.time&&x.time<=cs[end-1]?.time).map(v=>v.value));let low=p==='rsi'?0:Math.min(0,...points),high=p==='rsi'?100:Math.max(0,...points);if(!(high>low)){high=1;low=-1}const toY=v=>y0+12+(high-v)/(high-low)*(y1-y0-21);for(let g=1;g<=2;g++){const yy=y0+(y1-y0)*g/3;ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-this.marginRight,yy);ctx.stroke()}for(const line of lines){if(line.kind==='histogram'){for(const pt of line.values){if(pt.time<cs[start]?.time||pt.time>cs[end-1]?.time)continue;let idx=cs.findIndex(c=>c.time===pt.time);if(idx<0)continue;const x=this.logicalToCoordinate(idx),top=toY(Math.max(pt.value,0)),base=toY(0),bottom=toY(Math.min(pt.value,0));ctx.fillStyle=pt.value>=0?'#309f8d':'#c85965';ctx.fillRect(x-this.step*.32,top,Math.max(1,this.step*.64),Math.max(1,bottom-top));}}else plotLine(line.values,toY,line.color,1.5)}ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,y1+.5);ctx.lineTo(w,y1+.5);ctx.stroke()});
+  panels.forEach((p,pidx)=>{const lines=this.outer.lines.filter(l=>l.pane===p);const y0=this.mainHeight+6+pidx*(subH+6),y1=Math.min(h-this.marginBottom,y0+subH);ctx.fillStyle=t.background;ctx.fillRect(0,y0,w,y1-y0);ctx.fillStyle=t.text;ctx.font='10px -apple-system,Segoe UI';const ov=(this.outer.studyOverlays||[]).find(o=>o.pane===p);ctx.fillText(ov?.title||String(p).replace(/^ind:/,'').toUpperCase(),8,y0+10);const points=lines.flatMap(l=>l.values.filter(x=>x.time>=cs[start]?.time&&x.time<=cs[end-1]?.time).map(v=>v.value));const hl=(ov?.hlines||[]).map(x=>x.price);let low=Math.min(...points,...hl),high=Math.max(...points,...hl);if(!points.length&&!hl.length){low=-1;high=1}if(!(high>low)){high=1;low=-1}const toY=v=>y0+12+(high-v)/(high-low)*(y1-y0-21);for(let g=1;g<=2;g++){const yy=y0+(y1-y0)*g/3;ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-this.marginRight,yy);ctx.stroke()}for(const line of lines){if(line.kind==='histogram'){for(const pt of line.values){if(pt.time<cs[start]?.time||pt.time>cs[end-1]?.time)continue;let idx=cs.findIndex(c=>c.time===pt.time);if(idx<0)continue;const x=this.logicalToCoordinate(idx),top=toY(Math.max(pt.value,0)),base=toY(0),bottom=toY(Math.min(pt.value,0));ctx.fillStyle=pt.color||(pt.value>=0?'#309f8d':'#c85965');ctx.fillRect(x-this.step*.32,top,Math.max(1,this.step*.64),Math.max(1,bottom-top));}}else plotLine(line.values,toY,line.color,1.5)}for(const hv of ov?.hlines||[]){const yy=toY(hv.price);ctx.setLineDash([4,4]);ctx.strokeStyle=hv.color;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w-this.marginRight,yy);ctx.stroke();ctx.setLineDash([])}ctx.strokeStyle=t.grid;ctx.beginPath();ctx.moveTo(0,y1+.5);ctx.lineTo(w,y1+.5);ctx.stroke()});
   if(this.mouse&&this.outer.preferences.crosshair){const{x,y}=this.mouse;if(x>=0&&x<w-this.marginRight&&y>=0&&y<h-this.marginBottom){ctx.setLineDash([3,3]);ctx.strokeStyle=t.cursor;ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h-this.marginBottom);if(y<this.mainHeight){ctx.moveTo(0,y);ctx.lineTo(w-this.marginRight,y)}ctx.stroke();ctx.setLineDash([]);if(y<this.mainHeight){ctx.fillStyle='#52627d';ctx.fillRect(w-this.marginRight,y-10,this.marginRight,20);ctx.fillStyle='#fff';ctx.font='10px monospace';ctx.fillText(this.outer.formatPrice(this.coordinateToPrice(y)),w-this.marginRight+3,y)}}}
  }
  screenshot(){return this.canvas.toDataURL('image/png')}
