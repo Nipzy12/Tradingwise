@@ -1,0 +1,102 @@
+/* Chart Settings modal (7 categories) + chart overlays. Own styles, theme-aware via --tw-* variables. */
+[data-sheet=chart-settings] .modal{width:min(780px,calc(100vw - 24px));height:min(640px,88vh);max-height:88vh;background:var(--tw-panel,#1e222d);color:var(--tw-text,#d1d4dc);border-color:var(--tw-line,#363a45)}
+[data-sheet=chart-settings] #modalBody{display:flex;flex:1;min-height:0;padding:0;overflow:hidden}
+.cs-modal{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;width:100%;min-height:0;flex:1;font-size:13px}
+.cs-nav{grid-row:1;display:flex;flex-direction:column;gap:2px;padding:8px;border-right:1px solid var(--tw-line,#363a45);overflow-y:auto}
+.cs-nav-item{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--tw-text,#d1d4dc);font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.cs-nav-item svg{flex:none;color:var(--tw-muted,#9598a1)}
+.cs-nav-item:hover{background:var(--tw-hover,#2a2e39)}
+.cs-nav-item.active{background:var(--tw-accent-soft,#2962ff26);color:var(--tw-accent-text,var(--tw-accent,#2962ff));font-weight:600}
+.cs-nav-item.active svg{color:currentColor}
+.cs-nav-item:focus-visible,.cs-modal button:focus-visible,.cs-modal select:focus-visible,.cs-modal input:focus-visible{outline:2px solid var(--tw-accent,#2962ff);outline-offset:1px}
+.cs-panel{grid-row:1;overflow-y:auto;padding:6px 18px 18px;overscroll-behavior:contain}
+.cs-head{margin:16px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tw-muted,#9598a1)}
+.cs-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:36px;padding:3px 0}
+.cs-row .cs-label{flex:0 0 150px;color:var(--tw-text,#d1d4dc)}
+.cs-check{display:flex;align-items:center;gap:9px;flex:1 1 180px;min-width:0;cursor:pointer}
+.cs-check input{width:16px;height:16px;margin:0;accent-color:var(--tw-accent,#2962ff);flex:none}
+.cs-inline{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.cs-row>.cs-label+.cs-inline{margin-left:0;flex:1 1 200px}
+.cs-reason{flex-basis:100%;margin:-2px 0 2px 25px;color:var(--tw-muted,#9598a1);font-size:11.5px;line-height:1.35}
+.cs-row>.cs-label~.cs-reason{margin-left:162px}
+.cs-hint{color:var(--tw-muted,#9598a1);font-size:11.5px}
+.cs-disabled{opacity:.55}.cs-disabled .cs-check{cursor:not-allowed}
+.cs-note{margin:10px 0 0;color:var(--tw-muted,#9598a1);font-size:12px;line-height:1.45}
+.cs-modal select,.cs-num input{height:30px;max-width:100%;padding:0 8px;border:1px solid var(--tw-line,#363a45);border-radius:5px;background:var(--tw-bg,#131722);color:var(--tw-text,#d1d4dc);font:inherit}
+.cs-modal select{min-width:0;max-width:260px}
+.cs-num{display:inline-flex;align-items:center;gap:6px}.cs-num input{width:78px}.cs-num i{font-style:normal;color:var(--tw-muted,#9598a1)}
+.cs-color{display:inline-flex;align-items:center;gap:2px}
+.cs-color input[type=color]{width:30px;height:28px;padding:2px;border:1px solid var(--tw-line,#363a45);border-radius:5px;background:var(--tw-bg,#131722);cursor:pointer}
+.cs-theme-reset{width:22px;height:22px;padding:0;border:0;border-radius:4px;background:none;color:var(--tw-muted,#9598a1);cursor:pointer;font-size:13px}
+.cs-theme-reset:hover{background:var(--tw-hover,#2a2e39)}
+.cs-modal input[type=range]{width:120px;accent-color:var(--tw-accent,#2962ff)}
+.cs-val{font-style:normal;min-width:38px;color:var(--tw-muted,#9598a1);font-variant-numeric:tabular-nums}
+.cs-sub{display:inline-flex;align-items:center;gap:5px;color:var(--tw-muted,#9598a1)}
+.cs-footer{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--tw-line,#363a45)}
+.cs-spacer{flex:1}
+.cs-footer .mini-btn,.cs-footer .primary-tiny{min-width:76px;height:34px}
+.cs-more-wrap{position:relative}
+.cs-more{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--tw-line,#363a45);border-radius:6px;background:none;color:var(--tw-text,#d1d4dc);cursor:pointer}
+.cs-more:hover{background:var(--tw-hover,#2a2e39)}
+.cs-menu{position:absolute;left:0;bottom:40px;z-index:5;min-width:230px;padding:4px;border:1px solid var(--tw-line,#363a45);border-radius:7px;background:var(--tw-raised,#2a2e39);box-shadow:var(--tw-shadow,0 8px 24px #0008)}
+.cs-menu button{display:block;width:100%;padding:9px 12px;border:0;border-radius:5px;background:none;color:var(--tw-text,#d1d4dc);font:inherit;text-align:left;cursor:pointer}
+.cs-menu button:hover{background:var(--tw-hover,#363a45)}
+/* Phone: category tabs on top (horizontal scroll), panel below; full-height sheet. */
+@media (max-width:640px){
+ [data-sheet=chart-settings] .modal{width:100%;height:92dvh;max-height:92dvh}
+ .cs-modal{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+ .cs-nav{grid-row:1;flex-direction:row;gap:4px;padding:6px 8px;border-right:0;border-bottom:1px solid var(--tw-line,#363a45);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+ .cs-nav::-webkit-scrollbar{display:none}
+ .cs-nav-item{flex:none;min-height:36px;padding:0 10px;gap:6px}
+ .cs-panel{grid-row:2;padding:4px 12px 14px}
+ .cs-row .cs-label{flex:1 1 100%}
+ .cs-row>.cs-label+.cs-inline{flex:1 1 100%}
+ .cs-row>.cs-label~.cs-reason{margin-left:0}
+ .cs-reason{margin-left:25px}
+ .cs-inline{margin-left:25px}
+ .cs-row>.cs-label+.cs-inline{margin-left:0}
+ .cs-modal select{max-width:100%}
+ .cs-footer{padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))}
+ .cs-footer .mini-btn,.cs-footer .primary-tiny{min-width:64px;height:38px}
+}
+
+/* ---------- overlays on #chartStage ---------- */
+.cs-overlay{position:absolute;inset:0;width:100%!important;height:100%!important;z-index:3;pointer-events:none;overflow:hidden}
+.cs-countdown{position:absolute;z-index:6;height:17px;line-height:17px;font-size:11px;font-variant-numeric:tabular-nums;text-align:center;color:#fff;pointer-events:none;border-radius:0 0 2px 2px;opacity:.92}
+.cs-plus{position:absolute;z-index:8;width:18px;height:18px;display:grid;place-items:center;padding:0;border:1px solid var(--tw-line,#363a45);border-radius:4px;background:var(--tw-raised,#2a2e39);color:var(--tw-text,#d1d4dc);cursor:pointer}
+.cs-plus:hover{background:var(--tw-accent,#2962ff);color:#fff;border-color:transparent}
+.cs-news-flags{position:absolute;left:0;right:0;height:0;z-index:7;pointer-events:none}
+.cs-news-flag{position:absolute;transform:translateX(-50%);width:18px;height:18px;padding:0;border:1px solid #f7a600;border-radius:50% 50% 50% 0;background:var(--tw-panel,#1e222d);color:#f7a600;font-size:10px;font-weight:700;line-height:16px;cursor:pointer;pointer-events:auto}
+.cs-news-pop{position:absolute;z-index:30;max-height:300px;overflow-y:auto;padding:8px;border:1px solid var(--tw-line,#363a45);border-radius:8px;background:var(--tw-panel,#1e222d);box-shadow:var(--tw-shadow,0 8px 24px #0008)}
+.cs-news-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.cs-news-x{border:0;background:none;color:var(--tw-muted,#9598a1);font-size:18px;cursor:pointer}
+.cs-news-item{display:block;padding:7px 6px;border-radius:5px;color:var(--tw-text,#d1d4dc);text-decoration:none}
+.cs-news-item:hover{background:var(--tw-hover,#2a2e39)}
+.cs-news-item span{display:block;color:var(--tw-muted,#9598a1);font-size:11px}
+.cs-news-item b{font-weight:500;font-size:12.5px;line-height:1.35}
+.chart-watermark.cs-wm-ticker strong{letter-spacing:1px}
+#chartStage .chart-watermark:not(.hidden){opacity:.1}
+.cs-trade-controls{position:absolute;z-index:9;top:8px;right:84px;display:flex;gap:4px}
+.cs-trade-controls[data-align=left]{right:auto;left:12px;top:auto;bottom:64px}
+.cs-trade-controls button{min-width:58px;height:30px;padding:0 10px;border:0;border-radius:4px;color:#fff;font-weight:700;font-size:12px;cursor:pointer}
+.cs-trade-controls .cs-buy{background:#2962ff}.cs-trade-controls .cs-sell{background:#f23645}
+.cs-reverse{min-width:28px;padding:0 6px;margin-right:4px}
+/* Navigation pill / panel buttons visibility (Canvas → Tombol). */
+#chartStage[data-nav-buttons=always] .chart-nav-pill{opacity:.96;pointer-events:auto;transform:translate(-50%,0)}
+#chartStage[data-nav-buttons=hidden] .chart-nav-pill{display:none!important}
+#chartLegend[data-pane-buttons=always] .ind-row .ind-actions{display:inline-flex}
+#chartLegend[data-pane-buttons=hidden] .ind-row .ind-actions{display:none!important}
+#chartStage[data-pane-buttons=hidden] .mobile-scale-buttons{display:none!important}
+/* Status line (Baris status). */
+.cs-logo{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:5px;border-radius:50%;color:#fff;font-size:9px;font-weight:700;vertical-align:-3px}
+.cs-vol,.cs-daychg{margin-left:6px}
+.cs-vol b{font-weight:500}
+#chartLegend.cs-no-logo .cs-logo,#chartLegend.cs-no-title #legendTitle,#chartLegend.cs-no-status #dataBadge,
+#chartLegend.cs-no-chg #chgVal,#chartLegend.cs-no-vol #volWrap,#chartLegend.cs-no-daychg #dayChgVal,
+#chartLegend.cs-no-indinputs .ind-inputs,#chartLegend.cs-no-indvalues .ind-values{display:none!important}
+#chartLegend.cs-no-ohlc .ohlc-line>span:nth-child(-n+4){display:none}
+#chartLegend:not(.cs-no-bg) .symbol-line,#chartLegend:not(.cs-no-bg) .ohlc-line,#chartLegend:not(.cs-no-bg) .ind-row{background:color-mix(in srgb,var(--tw-bg,#131722) var(--cs-legend-bg-pct,60%),transparent);border-radius:4px;padding-inline:4px}
+.toast.toast-sticky{cursor:pointer;border-left:3px solid var(--tw-accent,#2962ff)}
+/* Indicator title is the direct text of .ind-name: hide it with font-size 0 and keep the inputs span readable. */
+#chartLegend.cs-no-indtitle .ind-name{font-size:0}
+#chartLegend.cs-no-indtitle .ind-name .ind-inputs{font-size:12px}

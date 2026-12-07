@@ -161,7 +161,7 @@ try{
  const level=(k)=>fib.locator('text').filter({hasText:new RegExp('^'+k+' \\(')}).first().textContent();
  const zero=await level('0'),one=await level('1');
  assert.notEqual(zero.slice(1),one.slice(1));
- await page.waitForTimeout(450);await tap('#mobileDrawBar [data-mdb=more]');await tap('#mobileDrawPop [data-pop-more=settings]');await page.locator('[data-setting=reverse]').check();await page.locator('[data-setting=extendLeft]').check();assert.deepEqual(await page.locator('#drawingSettingsForm').evaluate(form=>[...form.querySelectorAll(':invalid')].map(el=>({key:el.dataset.setting,message:el.validationMessage}))),[]);await tap('#drawingSettingsForm button[type=submit]');await page.locator('#modalBackdrop').waitFor({state:'hidden'});
+ await page.waitForTimeout(450);await tap('#mobileDrawBar [data-mdb=more]');await tap('#mobileDrawPop [data-pop-more=settings]');await visible('#fibSettings');await page.locator('#fibSettings [data-f=reverse]').check();await page.locator('#fibSettings [data-f=extend]').selectOption('left');await snap('05c-fib-settings');await tap('#fibSettings [data-dset-ok]');await page.locator('#modalBackdrop').waitFor({state:'hidden'});
  assert.equal((await level('0')).slice(1),one.slice(1));assert.equal((await level('1')).slice(1),zero.slice(1));
  assert.ok(await fib.locator('line[x1="0"]').count()>0);await snap('05c-fibonacci');
  await drawCDP.detach();
@@ -682,6 +682,110 @@ try{
  await mp.close();
  console.log('Drawing ••• & Auto Detect QA passed: menu order + Smart badge, Auto Detect Fib Retracement + XABCD on fractal pivots, Balik Arah, interval visibility 1h/4h, Ctrl+C/V, persistence after reload, mobile inline submenu.');
  }
+ {// ===== Fib settings QA (wip/fib-settings) =====
+ // Desktop 1440x900 on mocked Binance klines: gear → tabbed modal (Corak / Koordinat / Visibilitas), unchecking a level hides
+ // that level line live, Batal reverts, Ok persists one change that survives reload; labels never show >6 decimals.
+ const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};
+ const H=3600,NOW=Math.floor(Date.now()/1000/H)*H;
+ const fp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const fErr=[];fp.on('pageerror',e=>fErr.push(e.message));
+ await fp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ await fp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
+  const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
+  for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
+  route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await fp.addInitScript(seed=>{
+  try{if(!sessionStorage.getItem('fq')){sessionStorage.setItem('fq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{'BINANCE:BTCUSDT':seed}}))}}catch{}
+  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+ },[{id:'qa-fs',type:'fibo',a:{time:NOW-40*H,price:63412.3456789},b:{time:NOW-12*H,price:62650.123456}}]);
+ const ready=()=>fp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#drawingOverlay [data-drawing-id="qa-fs"]'),null,{timeout:10000});
+ await fp.goto(base);await ready();await fp.waitForTimeout(300);
+ const stored=()=>fp.evaluate(()=>JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')).drawings['BINANCE:BTCUSDT'].find(d=>d.id==='qa-fs'));
+ const levelText=k=>fp.locator('#drawingOverlay [data-drawing-id="qa-fs"] text').filter({hasText:new RegExp('^'+k.replace('.','\\.')+' \\(')}).count();
+ const levelLines=()=>fp.locator('#drawingOverlay [data-drawing-id="qa-fs"] line:not([stroke="transparent"])').count();
+ const open=async()=>{
+  const pt=await fp.evaluate(()=>{const l=document.querySelector('#drawingOverlay [data-drawing-id="qa-fs"] line[stroke="transparent"]:last-of-type');const svg=document.querySelector('#drawingOverlay').getBoundingClientRect();return {x:svg.x+(+l.getAttribute('x1')+ +l.getAttribute('x2'))/2,y:svg.y+(+l.getAttribute('y1')+ +l.getAttribute('y2'))/2}});
+  await fp.mouse.click(pt.x,pt.y);await fp.waitForFunction(()=>!document.querySelector('#mobileDrawBar').classList.contains('hidden'));
+  await fp.locator('#mobileDrawBar [data-mdb=more]').click();await fp.locator('#mobileDrawPop [data-pop-more=settings]').click();await fp.locator('#fibSettings').waitFor({state:'visible'});
+ };
+ const toggleLevel=v=>fp.evaluate(v=>{const r=[...document.querySelectorAll('#fibSettings [data-lv]')].find(x=>Number(x.querySelector('[data-lv-val]').value)===v);const c=r.querySelector('[data-lv-on]');c.click();return c.checked},v);
+ assert.equal(await levelText('0.5'),1,'0.5 level drawn');const lines0=await levelLines();
+ await open();
+ assert.deepEqual(await fp.locator('#fibSettings [data-dset-tab]').allInnerTexts(),['Corak','Koordinat','Visibilitas'],'3 tabs');
+ assert.equal(await fp.locator('#fibSettings [data-lv]').count(),16,'15 slots + preserved 0.705');
+ assert.equal(await toggleLevel(.5),false);await fp.waitForFunction(()=>![...document.querySelectorAll('#drawingOverlay [data-drawing-id="qa-fs"] text')].some(t=>/^0\.5 \(/.test(t.textContent)));
+ assert.equal(await levelLines(),lines0-1,'live preview removes that level line');
+ await fp.locator('#fibSettings [data-dset-cancel]').click();await fp.locator('#modalBackdrop').waitFor({state:'hidden'});
+ assert.equal(await levelText('0.5'),1,'Batal reverts the preview');assert.equal(await levelLines(),lines0);assert.equal('fib' in await stored(),false,'Batal stores nothing');
+ await open();
+ await fp.locator('#fibSettings [data-dset-tab=koordinat]').click();assert.equal(await fp.locator('#fibSettings [data-coord-price]').count(),2);
+ assert.equal(await fp.locator('#fibSettings [data-coord-price=a]').inputValue(),'63412.35','price input uses symbol precision');
+ await fp.locator('#fibSettings [data-dset-tab=visibilitas]').click();assert.equal(await fp.locator('#fibSettings [data-vis-group]').count(),8);
+ await fp.locator('#fibSettings [data-dset-tab=corak]').click();await toggleLevel(.5);
+ await fp.locator('#fibSettings [data-dset-ok]').click();await fp.locator('#modalBackdrop').waitFor({state:'hidden'});
+ let s=await stored();assert.equal(s.fib.levels.find(r=>r.value===.5).enabled,false,'Ok stores the unchecked level');assert.equal(s.levels.includes(.5),false);
+ assert.equal(s.a.price,63412.3456789,'untouched coordinate keeps the exact float');assert.equal(s.a.time,NOW-40*H);
+ await fp.reload();await ready();await fp.waitForTimeout(300);
+ assert.equal(await levelText('0.5'),0,'still unchecked after reload');assert.equal((await stored()).fib.levels.find(r=>r.value===.5).enabled,false);
+ const labels=await fp.locator('#drawingOverlay text').allTextContents();assert.ok(labels.length>0);
+ assert.deepEqual(labels.filter(t=>/\d\.\d{7,}/.test(t)),[],'no label with more than 6 decimals');
+ await fp.screenshot({path:resolve(out,'f-qa-fib.png')});
+ assert.deepEqual(fErr,[],'no JavaScript exceptions in Fib settings QA');
+ await fp.close();
+ console.log('Fib settings QA passed: 3 tabs, 16 level rows, live uncheck removes the level line, Batal reverts, Ok persists after reload, exact untouched coordinates, no >6-decimal labels.');
+ }
+ {// ===== Position tool QA (wip/position-tool) =====
+ // Desktop 1440x900 on mocked Binance klines: draw Posisi Pembelian from the sidebar, R/R badge, settings modal with
+ // Input / Corak / Visibilitas, Tick <-> Harga sync in LEVEL PROFIT both ways, Ok persists after reload, no long decimals.
+ const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};
+ const pp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const pErr=[];pp.on('pageerror',e=>pErr.push(e.message));
+ await pp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ await pp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
+  const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
+  for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
+  route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
+ await pp.addInitScript(()=>{
+  try{if(!sessionStorage.getItem('pq')){sessionStorage.setItem('pq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{}}))}}catch{}
+  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+ });
+ const pready=()=>pp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h',null,{timeout:10000});
+ await pp.goto(base);await pready();await pp.waitForTimeout(300);
+ const box=await pp.locator('#drawingOverlay').boundingBox();
+ await pp.locator('[data-drawing-group="projection"]').click();await pp.locator('#desktopDrawingFlyout [data-draw-pick="long"]').click();
+ await pp.mouse.click(box.x+box.width*.45,box.y+box.height*.45);await pp.mouse.click(box.x+box.width*.62,box.y+box.height*.38);
+ await pp.waitForFunction(()=>document.querySelector('#drawingOverlay [data-pos-badge="entry"]'),null,{timeout:6000});
+ const badges=await pp.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#drawingOverlay [data-pos-badge]')].map(g=>[g.dataset.posBadge,[...g.querySelectorAll('text')].map(t=>t.textContent).join(' | ')])));
+ const rr=Number((badges.entry.match(/Rasio Risiko\/Imbalan: ([\d.]+)/)||[])[1]);
+ assert.ok(rr>0&&rr<100&&badges.tp.startsWith('Target:')&&badges.sl.startsWith('Stop:'),'R/R badge present and sane '+JSON.stringify(badges));
+ assert.deepEqual([...new Set(await pp.locator('#drawingOverlay [data-handle]').evaluateAll(e=>e.map(x=>x.dataset.handle)))].sort(),['a','b','c','end'],'4 position handles (TP, entry, SL, end)');
+ const longDecimals=()=>pp.evaluate(()=>[...document.querySelectorAll('#drawingOverlay text,#mobileDrawCursor text')].map(t=>t.textContent).filter(t=>/\d\.\d{7,}/.test(t)));
+ assert.deepEqual(await longDecimals(),[],'no label with more than 6 decimals');
+ const axis=await pp.evaluate(()=>[...document.querySelectorAll('#mobileDrawCursor [data-pos-axis]')].map(g=>g.dataset.posAxis));
+ assert.deepEqual(axis.sort(),['entry','sl','tp'],'TP / entry / SL axis labels');
+ const pid=await pp.evaluate(()=>document.querySelector('#drawingOverlay [data-pos-badge]').closest('[data-drawing-id]').dataset.drawingId);
+ await pp.locator('#mobileDrawBar [data-mdb=more]').click();await pp.locator('#mobileDrawPop [data-pop-more=settings]').click();
+ await pp.locator('#positionSettings').waitFor({state:'visible'});
+ assert.deepEqual(await pp.locator('#positionSettings [data-dset-tab]').allTextContents(),['Input','Corak','Visibilitas'],'3 tabs');
+ const tick=Number(await pp.locator('#positionSettings [data-pos-out=tick]').textContent()),entry=Number(await pp.locator('[data-pos=entry]').inputValue());
+ assert.ok(tick>0,'tick shown');
+ await pp.locator('[data-pos=tpTicks]').fill('25000');
+ const tp1=Number(await pp.locator('[data-pos=tpPrice]').inputValue());
+ assert.ok(Math.abs(tp1-(entry+25000*tick))<=tick*1.01,'Tick -> Harga '+tp1+' entry '+entry+' tick '+tick);
+ const tp2=Number((entry+31234*tick).toFixed(2));await pp.locator('[data-pos=tpPrice]').fill(String(tp2));
+ const t2=Number(await pp.locator('[data-pos=tpTicks]').inputValue());assert.ok(Math.abs(t2-31234)<=1,'Harga -> Tick '+t2);
+ await pp.locator('#positionSettings [data-dset-tab=corak]').click();await pp.locator('[data-pst=alwaysStats]').check();
+ await pp.locator('#positionSettings [data-dset-ok]').click();await pp.locator('#modalBackdrop').waitFor({state:'hidden'});
+ const storedPos=()=>pp.evaluate(id=>JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')).drawings['BINANCE:BTCUSDT'].find(d=>d.id===id),pid);
+ let sp=await storedPos();assert.equal(sp.b.price,tp2,'TP stored');assert.equal(sp.pos.alwaysStats,true,'Corak stored');
+ await pp.reload();await pready();await pp.waitForTimeout(400);
+ sp=await storedPos();assert.equal(sp.b.price,tp2,'TP persisted after reload');assert.ok(sp.risk&&sp.risk.account===1000&&sp.risk.riskUnit,'risk persisted '+JSON.stringify(sp.risk));
+ assert.ok(await pp.locator('#drawingOverlay [data-pos-badge="entry"]').count()===1,'always-on stats render without selection after reload');
+ assert.deepEqual(await longDecimals(),[],'no long decimals after reload');
+ assert.deepEqual(pErr,[],'no JavaScript exceptions in position QA');
+ await pp.close();
+ console.log('Position tool QA passed: Posisi Pembelian drawn from sidebar, R/R '+rr+' badge, 4 handles, axis TP/entry/SL, modal 3 tabs, Tick<->Harga sync both ways, Ok + reload persisted, no >6-decimal labels.');
+ }
  // ===================================================================== Indicators pro QA (self-contained)
  // Legend 4 actions, hide/show, settings persistence across reload, {} → Script Editor, catalog search / category /
  // favourite, oscillator panes added and removed. Own page so it merges independently of other smoke sections.
@@ -734,6 +838,120 @@ try{
  assert.equal(await row.locator('[data-ind-action]').evaluateAll(els=>els.filter(e=>e.offsetParent).length),4,'mobile tap shows 4 actions');
  await mi.close();
  console.log('Indicators pro QA passed: 4 legend actions (desktop hover + mobile tap), eye hide/show, RSI 14→21 persisted after reload, {} opens RSI source, search/category/favourite, oscillator panes added + removed.');
+ }
+ // Bar Replay: start menu, "Pilih bar" cut, step, 15m→5m→15m keeps the UTC cursor, BUY → TP closes with realised
+ // P&L, history row + stats in the Trading Panel tab, 360 px phone fit. Own page so it merges independently.
+ {
+ const rp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ await rp.addInitScript(()=>{try{if(!sessionStorage.getItem('rp')){const k='lumavun-supercharts-workspace';const w=JSON.parse(localStorage.getItem(k)||'{}');localStorage.setItem(k,JSON.stringify({...w,symbol:'BINANCE:BTCUSDT',tf:'15m'}));localStorage.removeItem('tw-replay-v1');sessionStorage.setItem('rp','1')}}catch{}});
+ await rp.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
+ const rErrors=[];rp.on('pageerror',e=>rErrors.push(e.message));
+ await rp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ const rready=tf=>rp.waitForFunction(tf=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0&&(!tf||document.querySelector('#tfGroup .tf.active')?.dataset.tf===tf),tf,{timeout:15000});
+ await rp.goto(base+'/index.html');await rready();
+ await rp.locator('#tfGroup [data-tf="15m"]').click();await rready('15m');await rp.waitForTimeout(400);
+ const R=()=>rp.evaluate(()=>{const b=document.querySelector('#replayBar');return {on:!b.classList.contains('hidden'),cursor:Number(b.dataset.cursor),tf:b.dataset.tf,last:Number(b.dataset.last),partial:b.dataset.partial}});
+ const acct=()=>rp.evaluate(()=>JSON.parse(localStorage.getItem('tw-replay-v1')||'{}').account);
+ await rp.locator('#replayBtn').click();
+ const items=await rp.locator('#replayMenu [data-replay-start]:visible').allTextContents();
+ assert.deepEqual(items.map(t=>t.trim()),['Pilih bar','Pilih tanggal...','Pilih tanggal pertama yang tersedia','Bar acak'],'replay start menu items');
+ assert.ok(await rp.locator('#replayShowTrading').isChecked(),'"Tampilkan tombol trading" checkbox on by default');
+ await rp.locator('#replayMenu [data-replay-start="bar"]').click();
+ await rp.locator('#replayCut').waitFor({state:'visible'});
+ const box=await rp.locator('#chartStage').boundingBox();const cx=box.x+box.width*0.8,cy=box.y+box.height*0.5;
+ await rp.mouse.move(cx,cy);await rp.waitForTimeout(150);
+ assert.ok((await rp.locator('.replay-cut-tag').textContent()).length>4,'blue cut line shows the bar time under the cursor');
+ const fullLen=await rp.evaluate(()=>window.__twCharts[0].panes()[0].getSeries()[0].data().length);
+ await rp.mouse.click(cx,cy);await rp.waitForTimeout(500);
+ let r=await R();assert.ok(r.on&&r.tf==='15m','player toolbar visible after the cut');
+ const cutLen=await rp.evaluate(()=>window.__twCharts[0].panes()[0].getSeries()[0].data().length);
+ assert.ok(cutLen<fullLen&&cutLen>10,'Pilih bar hides every candle right of the cut ('+cutLen+'/'+fullLen+')');
+ assert.ok(r.last+900<=r.cursor,'no candle after the cursor');
+ const c0=r.cursor;await rp.locator('#replayForward').click();await rp.waitForTimeout(250);r=await R();
+ assert.equal(r.cursor,c0+900,'Maju 1 Bar on 15m advances the UTC cursor by 15 minutes');
+ // 15m → 5m keeps the cursor; step 3× (15 min); back to 15m → cursor unchanged, last full bar ends at the cursor.
+ const c1=r.cursor;await rp.locator('#tfGroup [data-tf="5m"]').click();await rp.waitForFunction(()=>document.querySelector('#replayBar').dataset.tf==='5m'&&document.querySelector('#chartLoader').classList.contains('hidden'),null,{timeout:15000});await rp.waitForTimeout(300);
+ r=await R();assert.equal(r.cursor,c1,'TF switch 15m→5m keeps the replay cursor');assert.equal(r.last+300,c1,'5m chart cut exactly at the cursor');
+ for(let i=0;i<4;i++){await rp.locator('#replayForward').click();await rp.waitForTimeout(150)}
+ r=await R();assert.equal(r.cursor,c1+1200,'4× Maju 1 Bar on 5m = +20 minutes');
+ await rp.locator('#tfGroup [data-tf="15m"]').click();await rp.waitForFunction(()=>document.querySelector('#replayBar').dataset.tf==='15m'&&document.querySelector('#chartLoader').classList.contains('hidden'),null,{timeout:15000});await rp.waitForTimeout(300);
+ r=await R();assert.equal(r.cursor,c1+1200,'TF switch 5m→15m keeps the replay cursor');
+ assert.equal(r.partial,'built','running 15m candle is built intra-bar from the revealed 5m bars');assert.equal(r.last,c1+900,'running 15m bar opened at cursor−20m+15m');
+ // BUY with a close TP, then step until the TP closes it.
+ await rp.locator('#replayTrade').waitFor({state:'visible'});
+ const ask=Number((await rp.locator('#replayAsk').textContent()).replace(/,/g,''));assert.ok(ask>0,'Ask shown');
+ await rp.locator('#replayLot').fill('1000');await rp.locator('#replayTp').fill(String(Number((ask*1.0004).toPrecision(8))));assert.match(await rp.locator('#legendTitle').textContent(),/BTC|Bitcoin/,'replay QA runs on BTCUSDT: '+await rp.locator('#legendTitle').textContent()+' '+await rp.evaluate(()=>localStorage.getItem('lumavun-supercharts-workspace').slice(0,200)));
+ await rp.locator('#replayBuy').click();await rp.locator('#replayTp').fill('');
+ assert.equal(await rp.locator('#replayLines .rl-entry').count(),1,'entry line drawn '+await rp.locator('#toastContainer').textContent()+' ask='+ask+' tp='+await rp.evaluate(()=>[document.querySelector('#replayAsk').textContent,document.querySelector('#replayBid').textContent,document.querySelector('#detailPrice').textContent].join('/')));assert.equal(await rp.locator('#replayLines .rl-tp').count(),1,'TP line drawn');
+ let closed=null;for(let i=0;i<40&&!closed;i++){await rp.locator('#replayForward').click();await rp.waitForTimeout(80);const a=await acct();closed=a.history.find(h=>h.reason==='tp')||null}
+ assert.ok(closed&&closed.pnl>0,'BUY closed by TP with realised profit');
+ assert.equal(closed.pnl,Math.round((closed.exit-closed.entry)*1000*100)/100,'crypto P&L = Δprice × 1000 lot × 1 coin (mock prices ≈1.1)');
+ await rp.locator('[data-panel=trade]').click();
+ assert.ok(await rp.locator('#replayStats .replay-history tbody tr').count()>=1,'history row in Trading Panel');
+ const stats=await rp.locator('#replayStats .result-stat').allTextContents();
+ assert.ok(stats.some(t=>/Total Trade\s*1/.test(t))&&stats.some(t=>/Win Rate\s*100/.test(t))&&stats.some(t=>/Balance/.test(t)),'stats: '+stats.join(' | '));
+ await rp.locator('#replayExit').click();await rready('15m');await rp.waitForTimeout(300);
+ assert.ok(await rp.locator('#replayBar').isHidden()&&await rp.locator('#replayTrade').isHidden(),'X exits replay');
+ const liveLen=await rp.evaluate(()=>window.__twCharts[0].panes()[0].getSeries()[0].data().length);assert.equal(liveLen,fullLen,'live chart restored after exit');
+ assert.deepEqual(rErrors,[],'no JavaScript exceptions in Bar Replay QA');
+ await rp.close();
+ // 360 px phone: player toolbar + trading panel fit.
+ const rm=await browser.newPage({viewport:{width:360,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ await rm.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+ await rm.goto(base+'/index.html');await rm.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden'));
+ await rm.evaluate(()=>document.querySelector('#replayBtn').click());await rm.locator('#replayMenu [data-replay-start="random"]').tap();await rm.waitForTimeout(400);
+ const fit=await rm.evaluate(()=>{const b=document.querySelector('#replayBar').getBoundingClientRect(),p=document.querySelector('#replayTrade').getBoundingClientRect();return {b:[b.left,b.right],p:[p.left,p.right],sw:document.documentElement.scrollWidth}});
+ assert.ok(fit.b[0]>=0&&fit.b[1]<=360&&fit.p[0]>=0&&fit.p[1]<=360&&fit.sw<=360,'replay toolbar + trading panel fit 360px: '+JSON.stringify(fit));
+ await rm.close();
+ console.log('Bar Replay QA passed: start menu, Pilih bar cut, 15m step +900s, 15m→5m→15m cursor kept + intra-bar 15m from 5m, BUY→TP realised P&L, history row + stats, exit restores live, 360px fit.');
+  }
+ // Chart Settings v2: 7 categories, live preview, Batal reverts, Ok persists after reload, time zone → axis labels.
+ {
+  const cs=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+  await cs.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
+  const csErrors=[];cs.on('pageerror',e=>csErrors.push(e.message));
+  await cs.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+  const ready=()=>cs.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);
+  await cs.goto(base+'/index.html');await ready();await cs.waitForTimeout(300);
+  const opts=()=>cs.evaluate(()=>{const o=window.__twCharts[0].options();return {vGrid:o.grid.vertLines.visible,bg:JSON.stringify(o.layout.background),tick:o.timeScale.tickMarkFormatter?.(1765070100,3)??null}});
+  const field=(path,value)=>cs.evaluate(([path,value])=>{const el=document.querySelector('[data-cs="'+path+'"]');if(el.type==='checkbox')el.checked=value;else el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},[path,value]);
+  await cs.locator('#chartSettingsBtn').click();
+  assert.equal(await cs.locator('#chartSettingsV2 .cs-nav-item').count(),7,'Chart Settings has 7 categories');
+  const base0=await opts();
+  await cs.locator('[data-cs-nav=canvas]').click();await field('canvas.vGrid',false);await field('canvas.bg1','#20102a');
+  const live=await opts();assert.ok(live.vGrid===false&&/#20102a/.test(live.bg),'grid/background change applied live');
+  await cs.locator('#csCancel').click();const reverted=await opts();assert.ok(reverted.vGrid===base0.vGrid&&reverted.bg===base0.bg,'Batal reverts the preview');
+  await cs.locator('#chartSettingsBtn').click();await cs.locator('[data-cs-nav=canvas]').click();await field('canvas.bgType','gradient');
+  await cs.locator('[data-cs-nav=symbol]').click();await field('symbol.timezone','UTC');const utc=await opts();await field('symbol.timezone','Asia/Tokyo');const tokyo=await opts();
+  assert.ok(utc.tick==='01:15'&&tokyo.tick==='10:15','time zone changes axis labels ('+utc.tick+' → '+tokyo.tick+')');
+  await cs.locator('#csOk').click();await cs.reload();await ready();await cs.waitForTimeout(300);
+  const after=await opts();assert.ok(/gradient/.test(after.bg)&&after.tick==='10:15','Ok persists after reload');
+  assert.deepEqual(csErrors,[],'no JavaScript exceptions in Chart Settings QA');
+  await cs.close();
+  console.log('Chart Settings QA passed: 7 categories, live preview, Batal revert, Ok persisted after reload, time zone axis labels.');
+  }
+  // Integration (Update 23): Chart Settings "Presisi" + Trading prefs drive the Bar Replay panel / lines.
+  {
+  const ip=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+  await ip.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
+  const iErrors=[];ip.on('pageerror',e=>iErrors.push(e.message));let dialogs=0;ip.on('dialog',d=>{dialogs++;d.accept()});
+  await ip.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
+  await ip.goto(base+'/index.html');await ip.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);await ip.waitForTimeout(300);
+  const setField=(path,value)=>ip.evaluate(([path,value])=>{const el=document.querySelector('[data-cs="'+path+'"]');if(el.type==='checkbox')el.checked=value;else el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},[path,value]);
+  const settings=async pairs=>{await ip.locator('#chartSettingsBtn').click();for(const [nav,path,v] of pairs){await ip.locator('#chartSettingsV2 [data-cs-nav="'+nav+'"]').click();await setField(path,v)}await ip.locator('#csOk').click();await ip.waitForTimeout(250)};
+  await settings([['symbol','symbol.precision','3'],['trading','trading.pnlPosition','percent'],['trading','trading.oneTap',false]]);
+  assert.equal(await ip.evaluate(()=>window.__twCharts[0].panes()[0].getSeries()[0].options().priceFormat.precision),3,'Presisi 1/1000 → price axis precision 3');
+  await ip.locator('#replayBtn').click();await ip.locator('#replayMenu [data-replay-start="random"]').click();await ip.locator('#replayTrade').waitFor({state:'visible'});
+  const askTxt=(await ip.locator('#replayAsk').textContent()).trim();assert.match(askTxt,/\.\d{3}$/,'replay Ask shown with Presisi 3 decimals: '+askTxt);
+  await ip.locator('#replayLot').fill('1');await ip.locator('#replayBuy').click();await ip.waitForTimeout(200);
+  assert.equal(dialogs,1,'one-tap off → replay order asks for confirmation');
+  const entryTxt=await ip.locator('#replayLines .rl-entry .rl-label span').textContent();assert.match(entryTxt,/%/,'replay entry P&L in % (Trading → Posisi = %): '+entryTxt);
+  await settings([['trading','trading.positions',false]]);
+  assert.equal(await ip.locator('#replayLines .rl').count(),0,'Trading → Posisi dan order off hides replay lines');
+  await ip.locator('#replayExit').click();await ip.waitForTimeout(300);
+  assert.deepEqual(iErrors,[],'no JavaScript exceptions in integration QA');
+  await ip.close();
+  console.log('Integration QA passed: Presisi 3 → axis + replay Ask, one-tap confirm, replay P&L %, positions toggle hides replay lines.');
  }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

@@ -16,14 +16,19 @@ function eventHtml(e,nowSec){
  return '<div class="econ-ev econ-'+tier+'"><div class="econ-ev-meta"><span>'+esc(e.tentative?'Tentatif':when.date+' · '+when.time)+'</span><span class="econ-cur">'+esc(String(e.currency||e.country||'').toUpperCase())+'</span><span class="econ-sig" title="Dampak '+esc(impactLabel(e.impact))+'"><i></i><i></i><i></i></span></div>'+
   '<div class="econ-ev-title">'+esc(e.title)+'</div><div class="econ-grid"><div><span>Aktual</span><b class="'+cls+'">'+esc(act)+'</b></div><div><span>Prakiraan</span><b>'+esc(valueText(e.forecast))+'</b></div><div><span>Sebelumnya</span><b>'+esc(valueText(e.previous))+'</b></div></div></div>';
 }
-export function mountEconBadges({stage,chart,getSymbol,getCandles,periodSec,openCalendar}){
+export function mountEconBadges({stage,chart,getSymbol,getCandles,periodSec,openCalendar,getUntil=()=>null,futureOnly=()=>false}){
  const layer=document.createElement('div');layer.className='econ-badges';layer.id='econBadges';stage.appendChild(layer);
  const pop=document.createElement('div');pop.className='econ-pop hidden';pop.id='econPopover';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Peristiwa ekonomi');stage.appendChild(pop);
  let items=[],buckets=[],key='',raf=0,openIdx=null;
  const lw=()=>chart.engine?.chart;
  function rebucket(){
-  const cs=getCandles(),k=getSymbol()+'|'+periodSec()+'|'+cs.length+'|'+(cs[0]?.time||0)+'|'+(cs.at(-1)?.time||0)+'|'+items.length;
-  if(k===key)return;if(key&&k.split('|')[0]!==key.split('|')[0])hide();key=k;buckets=bucketEvents(badgeEvents(items,symbolCurrencies(getSymbol())),cs,periodSec());
+  // Chart Settings → Peristiwa → "Perlihatkan hanya peristiwa di masa mendatang" (re-checked each minute).
+  // Bar Replay: getUntil() = replay cursor; nothing at/after the cursor is revealed, and "now" becomes the cursor.
+  const until=getUntil(),future=Boolean(futureOnly()),minute=Math.floor((until?until*1000:Date.now())/60000);
+  const cs=getCandles(),k=getSymbol()+'|'+periodSec()+'|'+cs.length+'|'+(cs[0]?.time||0)+'|'+(cs.at(-1)?.time||0)+'|'+items.length+'|'+(until||'')+'|'+(future?'f'+minute:'');
+  if(k===key)return;if(key&&k.split('|')[0]!==key.split('|')[0])hide();key=k;
+  let list=until?items.filter(e=>e.time<until):items;if(future&&!until)list=list.filter(e=>Number(e.time)>=minute*60);
+  buckets=bucketEvents(badgeEvents(list,symbolCurrencies(getSymbol())),cs,periodSec());
  }
  function place(){
   raf=0;const c=lw();if(!c||!chart.timeBased){layer.innerHTML='';hide();return}
@@ -57,5 +62,5 @@ export function mountEconBadges({stage,chart,getSymbol,getCandles,periodSec,open
  new ResizeObserver(render).observe(stage);
  async function refresh(){items=await calendarItems();key='';render()}
  refresh();setInterval(refresh,CACHE_MS);
- return {render,refresh,hide,get buckets(){return buckets}};
+ return {render,refresh,hide,get buckets(){return buckets},get items(){return items},invalidate(){key='';render()}};
 }

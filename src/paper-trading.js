@@ -115,3 +115,23 @@ export function chartMarkers(account,symbol){
  }
  return out;
 }
+
+// Chart Settings → Trading applied to the chart lines. `prefs` = getTradingDisplayPrefs(); `fmt(position,mark,mode)` = P&L text.
+// Returns price-line specs: {price,kind,title,label,lineVisible,openedAt,side}. Positions off → nothing is drawn.
+export function styledChartMarkers(account,symbol,mark,prefs={},fmt=null){
+ const p0={positions:true,pnl:true,pnlPosition:'money',pnlBracket:'money',extendLines:true,align:'right',...prefs};
+ if(!p0.positions)return [];
+ const out=[];
+ for(const p of account.positions){
+  if(p.symbol!==symbol)continue;
+  const tag=(p.side==='buy'?'LONG ':'SHORT ')+p.qty;
+  const pnl=p0.pnl&&fmt&&Number.isFinite(mark)?' '+fmt(p,mark,p0.pnlPosition):'';
+  const bracket=price=>p0.pnl&&fmt?' '+fmt(p,price,p0.pnlBracket):'';
+  const common={lineVisible:p0.extendLines,openedAt:p.openedAt,side:p.side,align:p0.align};
+  out.push({...common,price:p.entry,kind:'entry',label:'Sim '+tag+pnl});
+  if(p.sl!==null)out.push({...common,price:p.sl,kind:'sl',label:'SL'+bracket(p.sl)});
+  if(p.tp!==null)out.push({...common,price:p.tp,kind:'tp',label:'TP'+bracket(p.tp)});
+ }
+ for(const m of out)m.title=m.align==='left'?'':m.label;
+ return out;
+}

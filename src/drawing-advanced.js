@@ -1,7 +1,10 @@
-import {POINT_KEYS,isVariablePath,logicalAt,rangeStats} from './drawing-model.js';
+import {POINT_KEYS,isVariablePath,logicalAt,rangeStats,fibConfig,fibActiveLevels,fibLevelLabel} from './drawing-model.js';
 export const NOTE_TYPES=['note','priceNote','label','comment','signpost','flag','pin','idea','emoji','sticker','visualIcon'];
 const PATTERNS={xabcd:'XABCD',cypher:'XABCD',headShoulders:['','LS','N1','H','N2','RS',''],abcd:'ABCD',trianglePattern:'ABC',threeDrives:['0','1','A','2','B','3'],elliottImpulse:['0','1','2','3','4','5'],elliottCorrection:['0','A','B','C'],elliottTriangle:['0','A','B','C','D','E'],elliottDouble:['0','W','X','Y'],elliottTriple:['0','W','X','Y','X','Z']};
-const fib=[.236,.382,.5,.618,.786,1,1.618,2.618];
+// Fib settings (d.fib) for the advanced Fibonacci tools: enabled levels, per-level colour / one colour, level line width +
+// dash, background between levels (channel, fan, wedge), label mode + font size (channel, fan; time zones: font size).
+// Without d.fib the defaults reproduce the original fixed level sets and single-colour look.
+const FIB_ADV=new Set(['fibChannel','fibTime','fibTrendTime','fibFan','fibCircle','fibArc','fibWedge']);
 const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 const limits=(candles,a,b)=>{const start=Math.max(0,Math.ceil(logicalAt(candles,a.time,a.logical)));const end=Math.min(candles.length-1,Math.floor(b?logicalAt(candles,b.time,b.logical):candles.length-1));return [Math.min(start,end),Math.max(start,end)]};
@@ -27,6 +30,9 @@ export function renderAdvanced({d,a,b,c,right,bottom,line,label,rect,group,strok
  const arrow=(a,b)=>{line(a,b);const ang=Math.atan2(b.y-a.y,b.x-a.x),r=12;polygon([b,{x:b.x-r*Math.cos(ang-.5),y:b.y-r*Math.sin(ang-.5)},{x:b.x-r*Math.cos(ang+.5),y:b.y-r*Math.sin(ang+.5)}])};
  const curve=(path)=>{group.push('<path d="'+path+'" fill="none"'+stroke+' pointer-events="stroke"/><path d="'+path+'" fill="none" stroke="transparent" stroke-width="18" pointer-events="stroke"/>')};
  const circle=(center,r)=>{if(r>0&&Number.isFinite(r))group.push('<circle cx="'+n(center.x)+'" cy="'+n(center.y)+'" r="'+n(r)+'" fill="none"'+stroke+' pointer-events="stroke"/>')};
+ const fc=FIB_ADV.has(t)?fibConfig(d):null,lv=fc?fibActiveLevels(d,fc):[],dashOf=x=>x==='dashed'?'7 4':x==='dotted'?'2 4':'none',fs=fc?.fontSize||11;
+ const sk=col=>' stroke="'+col+'" stroke-width="'+(fc.levelLine.width||style.width)+'" stroke-dasharray="'+dashOf(fc.levelLine.dash||style.dash)+'"',lab=v=>fibLevelLabel(v,fc.labelMode);
+ const band=(ps,col)=>{if(fc?.background&&ps.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))group.push('<polygon points="'+ps.map(xy).join(' ')+'" fill="'+col+'" fill-opacity="'+fc.bgOpacity+'" stroke="none" pointer-events="all"/>')};
  const text=(p,s,size=13)=>group.push('<text x="'+n(p.x+4)+'" y="'+n(p.y-5)+'" fill="'+color+'" font-size="'+size+'" font-weight="600" pointer-events="all">'+enc(s)+'</text>');
  if(t==='infoLine'||t==='trendAngle'||t==='forecast'){line(a,b);const r=rangeStats(d,chart.candles);if(t==='trendAngle'){line(a,{x:b.x,y:a.y},'opacity=".45"');label(b.x,b.y-6,round(Math.atan2(a.y-b.y,b.x-a.x)*180/Math.PI)+'° (screen)')}else label(b.x+3,b.y-6,(t==='forecast'?'Proyeksi manual · ':'')+round(r.diff)+' · '+round(r.percent)+'% · '+r.bars+' bars');return true}
  if(t==='regression'||t==='anchoredVwap'||t==='fixedVolume'||t==='anchoredVolume'){
@@ -46,16 +52,18 @@ export function renderAdvanced({d,a,b,c,right,bottom,line,label,rect,group,strok
   if(t==='insidePitchfork')origin=midpoint(a,c);
   const dx=mid.x-origin.x,dy=mid.y-origin.y;line(origin,mid,'','ray');line(b,{x:b.x+dx,y:b.y+dy},'','ray');line(c,{x:c.x+dx,y:c.y+dy},'','ray');line(b,c,'opacity=".55"');return true;
  }
- if(t==='fibChannel'){if(c){const dx=b.x-a.x,offset=c.y-a.y-(Math.abs(dx)>.01?(b.y-a.y)*(c.x-a.x)/dx:0);for(const v of [0,...fib]){line({x:a.x,y:a.y+offset*v},{x:b.x,y:b.y+offset*v});label(a.x+5,a.y+offset*v-3,String(v))}}else line(a,b);return true}
+ if(t==='fibChannel'){if(c){const dx=b.x-a.x,offset=c.y-a.y-(Math.abs(dx)>.01?(b.y-a.y)*(c.x-a.x)/dx:0);lv.forEach((L,i)=>{const v=L.level;if(i){const u=lv[i-1].level;band([{x:a.x,y:a.y+offset*u},{x:b.x,y:b.y+offset*u},{x:b.x,y:b.y+offset*v},{x:a.x,y:a.y+offset*v}],L.color)}line({x:a.x,y:a.y+offset*v},{x:b.x,y:b.y+offset*v},'','segment',sk(L.color));label(a.x+5,a.y+offset*v-3,lab(v),L.color,fs)})}else line(a,b);return true}
  if(t==='fibTime'||t==='fibTrendTime'||t==='cycleLines'||t==='timeCycles'||t==='sineWave'){
   const origin=t==='fibTrendTime'&&c?c:a,dx=b.x-a.x;if(Math.abs(dx)<2)return true;
   if(t==='sineWave'){const amp=(a.y-b.y),ps=Array.from({length:97},(_,i)=>({x:a.x+dx*i/24,y:a.y-amp*Math.sin(i/24*Math.PI/2)}));polygon(ps,false);return true}
-  const multipliers=t==='cycleLines'||t==='timeCycles'?Array.from({length:25},(_,i)=>i):[0,1,2,3,5,8,13,21,34,55];
-  for(const k of multipliers){const x=origin.x+dx*k;if(x<0||x>right)continue;if(t==='timeCycles'){const x2=x+dx;curve('M'+xy({x,y:a.y})+' Q'+xy({x:(x+x2)/2,y:a.y-Math.abs(dx)*.55})+' '+xy({x:x2,y:a.y}))}else{line({x,y:0},{x,y:bottom});label(x+3,15,String(k))}}return true;
+  const multipliers=t==='cycleLines'||t==='timeCycles'?Array.from({length:25},(_,i)=>({level:i,color})):lv;
+  for(const {level:k,color:col} of multipliers){const x=origin.x+dx*k;if(x<0||x>right)continue;if(t==='timeCycles'){const x2=x+dx;curve('M'+xy({x,y:a.y})+' Q'+xy({x:(x+x2)/2,y:a.y-Math.abs(dx)*.55})+' '+xy({x:x2,y:a.y}))}else if(fc){line({x,y:0},{x,y:bottom},'','segment',sk(col));label(x+3,15,fibLevelLabel(k),col,fs)}else{line({x,y:0},{x,y:bottom});label(x+3,15,String(k))}}return true;
  }
- if(t==='fibFan'||t==='gannFan'){for(const v of t==='gannFan'?[.125,.25,.333,.5,1,2,3,4,8]:fib){const q={x:b.x,y:a.y+(b.y-a.y)*v};line(a,q,'','ray');label(q.x+4,q.y-4,String(v))}return true}
- if(t==='fibCircle'||t==='fibArc'||t==='circle'){const R=Math.hypot(b.x-a.x,b.y-a.y);for(const v of t==='circle'?[1]:[.382,.5,.618,1,1.618]){const radius=R*v;if(t==='fibArc'){curve('M'+xy({x:a.x-radius,y:a.y})+' A'+n(radius)+' '+n(radius)+' 0 0 1 '+xy({x:a.x+radius,y:a.y}))}else circle(a,radius)}return true}
- if(t==='fibWedge'){if(c){for(const v of [0,...fib.filter(x=>x<=1)])line(a,mix(b,c,v),'','ray')}else line(a,b);return true}
+ if(t==='gannFan'){for(const v of [.125,.25,.333,.5,1,2,3,4,8]){const q={x:b.x,y:a.y+(b.y-a.y)*v};line(a,q,'','ray');label(q.x+4,q.y-4,String(v))}return true}
+ if(t==='fibFan'){const far=Math.max(right,bottom)*4,ray=v=>{const q={x:b.x,y:a.y+(b.y-a.y)*v},dx=q.x-a.x,dy=q.y-a.y,len=Math.hypot(dx,dy)||1;return {q,far:{x:a.x+dx/len*far,y:a.y+dy/len*far}}};lv.forEach((L,i)=>{const r=ray(L.level);if(i)band([a,ray(lv[i-1].level).far,r.far],L.color);line(a,r.q,'','ray',sk(L.color));label(r.q.x+4,r.q.y-4,lab(L.level),L.color,fs)});return true}
+ if(t==='circle'){circle(a,Math.hypot(b.x-a.x,b.y-a.y));return true}
+ if(t==='fibCircle'||t==='fibArc'){const R=Math.hypot(b.x-a.x,b.y-a.y);for(const L of lv){const radius=R*Math.abs(L.level);if(!(radius>0)||!Number.isFinite(radius))continue;const path=t==='fibArc'?'M'+xy({x:a.x-radius,y:a.y})+' A'+n(radius)+' '+n(radius)+' 0 0 1 '+xy({x:a.x+radius,y:a.y}):null;if(path)group.push('<path d="'+path+'" fill="none"'+sk(L.color)+' pointer-events="stroke"/><path d="'+path+'" fill="none" stroke="transparent" stroke-width="18" pointer-events="stroke"/>');else group.push('<circle cx="'+n(a.x)+'" cy="'+n(a.y)+'" r="'+n(radius)+'" fill="none"'+sk(L.color)+' pointer-events="stroke"/>')}return true}
+ if(t==='fibWedge'){if(c){const far=Math.max(right,bottom)*4,end=v=>{const q=mix(b,c,v),dx=q.x-a.x,dy=q.y-a.y,len=Math.hypot(dx,dy)||1;return {q,far:{x:a.x+dx/len*far,y:a.y+dy/len*far}}};lv.forEach((L,i)=>{const r=end(L.level);if(i)band([a,end(lv[i-1].level).far,r.far],L.color);line(a,r.q,'','ray',sk(L.color))})}else line(a,b);return true}
  if(t==='fibSpiral'){
   // Logarithmic golden spiral (geometric approximation, not predictive data).
   const radius=Math.hypot(b.x-a.x,b.y-a.y),phi=(1+Math.sqrt(5))/2;

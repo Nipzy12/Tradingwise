@@ -1,0 +1,36 @@
+/* Tabbed drawing settings modals (Fibonacci, Long/Short position). Theme variables from tv-theme.css. */
+.dset{display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%;box-sizing:border-box}
+.dset *{box-sizing:border-box}
+.dset-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line,#2a2e39);overflow-x:auto}
+.dset-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted,#787b86);padding:8px 12px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.dset-tab.active{color:var(--text,#d1d4dc);border-bottom-color:var(--accent,#2962ff)}
+.dset-body{max-height:min(62vh,560px);overflow-y:auto;padding-right:2px}
+.dset-panel.hidden{display:none}
+.dset-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.dset-row>.dset-label{flex:0 0 132px;color:var(--muted,#787b86);font-size:12px}
+.dset-row select,.dset-row input[type=number],.dset-row input[type=text],.dset-row input[type=datetime-local]{min-width:0;flex:1 1 90px;max-width:100%}
+.dset-row input[type=color]{width:32px;height:26px;padding:0;border:1px solid var(--line,#2a2e39);border-radius:4px;background:none}
+.dset-section{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#787b86);margin:12px 0 4px}
+.dset-check{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.dset-vis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dset-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line,#2a2e39);padding-top:10px}
+.dset-footer-actions{display:flex;gap:8px}
+.dset-more{position:relative}
+.dset-more-btn{background:var(--panel2,#1e222d);color:var(--text,#d1d4dc);border:1px solid var(--line,#2a2e39);border-radius:4px;padding:4px 10px;cursor:pointer}
+.dset-more-menu{position:absolute;bottom:calc(100% + 4px);left:0;background:var(--panel,#1e222d);border:1px solid var(--line,#2a2e39);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.35);display:flex;flex-direction:column;min-width:170px;z-index:5}
+.dset-more-menu.hidden{display:none}
+.dset-more-menu button{background:none;border:0;color:var(--text,#d1d4dc);text-align:left;padding:8px 12px;cursor:pointer;font:inherit}
+.dset-more-menu button:hover{background:var(--hover,#2a2e39)}
+@media (max-width:760px){.dset-row>.dset-label{flex-basis:100%}.dset-body{max-height:60vh}}
+/* Fibonacci settings: 2-column level list (checkbox + ratio + colour), background opacity slider. */
+.fset-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:4px 0 8px}
+.fset-level{display:flex;align-items:center;gap:6px;min-width:0}
+.fset-level input[type=number]{flex:1 1 60px;min-width:0;width:100%}
+.fset-level input[type=color],.dset-row input[type=color]{flex:0 0 32px;width:32px;height:26px;min-height:26px!important;padding:0!important;border:1px solid var(--line,#2a2e39);border-radius:4px;background:none;cursor:pointer}
+.fset-level input[type=checkbox],.dset-check input[type=checkbox]{width:16px;height:16px;min-height:0!important;margin:0;flex:0 0 16px;accent-color:var(--accent,#2962ff)}
+.fset-level.extra{outline:1px dashed var(--line,#2a2e39);outline-offset:2px;border-radius:4px}
+.fset-bg input[type=range]{flex:1 1 110px;min-width:0;padding:0!important;min-height:0!important;accent-color:var(--accent,#2962ff)}
+.fset-bg output{min-width:36px;text-align:right;color:var(--muted,#787b86);font-size:12px}
+.fset-text input[type=text]{flex:1 1 120px;min-width:0}
+@media (max-width:760px){.fset-levels{gap:6px 10px}.fset-level{gap:4px}.fset-level input[type=number]{padding:4px 5px!important}}
+@media (max-width:340px){.fset-levels{grid-template-columns:minmax(0,1fr)}}

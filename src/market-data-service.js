@@ -1,3 +1,4 @@
+import {setSymbolTickSize} from './price-format.js';
 // Client-side multi-source market data for the main chart.
 // Crypto -> Binance (REST klines + browser WebSocket), forex & metals -> Deriv public WebSocket,
 // everything else or any failure -> Biquote through the existing gateway (src/market.js).
@@ -278,6 +279,12 @@ async function startGateway(ctx,gatewayId){
 // Binance: GET /api/v3/trades (latest 1000 trades) seeds the bars, then the raw @trade stream (every trade, deduped by
 // trade id) keeps building. Deriv: ticks_history style=ticks count<=5000 + subscribe; closed market = history only.
 const tickSizeCache=new Map();
+// Real price step of a crypto instrument for display precision (DOGE/SHIB/PEPE need more than 2 decimals).
+// One cached exchangeInfo request per symbol; failures are silent (display falls back to magnitude-based precision).
+export async function loadInstrumentTickSize(id,info={},{fetchFn=globalThis.fetch?.bind(globalThis),config=readConfig(),signal}={}){
+ const symbol=binanceSymbolFor(id,info);if(!symbol||!fetchFn)return null;
+ try{return await binanceTickSizeFor(symbol,{fetchFn,config,signal})}catch{return null}
+}
 export function binanceTickSize(exchangeInfo,symbol){
  const s=exchangeInfo?.symbols?.find?.(x=>x.symbol===symbol);const f=s?.filters?.find?.(x=>x.filterType==='PRICE_FILTER');
  const v=Number(f?.tickSize);return v>0?v:null;
@@ -286,7 +293,7 @@ async function binanceTickSizeFor(symbol,{fetchFn,config,signal}){
  if(tickSizeCache.has('B:'+symbol))return tickSizeCache.get('B:'+symbol);
  for(const base of rotate(config.binanceRest,memo.binanceRest)){
   try{const r=await fetchFn(base+'/api/v3/exchangeInfo?'+new URLSearchParams({symbol}),{signal,headers:{accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
-   const v=binanceTickSize(await r.json(),symbol);if(v){tickSizeCache.set('B:'+symbol,v);return v}}catch(e){if(signal?.aborted)throw e}
+   const v=binanceTickSize(await r.json(),symbol);if(v){tickSizeCache.set('B:'+symbol,v);setSymbolTickSize('BINANCE:'+symbol,v);return v}}catch(e){if(signal?.aborted)throw e}
  }
  throw Error('tickSize Binance tidak tersedia');
 }

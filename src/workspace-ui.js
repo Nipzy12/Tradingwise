@@ -14,6 +14,9 @@ import {mountDesktopDrawingToolbar} from './drawing-desktop.js';
 import {mountDrawingPalette} from './drawing-palette.js';
 import {normalizeRightPanel} from './right-panels-model.js';
 import {normalizeCalendarFilters} from './calendar-panel-model.js';
+import {applyLegacyKey,legacyFromChartSettings,normalizeChartSettings} from './chart-settings-model.js';
+import {setCurrentChartSettings} from './chart-settings-store.js';
+import {mountChartSettingsModal} from './chart-settings-ui.js';
 
 const el=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -27,14 +30,22 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  let prefs=readUiPreferences(localStorage);
  const save=()=>{prefs=writeUiPreferences(localStorage,prefs)};
  const current=(kind,id)=>hasFavorite(prefs,kind,id);
- function apply(){
-  chart.setPreferences(prefs.settings);
-  el('chartLegend')?.classList.toggle('hidden',!prefs.settings.legend);
-  document.querySelector('.chart-watermark')?.classList.toggle('hidden',!prefs.settings.watermark);
-  el('favoritesBar')?.classList.toggle('hidden',!prefs.showFavoritesBar);
-  el('chartStage')?.classList.toggle('econ-off',!prefs.showEconBadges);
+ // Chart Settings (7 categories) → chart engine + DOM. `cs` = a draft while the modal previews, else the saved settings.
+ function apply(cs=prefs.chartSettings){
+  const n=normalizeChartSettings(cs),legacy=legacyFromChartSettings(n);
+  setCurrentChartSettings(n);
+  chart.setPreferences({...legacy,cs:n});
+  el('chartLegend')?.classList.toggle('hidden',!n.statusLine.show);
+  el('favoritesBar')?.classList.toggle('hidden',!n.canvas.favoritesBar);
+  el('chartStage')?.classList.toggle('econ-off',!n.events.econ);
+  window.dispatchEvent(new CustomEvent('tw:chart-settings',{detail:n}));
   render();
  }
+ const settingsModal=mountChartSettingsModal({openModal,closeModal,toast,
+  getSettings:()=>prefs.chartSettings,getUserDefault:()=>prefs.chartSettingsDefault,
+  saveUserDefault(v){prefs.chartSettingsDefault=v;save()},
+  preview:cs=>apply(cs),commit(cs){prefs.chartSettings=normalizeChartSettings(cs);save();apply()},
+  getTheme:()=>chart.theme,getSymbol:()=>state.symbol});
  function render(){
   const button=el('symbolFavoriteBtn');
   if(button){const favorite=current('symbols',state.symbol);
@@ -130,42 +141,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
    };
   });
  }
- function chartSettingsModal(){
-  const s=prefs.settings;
-  const checks=[
-   ['grid','Tampilkan grid'],['crosshair','Crosshair'],['lastPrice','Garis harga terakhir'],
-   ['legend','OHLC dan legenda'],['watermark','Watermark Tradingwise']
-  ];
-  const boolFields=checks.map(([id,label])=>'<label><span>'+label+'</span><input data-chart-pref="'+id+'" type="checkbox" '+(s[id]?'checked':'')+'></label>').join('');
-  const html='<div class="workspace-settings">'+
-   '<h4>Tampilan chart</h4><div class="settings-group">'+boolFields+'</div>'+
-   '<h4>Skala & navigasi</h4><div class="settings-group">'+
-   '<label>Jenis skala <select data-chart-pref="priceScale"><option value="normal"'+(s.priceScale==='normal'?' selected':'')+'>Normal</option><option value="logarithmic"'+(s.priceScale==='logarithmic'?' selected':'')+'>Logaritmik</option><option value="percentage"'+(s.priceScale==='percentage'?' selected':'')+'>Persentase</option></select></label>'+
-   '<label>Lebar candle <input data-chart-pref="barSpacing" type="range" min="3" max="22" step="1" value="'+s.barSpacing+'"></label>'+
-   '<label>Offset kanan <input data-chart-pref="rightOffset" type="range" min="0" max="35" step="1" value="'+s.rightOffset+'"></label>'+
-   '</div><h4>Warna candle</h4><div class="settings-group">'+
-   '<label>Bullish <input data-chart-pref="upColor" type="color" value="'+s.upColor+'"></label>'+
-   '<label>Bearish <input data-chart-pref="downColor" type="color" value="'+s.downColor+'"></label>'+
-   '</div><h4>Workspace</h4><div class="settings-group">'+
-   '<label>Toolbar favorit <input data-ui-pref="showFavoritesBar" type="checkbox" '+(prefs.showFavoritesBar?'checked':'')+'></label>'+
-   '<label>Badge berita ekonomi <input data-ui-pref="showEconBadges" type="checkbox" '+(prefs.showEconBadges?'checked':'')+'></label>'+
-   '</div><p class="settings-note">Perubahan tersimpan otomatis di browser. Pilihan warna hanya mengubah tampilan; data OHLC tetap dari provider.</p>'+
-   '<div class="modal-actions"><button class="mini-btn" id="chartSettingsReset">Reset default</button><button class="primary-tiny" id="chartSettingsDone">Selesai</button></div></div>';
-  openModal('Chart Settings',html,root=>{
-   root.oninput=e=>{
-    const t=e.target,key=t.dataset.chartPref;
-    if(!key&&!t.dataset.uiPref)return;
-    if(key){prefs.settings[key]=t.type==='checkbox'?t.checked:t.type==='range'?Number(t.value):t.value}
-    else if(['showFavoritesBar','showEconBadges'].includes(t.dataset.uiPref))prefs[t.dataset.uiPref]=t.checked;
-    save();apply();
-   };
-   root.onchange=root.oninput;
-   root.onclick=e=>{
-    if(e.target.closest('#chartSettingsReset')){prefs.settings={...DEFAULT_UI_PREFS.settings};save();apply();chartSettingsModal()}
-    if(e.target.closest('#chartSettingsDone'))closeModal();
-   };
-  });
- }
+ function chartSettingsModal(section){settingsModal.open(typeof section==='string'?section:undefined)}
  function watchlistSettings(){
   const sort=prefs.watchlistSort;
   const html='<p class="settings-note">Urutan manual mendukung tombol naik/turun. Favorit akan tampil lebih atas jika menggunakan urutan favorit.</p>'+
@@ -242,7 +218,9 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   orderWatchlist:order,favoriteCatalog,drawingToolsModal,timeframesModal,chartSettingsModal,watchlistSettings,favoritesModal,
   setLayout,importPrefs,exportPrefs:()=>normalizeUiPreferences(prefs),
   setDrawingFavoritesVisible(value){prefs.showDrawingFavorites=Boolean(value);save();render()},
-  setChartPreference(key,value){if(key in prefs.settings){prefs.settings[key]=value;save();apply()}},
+  // Old flat keys (grid, priceScale …) still work, e.g. the mobile A/L scale buttons.
+  setChartPreference(key,value){if(key in prefs.settings){prefs.chartSettings=applyLegacyKey(prefs.chartSettings,key,value);save();apply()}},
+  get chartSettings(){return prefs.chartSettings},
   get panelCollapsed(){return prefs.panelCollapsed},
   get sidebarCollapsed(){return prefs.sidebarCollapsed},
   get rightPanel(){return prefs.rightPanel}

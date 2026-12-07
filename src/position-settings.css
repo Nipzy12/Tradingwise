@@ -1,0 +1,21 @@
+/* Long / Short position settings modal (extends drawing-settings.css). Theme variables from tv-theme.css. */
+#positionSettings .pos-unit{color:var(--muted,#787b86);font-size:12px;flex:0 0 auto}
+#positionSettings .dset-row select[data-pos="riskUnit"]{flex:0 0 72px}
+#positionSettings .pos-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 6px}
+#positionSettings .pos-pair label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:var(--muted,#787b86)}
+#positionSettings .pos-pair input{width:100%;min-width:0}
+#positionSettings .pos-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 6px;padding:8px;border:1px solid var(--line,#2a2e39);border-radius:6px;background:var(--panel2,rgba(127,127,127,.06))}
+#positionSettings .pos-summary>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+#positionSettings .pos-summary span,#positionSettings .pos-summary small{color:var(--muted,#787b86);font-size:11px}
+#positionSettings .pos-summary b{font-size:13px;color:var(--text,#d1d4dc);overflow-wrap:anywhere}
+#positionSettings .pos-summary b.pos-up{color:#089981}
+#positionSettings .pos-summary b.pos-down{color:#f23645}
+#positionSettings .pos-summary.invalid{display:block;color:#f23645;font-size:12px}
+#positionSettings .pos-summary .pos-warn{grid-column:1/-1}
+#positionSettings .pos-warn{margin:6px 0;font-size:12px;color:#e5a03a}
+#positionSettings .pos-warn .mini-btn{margin-left:6px}
+#positionSettings .pos-note{font-size:11px;line-height:1.45}
+#positionSettings .pos-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:4px 0 8px}
+#positionSettings .dset-row>.dset-label:empty{flex-basis:132px}
+@media (max-width:760px){#positionSettings .pos-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#positionSettings .dset-row>.dset-label:empty{display:none}}
+#positionSettings .dset-body{max-height:min(54vh,500px)}
