@@ -1,5 +1,7 @@
 import {renderAdvanced,NOTE_TYPES} from './drawing-advanced.js';
-import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,resolveCoordinateX,visibleOnTimeframe,MAX_DRAWINGS,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,shiftDrawing,pastedDrawing,rangeStats,fibPrices,clipLine} from './drawing-model.js';
+import {renderPosition,positionHandles} from './position-render.js';
+import {positionTick} from './position-model.js';
+import {POINT_KEYS,TOOL_CATALOG,isVariablePath,MAX_PATH_POINTS,clone,anchor,normalizeAnchor,resolveAnchor,normalizeDrawing,resolveCoordinateX,visibleOnTimeframe,MAX_DRAWINGS,normalizeStyle,normalizeRisk,normalizeLevels,seedPosition,positionStats,dragPosition,POSITION_HANDLES,normalizePositionStyle,shiftDrawing,pastedDrawing,rangeStats,fibPrices,clipLine,FIB_TYPES,fibConfig,fibLevels,fibLevelLabel} from './drawing-model.js';
 const $=id=>document.getElementById(id);
 const enc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const freehand=t=>t==='brush'||t==='highlighter';
@@ -19,6 +21,9 @@ export class DrawingLayer{
  install(){
   // touchPlacement (mobile cursor placement) may consume events before the desktop handlers run.
   for(const [event,method] of [['pointerdown','down'],['pointermove','move'],['pointerup','up']])this.svg.addEventListener(event,e=>{if(this.interceptor?.(e,method))return;this[method](e)});
+  // Hover (mouse) over a position: its stat badges show while "Selalu tampilkan statistik" is off.
+  this.svg.addEventListener('pointerover',e=>{if(e.pointerType&&e.pointerType!=='mouse')return;const id=e.target.closest?.('[data-drawing-id]')?.dataset.drawingId||null;this.setHover(id)});
+  this.svg.addEventListener('pointerout',e=>{if(e.pointerType&&e.pointerType!=='mouse')return;const next=e.relatedTarget?.closest?.('[data-drawing-id]')?.dataset.drawingId||null;this.setHover(next)});
   this.svg.addEventListener('pointercancel',e=>{if(this.interceptor?.(e,'cancel'))return;this.cancelGesture()});
   const schedule=()=>{if(this.resizeFrame)return;this.resizeFrame=requestAnimationFrame(()=>{this.resizeFrame=null;this.render()})};
   this.stage.addEventListener('pointermove',e=>{if(this.tool==='pointer'&&!this.gesture&&e.buttons)schedule()},{passive:true});
@@ -75,6 +80,7 @@ export class DrawingLayer{
  }
  setMagnet(mode){this.magnetMode=['off','weak','strong'].includes(mode)?mode:'off';this.magnet=this.magnetMode!=='off';this.syncControls()}
  cycleMagnet(){const a=['off','weak','strong'];this.setMagnet(a[(a.indexOf(this.magnetMode)+1)%a.length]);this.onToast?.('Magnet: '+this.magnetMode)}
+ setHover(id){if(id===this.hover)return;const was=this.drawings.find(d=>d.id===this.hover),now=this.drawings.find(d=>d.id===id);this.hover=id;if(position(was?.type)||position(now?.type))this.render()}
  select(id){const next=this.drawings.some(x=>x.id===id)?id:null;if(next===this.selected)return;this.selected=next;this.render();this.onSelect?.()}
  bounds(){
   const w=this.stage.clientWidth,h=this.stage.clientHeight;let scale=74,plotH=h-24;
@@ -100,8 +106,9 @@ export class DrawingLayer{
  make(type,points){
   const a=points[0],b=points[1]||a,c=points[2],item={type,a,b,c,style:normalizeStyle(type,this.templates[type]?.style),text:this.templates[type]?.text||''};
   for(let i=3;i<POINT_KEYS.length&&i<points.length;i++)item[POINT_KEYS[i]]=points[i];
-  if(position(type)){Object.assign(item,seedPosition(type,a,b,this.chart.candles));item.risk=normalizeRisk(this.templates[type]?.risk)}
+  if(position(type)){Object.assign(item,seedPosition(type,a,b,this.chart.candles));item.risk=normalizeRisk(this.templates[type]?.risk);item.pos=normalizePositionStyle(this.templates[type]?.pos)}
   if(['fibo','fibExtension'].includes(type)){item.levels=normalizeLevels(this.templates[type]?.levels,type);item.reverse=this.templates[type]?.reverse===true}
+  if(FIB_TYPES.has(type)&&this.templates[type]?.fib)item.fib=deep(this.templates[type].fib);
   if(isVariablePath(type)){item.points=points;item.a=points[0];item.b=points.at(-1);item.c=undefined}
   if(freehand(type)){item.points=points;item.a=points[0];item.b=points.at(-1)}
   return item;
@@ -148,6 +155,7 @@ export class DrawingLayer{
   if(g.mode==='edit'){
    let d=deep(g.original);
    if(isVariablePath(d.type)&&/^p\d+$/.test(g.handle||'')&&d.points[Number(g.handle.slice(1))]){const i=Number(g.handle.slice(1));d.points[i]=p;d.a=d.points[0];d.b=d.points.at(-1)}
+   else if(g.handle&&position(d.type)&&POSITION_HANDLES.includes(g.handle))d=dragPosition(d,g.handle,p,this.chart.candles,positionTick(this.chart.getSymbol?.(),d.a.price).tick);
    else if(g.handle&&POINT_KEYS.includes(g.handle)){
     d[g.handle]=p;
     if(one(d.type)&&g.handle==='a')d.b=p;
@@ -206,6 +214,9 @@ export class DrawingLayer{
   const next=normalizeDrawing({...old,...patch,id,type:old.type},this.chart.candles);if(!next)return false;
   this.remember();this.drawings=this.drawings.map(x=>x.id===id?next:x);this.changed();return true;
  }
+ // Live preview for settings modals: swap the drawing in memory and re-render, without undo entry or persistence.
+ previewEdit(id,patch){const old=this.drawings.find(x=>x.id===id);if(!old)return false;const next=normalizeDrawing({...old,...patch,id,type:old.type},this.chart.candles);if(!next)return false;this.drawings=this.drawings.map(x=>x.id===id?next:x);this.render();return true}
+ restoreEdit(original){if(!original||!this.drawings.some(x=>x.id===original.id))return false;this.drawings=this.drawings.map(x=>x.id===original.id?deep(original):x);this.render();return true}
  toggleFlag(id,key){if(!['locked','hidden'].includes(key))return;const d=this.drawings.find(x=>x.id===id);if(d)this.update(id,{[key]:!d[key]})}
  duplicate(id){const d=this.drawings.find(x=>x.id===id);if(!d)return;const copy=shiftDrawing(d,this.chart.candles,3,0);delete copy.id;copy.locked=false;copy.hidden=false;return this.add(copy)}
  // In-app clipboard (also mirrored to the system clipboard as JSON when allowed; failures are ignored).
@@ -220,7 +231,7 @@ export class DrawingLayer{
   if(id){this.clipboard=deep(this.drawings.find(x=>x.id===id));this.onToast?.('Drawing ditempel')}
   return id;
  }
- saveTemplate(d){this.templates[d.type]={style:normalizeStyle(d.type,d.style),levels:d.levels,risk:d.risk,text:d.text,reverse:d.reverse};try{localStorage.setItem('tw-drawing-templates-v1',JSON.stringify(this.templates))}catch{}}
+  saveTemplate(d){this.templates[d.type]={style:normalizeStyle(d.type,d.style),levels:d.levels,risk:d.risk,pos:d.pos,text:d.text,reverse:d.reverse,...(d.fib?{fib:deep(d.fib)}:{})};try{localStorage.setItem('tw-drawing-templates-v1',JSON.stringify(this.templates))}catch{}}
  remove(id){if(!this.drawings.some(x=>x.id===id))return;this.remember();this.drawings=this.drawings.filter(x=>x.id!==id);if(this.selected===id)this.selected=null;this.changed()}
  clear(){if(!this.drawings.length)return;this.remember();this.drawings=[];this.selected=null;this.changed()}
  undo(){if(!this.undoStack.length)return;this.redoStack.push(deep(this.drawings));this.drawings=this.undoStack.pop();this.selected=null;this.changed()}
@@ -248,11 +259,12 @@ export class DrawingLayer{
    const active=d.id&&this.selected===d.id,style=normalizeStyle(d.type,d.style),id=d.id?' data-drawing-id="'+enc(d.id)+'"':'',color=style.color,dash=style.dash==='dashed'?'7 4':style.dash==='dotted'?'2 4':'none';
    const stroke=' stroke="'+color+'" stroke-width="'+style.width+'" stroke-dasharray="'+dash+'"';
    const group=['<g'+id+'>'];
-   const line=(aa,bb,extra='',mode='segment')=>{
+   // sk: optional stroke attribute string (per-level colour / width / dash for Fibonacci levels).
+   const line=(aa,bb,extra='',mode='segment',sk=stroke)=>{
     const clipped=clipLine(aa,bb,right,bottom,mode);if(!clipped)return;const [q,r]=clipped,coords=' x1="'+n(q.x)+'" y1="'+n(q.y)+'" x2="'+n(r.x)+'" y2="'+n(r.y)+'"';
-    group.push('<line'+coords+stroke+' '+extra+' pointer-events="stroke"/><line'+coords+' stroke="transparent" stroke-width="18" pointer-events="stroke"/>');
+    group.push('<line'+coords+sk+' '+extra+' pointer-events="stroke"/><line'+coords+' stroke="transparent" stroke-width="18" pointer-events="stroke"/>');
    };
-   const label=(x,y,text,fill=color)=>group.push('<text x="'+n(x)+'" y="'+n(y)+'" font-size="11" font-family="Arial,sans-serif" fill="'+fill+'" paint-order="stroke" stroke="var(--deep,#090b0e)" stroke-width="2" pointer-events="none">'+enc(text)+'</text>');
+   const label=(x,y,text,fill=color,size=11,anchor='start')=>group.push('<text x="'+n(x)+'" y="'+n(y)+'" font-size="'+size+'"'+(anchor==='start'?'':' text-anchor="'+anchor+'"')+' font-family="Arial,sans-serif" fill="'+fill+'" paint-order="stroke" stroke="var(--deep,#090b0e)" stroke-width="2" pointer-events="none">'+enc(text)+'</text>');
    const rect=(x1,y1,x2,y2,fill=style.fill,opacity=style.opacity,edge=color)=>group.push('<rect x="'+n(Math.min(x1,x2))+'" y="'+n(Math.min(y1,y2))+'" width="'+Math.max(1,n(Math.abs(x2-x1)))+'" height="'+Math.max(1,n(Math.abs(y2-y1)))+'" fill="'+fill+'" fill-opacity="'+opacity+'" stroke="'+edge+'" stroke-width="'+style.width+'" stroke-dasharray="'+dash+'" pointer-events="all"/>');
    const t=d.type;
    if(renderAdvanced({d,a,b,c,right,bottom,line,label,rect,group,stroke,style,color,chart:this.chart,point:p=>this.point(p),n,xy,enc,round})){}
@@ -276,29 +288,34 @@ export class DrawingLayer{
     const q=c||b,dx=b.x-a.x,offset=q.y-(a.y+(Math.abs(dx)>0.01?(b.y-a.y)*(q.x-a.x)/dx:0));
     const aa={x:a.x,y:a.y+offset},bb={x:b.x,y:b.y+offset};group.push('<polygon points="'+[a,b,bb,aa].map(xy).join(' ')+'" fill="'+style.fill+'" fill-opacity="'+style.opacity+'" pointer-events="all"/>');line(a,b);line(aa,bb);line({x:a.x,y:a.y+offset/2},{x:b.x,y:b.y+offset/2},'opacity=".45"');
    }else if(t==='fibo'||t==='fibExtension'){
-    line(a,b,'opacity=".4"');if(c)line(b,c,'opacity=".4"');
+    // Fib settings (d.fib): defaults reproduce the original look; see fib-settings.js for which option applies where.
+    const cfg=fibConfig(d),sk=(col,w,ds)=>' stroke="'+col+'" stroke-width="'+w+'" stroke-dasharray="'+(ds==='dashed'?'7 4':ds==='dotted'?'2 4':'none')+'"';
+    if(cfg.trend.show){const ts=sk(cfg.trend.color||color,style.width,cfg.trend.dash||style.dash),op=cfg.trend.color?'':'opacity=".4"';line(a,b,op,'segment',ts);if(c)line(b,c,op,'segment',ts)}
     const start=t==='fibExtension'?(c?.x??b.x):Math.min(a.x,b.x),low=style.extendLeft?0:start,high=style.extend?right:Math.max(start+36,a.x,b.x,c?.x??0);
-    for(const level of fibPrices(d)){const y=this.chart.priceToCoordinate(level.price);if(y===null||!Number.isFinite(y))continue;line({x:low,y},{x:high,y},level.level===.618?'opacity="1"':'opacity=".75"');label(low+4,y-3,level.level+' ('+this.chart.formatPrice(level.price)+')')}
+    const lw=cfg.levelLine.width||style.width,ld=cfg.levelLine.dash||style.dash,fs=cfg.fontSize;
+    const rows=fibLevels(d,cfg).map(x=>({...x,y:this.chart.priceToCoordinate(x.price)})).filter(x=>x.y!==null&&Number.isFinite(x.y));
+    if(cfg.background)for(let i=1;i<rows.length;i++){const y1=rows[i-1].y,y2=rows[i].y;group.push('<rect x="'+n(Math.min(low,high))+'" y="'+n(Math.min(y1,y2))+'" width="'+n(Math.max(1,Math.abs(high-low)))+'" height="'+n(Math.max(.5,Math.abs(y2-y1)))+'" fill="'+rows[i].color+'" fill-opacity="'+cfg.bgOpacity+'" pointer-events="all"/>')}
+    const lx=cfg.labelH==='right'?high-4:cfg.labelH==='center'?(low+high)/2:low+4,anchorH=cfg.labelH==='right'?'end':cfg.labelH==='center'?'middle':'start',dy=cfg.labelV==='bottom'?fs+1:cfg.labelV==='middle'?-3-fs/2-lw:-3;
+    for(const level of rows){const y=level.y;line({x:low,y},{x:high,y},level.level===.618?'opacity="1"':'opacity=".75"','segment',sk(level.color,lw,ld));
+     const txt=fibLevelLabel(level.level,cfg.labelMode)+(cfg.showPrice?' ('+this.chart.formatPrice(level.price)+')':'');
+     if(cfg.labelV==='middle'){group.push('<text x="'+n(lx)+'" y="'+n(y)+'" dominant-baseline="middle"'+(anchorH==='start'?'':' text-anchor="'+anchorH+'"')+' font-size="'+fs+'" font-family="Arial,sans-serif" fill="'+level.color+'" paint-order="stroke" stroke="var(--deep,#090b0e)" stroke-width="3" pointer-events="none">'+enc(txt)+'</text>')}
+     else label(lx,y+dy,txt,level.color,fs,anchorH)}
+    if(cfg.showText&&d.text&&rows.length){const ys=rows.map(r=>r.y),top=Math.min(...ys),bot=Math.max(...ys),[pv,ph]=cfg.textPos.split('-'),tx=ph==='right'?high-4:ph==='center'?(low+high)/2:low+4,ty=pv==='bottom'?bot+fs+4:pv==='middle'?(top+bot)/2+fs/3:top-fs-4;label(tx,ty,d.text,color,fs+1,ph==='right'?'end':ph==='center'?'middle':'start')}
    }else if(t==='text'||t==='priceLabel'){
     const txt=t==='priceLabel'?this.chart.formatPrice(d.a.price):d.text||'Note';group.push('<text x="'+n(a.x+5)+'" y="'+n(a.y-4)+'" fill="'+color+'" font-size="13" font-weight="600" pointer-events="all">'+enc(txt)+'</text>');
    }else if(freehand(t)){
     const points=(d.points||[d.a,d.b]).map(p=>this.point(p)).filter(Boolean),coords=points.map(xy).join(' ');
     group.push('<polyline points="'+coords+'" fill="none" stroke="'+color+'" stroke-width="'+style.width+'" stroke-opacity="'+(t==='highlighter'?Math.max(.08,style.opacity):1)+'" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/><polyline points="'+coords+'" fill="none" stroke="transparent" stroke-width="'+Math.max(style.width,16)+'" pointer-events="stroke"/>');
    }else if(position(t)){
-    const stats=positionStats(d);if(c&&stats){const start=Math.min(a.x,b.x),end=Math.max(a.x+12,b.x,a.x);
-     rect(start,a.y,end,b.y,'#089981',.23,'#089981');rect(start,a.y,end,c.y,'#f23645',.23,'#f23645');line({x:start,y:a.y},{x:end,y:a.y});
-     label(start+4,b.y+(t==='long'?13:-4),'TP '+this.chart.formatPrice(d.b.price)+' · '+round(stats.rewardPercent)+'% · +'+round(stats.targetPnL),'#58d5b8');
-     label(start+4,c.y+(t==='long'?-4:13),'SL '+this.chart.formatPrice(d.c.price)+' · '+round(stats.riskPercent)+'% · '+round(stats.stopPnL),'#ff8d9b');
-     label(start+4,a.y-4,'Entry '+this.chart.formatPrice(d.a.price)+' · RR '+stats.rr.toFixed(2)+' · Qty '+round(stats.qty));
-    }
+    renderPosition({d,a,b,c,right,bottom,style,group,showStats:!d.id||active||this.hover===d.id||normalizePositionStyle(d.pos).alwaysStats,chart:this.chart,symbol:this.chart.getSymbol?.(),n,enc,dash});
    }else if(t==='priceRange'||t==='dateRange'){
     const q=rangeStats(d,this.chart.candles);
     if(t==='priceRange'){rect(a.x,a.y,Math.abs(b.x-a.x)<24?a.x+24:b.x,b.y);label(a.x+4,Math.min(a.y,b.y)-4,round(q.diff)+' ('+round(q.percent)+'%)')}
     else{rect(a.x,0,b.x,bottom);label(Math.min(a.x,b.x)+4,20,q.bars+' bars · '+round(q.seconds/60)+' min')}
    }
    if(active&&!this.lockAll&&!d.locked&&!freehand(t)&&this.tool==='pointer'){
-    const handles=isVariablePath(t)?d.points.map((p,i)=>['p'+i,this.point(p)]).filter(([,q])=>q):one(t)?[['a',a]]:POINT_KEYS.filter(key=>d[key]).map(key=>[key,this.point(d[key])]).filter(([,q])=>q);
-    for(const [key,q] of handles){if(this.touchUi)group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="11" fill="transparent" stroke="#2962ff" stroke-width="2.5" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="24" fill="transparent" data-handle="'+key+'" pointer-events="all"/>');else group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="5" fill="#11141b" stroke="#b8cdff" stroke-width="2" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="12" fill="transparent" data-handle="'+key+'" pointer-events="all"/>')}
+    const handles=position(t)&&c?positionHandles(a,b,c):isVariablePath(t)?d.points.map((p,i)=>['p'+i,this.point(p)]).filter(([,q])=>q):one(t)?[['a',a]]:POINT_KEYS.filter(key=>d[key]).map(key=>[key,this.point(d[key])]).filter(([,q])=>q);
+    for(const [key,q] of handles){if(this.touchUi)group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="11" fill="transparent" stroke="#2962ff" stroke-width="2.5" data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="24" fill="transparent" data-handle="'+key+'" pointer-events="all"/>');else group.push('<circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="5" '+(position(t)?'fill="#2962ff" stroke="#ffffff" stroke-width="1.5"':'fill="#11141b" stroke="#b8cdff" stroke-width="2"')+(position(t)&&key==='end'?' style="cursor:ew-resize"':position(t)?' style="cursor:ns-resize"':'')+' data-handle="'+key+'" pointer-events="all"/><circle cx="'+n(q.x)+'" cy="'+n(q.y)+'" r="12" fill="transparent" data-handle="'+key+'" pointer-events="all"/>')}
    }
    group.push('</g>');parts.push(...group);
   }

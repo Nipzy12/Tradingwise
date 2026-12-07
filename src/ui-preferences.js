@@ -6,6 +6,7 @@ import {DEFAULT_LAYOUT_SYNC,normalizeChartLayout,normalizeLayoutSync} from './ch
 import {TOOL_IDS} from './drawing-model.js';
 import {normalizeRightPanel,DEFAULT_RIGHT_PANEL} from './right-panels-model.js';
 import {normalizeCalendarFilters,DEFAULT_CAL_FILTERS} from './calendar-panel-model.js';
+import {normalizeChartSettings,migrateLegacySettings,legacyFromChartSettings} from './chart-settings-model.js';
 import {normalizeTf,normalizeTfList,normalizeCustomList,normalizeCollapsed,DEFAULT_PINNED,MAX_PINNED,BUILTIN_TIMEFRAMES} from './timeframes.js';
 // Indicator favourites: legacy ids (ema9 …), catalog ids (supertrend …) and custom ids (custom-…).
 const INDICATOR_ID_RE=/^[a-z][a-z0-9-]{0,47}$/;
@@ -36,7 +37,9 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  dataSource:'auto',
  calendarFilters:DEFAULT_CAL_FILTERS,
  customTimeframes:[],
- tfCollapsed:[]
+ tfCollapsed:[],
+ chartSettings:null,
+ chartSettingsDefault:null
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -53,6 +56,15 @@ export function normalizeUiPreferences(input={}){
  const settings=raw.settings&&typeof raw.settings==='object'?raw.settings:{};
  const defaults=DEFAULT_UI_PREFS;
  const pick=(name,valid,max)=>name in favorites?safeList(favorites[name],valid,max):[...defaults.favorites[name]];
+ const out=normalizeLegacy(raw,favorites,settings,defaults,pick);
+ // Chart Settings (7 categories). Saved structure wins; older saves are migrated from the flat settings once.
+ const cs=raw.chartSettings&&typeof raw.chartSettings==='object'?normalizeChartSettings(raw.chartSettings):migrateLegacySettings(out.settings,{showEconBadges:out.showEconBadges,showFavoritesBar:out.showFavoritesBar});
+ out.chartSettings=cs;out.chartSettingsDefault=raw.chartSettingsDefault&&typeof raw.chartSettingsDefault==='object'?normalizeChartSettings(raw.chartSettingsDefault):null;
+ // The flat shape stays in sync for chart.js, multi-chart panels and the canvas fallback.
+ out.settings=legacyFromChartSettings(cs);out.showEconBadges=cs.events.econ;out.showFavoritesBar=cs.canvas.favoritesBar;
+ return out;
+}
+function normalizeLegacy(raw,favorites,settings,defaults,pick){
  return {
   favorites:{
    symbols:pick('symbols',x=>symbolPattern.test(x),80),

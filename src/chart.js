@@ -1,20 +1,24 @@
+import {lwPriceFormat} from './price-format.js';
 import {displayNum} from './market.js';
 import {displayCandles,toSeriesData} from './chart-display.js';
 import {normalizeChartType,isTimeBased,deriveParams,seriesData,derivedItems,withAlpha} from './chart-types.js';
 import {OverlayPrimitive,hlcBandDrawer,kagiDrawer,pnfDrawer,footprintDrawer,svpDrawer,tpoDrawer} from './chart-primitives.js';
 import {initialVisibleBars} from './mobile-shell-model.js';
 import {StudyRenderer} from './indicator-chart.js';
+import {chartOptionsFromSettings,candleOptionsFromSettings,precisionDecimals,priceFormatFor,formatFixed,formatCrosshair,formatTickMark,normalizeChartSettings} from './chart-settings-model.js';
 const $=id=>document.getElementById(id);
 const themes={dark:{background:'#131722',grid:'#1e222d',minor:'#191d28',text:'#b2b5be',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#2a2e39',label:'#363a45'},light:{background:'#ffffff',grid:'#f0f3fa',minor:'#f5f7fb',text:'#131722',up:'#089981',down:'#f23645',line:'#2962ff',cursor:'#9598a1',border:'#e0e3eb',label:'#131722'}};
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const two=n=>String(n).padStart(2,'0');
 // Crosshair time label, same layout as the Lightweight Charts default ("07 Dec '26 10:15"), plus seconds when needed.
-function crossLabel(t,seconds){
+function crossLabel(t,seconds,cs){
+ if(cs)return formatCrosshair(t,cs,{seconds});
  if(typeof t!=='number'||!Number.isFinite(t))return '—';const d=new Date(t*1000);
  return two(d.getUTCDate())+' '+MONTHS[d.getUTCMonth()]+" '"+two(d.getUTCFullYear()%100)+' '+two(d.getUTCHours())+':'+two(d.getUTCMinutes())+(seconds?':'+two(d.getUTCSeconds()):'');
 }
 // Axis tick label for synthetic (tick / range) axes from the bar's real time.
-function tickLabel(t){
+function tickLabel(t,type,cs){
+ if(cs)return formatTickMark(t,4,cs);
  if(typeof t!=='number'||!Number.isFinite(t))return '';const d=new Date(t*1000);
  // LWC picks the tick type from the synthetic time (2001…), so it is meaningless here: always show the real clock time.
  return two(d.getUTCHours())+':'+two(d.getUTCMinutes())+':'+two(d.getUTCSeconds());
@@ -53,7 +57,9 @@ export class ChartEngine{
  // Small status line for derived / estimated chart types (box size, "perkiraan").
  setNotice(text){let el=this.noticeEl;if(!el&&text){el=this.noticeEl=document.createElement('div');el.className='chart-type-notice';el.setAttribute('role','status');this.stage.appendChild(el)}if(!el)return;el.textContent=text||'';el.classList.toggle('hidden',!text)}
  setPriceDisplay(display){this.priceDisplay=display;this.engine.setPriceDisplay?.();}
- formatPrice(value){const n=Number(value);if(!Number.isFinite(n))return '–';return this.priceDisplay?this.priceDisplay.format(n):displayNum(n,this.getSymbol())}
+ // Chart Settings → Presisi overrides the instrument precision everywhere chart.formatPrice is used.
+ get precisionOverride(){return this.preferences.cs?precisionDecimals(this.preferences.cs):null}
+ formatPrice(value){const n=Number(value);if(!Number.isFinite(n))return '–';const d=this.precisionOverride;if(d!==null)return formatFixed(n,d);return this.priceDisplay?this.priceDisplay.format(n):displayNum(n,this.getSymbol())}
  autoScale(){this.engine.autoScale?.();}
  // Paper-trading entry / SL / TP levels. Lightweight Charts only; the offline canvas fallback skips them.
  setPriceMarkers(markers){this.markers=Array.isArray(markers)?markers:[];this.engine.setPriceMarkers?.(this.markers)}
@@ -80,14 +86,15 @@ class LWChart{
   this.setTimeAxis();
   this.main=this.chart.addSeries(L.CandlestickSeries,{upColor:t.up,downColor:t.down,borderVisible:false,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:true});
   this.chart.subscribeCrosshairMove(p=>{if(!p?.time){this.outer.onMove?.(null);return}const bar=this.outer.candles.find(c=>c.time===p.time);this.outer.onMove?.(bar||null)});
-  this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{this.onRangeType(range);this.onVisible?.(range)});
+  this.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{this.onRangeType(range);this.lockRatio(range);this.onVisible?.(range)});
   this.chart.timeScale().subscribeSizeChange(()=>this.onSize?.());
  }
  setTimeAxis(){
   const o=this.outer;
-  this.chart?.applyOptions({timeScale:{secondsVisible:Boolean(o.secondsAxis||o.syntheticAxis),tickMarkFormatter:(t,type)=>o.syntheticAxis?tickLabel(o.realTimeOf(t),type):null},localization:{timeFormatter:t=>crossLabel(o.syntheticAxis?o.realTimeOf(t):t,Boolean(o.secondsAxis||o.syntheticAxis))}});
+  const cs=()=>o.preferences.cs||null;
+  this.chart?.applyOptions({timeScale:{secondsVisible:Boolean(o.secondsAxis||o.syntheticAxis),tickMarkFormatter:(t,type)=>o.syntheticAxis?tickLabel(o.realTimeOf(t),type,cs()):cs()?formatTickMark(t,type,cs()):null},localization:{timeFormatter:t=>crossLabel(o.syntheticAxis?o.realTimeOf(t):t,Boolean(o.secondsAxis||o.syntheticAxis),cs())}});
  }
- colors(){const p=this.outer.preferences,t=themes[this.outer.theme];return {up:p.upColor||t.up,down:p.downColor||t.down,text:t.text,accent:'#2962ff',poc:'#f7a600'}}
+ colors(){const p=this.outer.preferences,t=themes[this.outer.theme],c=p.cs?.symbol;return {up:c?c.bodyUp:p.upColor||t.up,down:c?c.bodyDown:p.downColor||t.down,text:t.text,accent:'#2962ff',poc:'#f7a600'}}
  // Box / range size for derived types: fixed per symbol+interval+type so live ticks do not rebuild every brick.
  ensureParams(candles,force=false){
   const type=this.outer.type;if(isTimeBased(type)){this.params={};this.paramsKey='';this.outer.setNotice?.(typeNotice(type));return}
@@ -100,6 +107,8 @@ class LWChart{
  setCandles(candles,fit){
   this.ensureParams(candles,fit);this.refreshItems(candles);
   this.main.setData(this.data(candles));this.onRangeType(null,true);this.overlay?.update();
+  // Per-instrument precision (2 / 3 / 5 decimals or tick-derived) on the price axis; only re-applied when it changes.
+  if(!this.outer.priceDisplay){const f=this.priceFormat(),key=f.precision+':'+f.minMove;if(key!==this.priceFormatKey){this.priceFormatKey=key;this.setPriceDisplay()}}
   if(fit)this.fit();
  }
  prependCandles(candles,added){
@@ -127,11 +136,12 @@ class LWChart{
   if(!this.studies)this.studies=new StudyRenderer(this);
   this.priceSeries=this.priceSeries||[];
   this.studies.render(this.outer.studyLines||[],this.outer.studyOverlays||[],isTimeBased(this.outer.type));
+  this.applyStudyScale();
  }
  setPriceMarkers(markers){
   for(const line of this.markerLines||[]){try{this.main.removePriceLine(line)}catch{}}
   const colors={entry:'#2962ff',sl:'#f23645',tp:'#089981'};
-  this.markerLines=(markers||[]).filter(m=>Number.isFinite(m.price)).map(m=>{try{return this.main.createPriceLine({price:m.price,color:colors[m.kind]||'#787b86',lineWidth:1,lineStyle:m.kind==='entry'?2:1,axisLabelVisible:true,title:m.title||''})}catch{return null}}).filter(Boolean);
+  this.markerLines=(markers||[]).filter(m=>Number.isFinite(m.price)).map(m=>{try{return this.main.createPriceLine({price:m.price,color:colors[m.kind]||'#787b86',lineWidth:1,lineStyle:m.kind==='entry'?2:1,lineVisible:m.lineVisible!==false,axisLabelVisible:true,title:m.title||''})}catch{return null}}).filter(Boolean);
  }
  // Autoscale for carrier line series whose drawing (band / Kagi / P&F) extends beyond the plotted close value.
  autoscaleFromItems(){
@@ -141,12 +151,12 @@ class LWChart{
  }
  seriesFor(type){
   const L=window.LightweightCharts,{up,down}=this.colors(),line='#2962ff';
-  const candle={upColor:up,downColor:down,borderVisible:false,wickUpColor:up,wickDownColor:down};
+  const cs=this.outer.preferences.cs,candle=cs?candleOptionsFromSettings(cs):{upColor:up,downColor:down,borderVisible:false,wickUpColor:up,wickDownColor:down};
   switch(type){
    case 'bars':return [L.BarSeries,{upColor:up,downColor:down,openVisible:true,thinBars:true}];
    case 'highlow':return [L.BarSeries,{upColor:up,downColor:down,openVisible:false,thinBars:false}];
    case 'hollow':return [L.CandlestickSeries,{upColor:'rgba(0,0,0,0)',downColor:down,borderVisible:true,borderUpColor:up,borderDownColor:down,wickUpColor:up,wickDownColor:down}];
-   case 'volcandles':return [L.CandlestickSeries,{...candle,borderVisible:false}];
+   case 'volcandles':return [L.CandlestickSeries,{...candle,upColor:up,downColor:down,borderVisible:false}];
    case 'footprint':return [L.CandlestickSeries,{...candle,upColor:withAlpha(up,.28),downColor:withAlpha(down,.28),wickUpColor:withAlpha(up,.5),wickDownColor:withAlpha(down,.5)}];
    case 'tpo':return [L.CandlestickSeries,{...candle,upColor:withAlpha(up,.22),downColor:withAlpha(down,.22),wickUpColor:withAlpha(up,.35),wickDownColor:withAlpha(down,.35)}];
    case 'line':return [L.LineSeries,{color:line,lineWidth:2}];
@@ -197,18 +207,43 @@ class LWChart{
   // After setPreferences (it re-applies bar spacing), so brick charts open fitted to their own item count.
   if(!timeBased||!wasTime)this.showLast(initialVisibleBars(this.stage.clientWidth,window.matchMedia('(max-width:760px)').matches),true);
   else if(range&&this.outer.candles.length)this.chart.timeScale().setVisibleLogicalRange(range);
-  if(this.outer.priceDisplay)this.setPriceDisplay();
+  this.setPriceDisplay();
  }
  setTheme(theme){const t=themes[theme];this.chart.applyOptions({layout:{background:{type:'solid',color:t.background},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},rightPriceScale:{borderColor:t.border},timeScale:{borderColor:t.border},crosshair:{vertLine:{color:t.cursor,labelBackgroundColor:t.label},horzLine:{color:t.cursor,labelBackgroundColor:t.label}}});this.overlay?.update();this.studies?.refresh();}
- setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});
+ setPreferences(p){const t=themes[this.outer.theme],L=window.LightweightCharts;if(p.cs)return this.applyChartSettings(p);this.chart.applyOptions({grid:{vertLines:{visible:p.grid,color:t.grid},horzLines:{visible:p.grid,color:t.grid}},crosshair:{vertLine:{visible:p.crosshair},horzLine:{visible:p.crosshair}},timeScale:{barSpacing:p.barSpacing,rightOffset:p.rightOffset},rightPriceScale:{mode:({normal:L.PriceScaleMode?.Normal??0,logarithmic:L.PriceScaleMode?.Logarithmic??1,percentage:L.PriceScaleMode?.Percentage??2})[p.priceScale]??0}});
   // Colour options of the active type follow the bullish / bearish preference; per-bar colours are rebuilt.
   const [,options]=this.seriesFor(this.outer.type),keep={};for(const k of Object.keys(options))if(/color/i.test(k))keep[k]=options[k];
   this.main.applyOptions({priceLineVisible:p.lastPrice,lastValueVisible:p.lastPrice,...keep});
   if(['volcandles','columns'].includes(this.outer.type)&&this.outer.candles.length)this.main.setData(this.data(this.outer.candles));
   this.overlay?.update();}
- priceFormat(){return this.outer.priceDisplay?{type:'custom',minMove:0.00000001,formatter:v=>this.outer.formatPrice(v)}:{type:'price',precision:2,minMove:0.01}}
+ // Full Chart Settings (src/chart-settings-model.js): layout, grid, crosshair, scales, candle parts, lines, placement.
+ applyChartSettings(p){
+  const cs=normalizeChartSettings(p.cs),theme=this.outer.theme;
+  this.chart.applyOptions(chartOptionsFromSettings(cs,theme));
+  const [,options]=this.seriesFor(this.outer.type),keep={};for(const k of Object.keys(options))if(/color|Visible$/i.test(k)&&k!=='priceLineVisible'&&k!=='lastValueVisible')keep[k]=options[k];
+  const sc=cs.scales,line=sc.symbolLineColor?{priceLineColor:sc.symbolLineColor}:{priceLineColor:''};
+  this.main.applyOptions({priceLineVisible:sc.symbolLine,lastValueVisible:sc.symbolLine,...line,...keep,priceScaleId:sc.placement==='left'?'left':'right'});
+  this.applyStudyScale(cs);
+  if(['volcandles','columns'].includes(this.outer.type)&&this.outer.candles.length)this.main.setData(this.data(this.outer.candles));
+  this.setPriceDisplay();
+  this.setTimeAxis();if(!cs.scales.lockRatio)this.lockRatio(null);else this.lockRatio(this.chart.timeScale().getVisibleLogicalRange());
+ }
+ // Skala harga → "Kunci rasio harga ke batang": price span per visible bar stays constant while zooming horizontally.
+ lockRatio(range){
+  const sc=this.outer.preferences.cs?.scales;if(!sc?.lockRatio||!range){if(this.ratio){this.ratio=null;try{this.chart.priceScale(this.priceScaleSide()).applyOptions({autoScale:true})}catch{}}return}
+  const ps=this.chart.priceScale(this.priceScaleSide()),vr=ps.getVisibleRange?.(),bars=range.to-range.from;if(!vr||!(bars>0))return;
+  if(!this.ratio||this.ratioMode!==sc.scaleMode){this.ratio=(vr.to-vr.from)/bars;this.ratioMode=sc.scaleMode;ps.applyOptions({autoScale:false});return}
+  const span=this.ratio*bars,mid=(vr.from+vr.to)/2;if(Math.abs(span-(vr.to-vr.from))<1e-12)return;try{ps.setVisibleRange({from:mid-span/2,to:mid+span/2})}catch{}
+ }
+ // Indicator series follow the price-scale side and the "Indikator dan finansial" label toggle.
+ applyStudyScale(cs=this.outer.preferences.cs){
+  if(!cs||!this.studies?.entries)return;const n=normalizeChartSettings(cs),side=n.scales.placement==='left'?'left':'right';
+  for(const e of this.studies.entries.values()){if(e.pane==='volume')continue;const s=e.series;try{if(s.__twLast===undefined)s.__twLast=s.options().lastValueVisible;s.applyOptions({priceScaleId:side,lastValueVisible:Boolean(s.__twLast)&&n.scales.indicatorLabels})}catch{}}
+ }
+ priceFormat(){const d=this.outer.precisionOverride;if(d!==null)return priceFormatFor(d);return this.outer.priceDisplay?{type:'custom',minMove:0.00000001,formatter:v=>this.outer.formatPrice(v)}:lwPriceFormat(this.outer.getSymbol?.(),this.outer.candles.at(-1)?.close)}
  setPriceDisplay(){const format=this.priceFormat();this.main.applyOptions({priceFormat:format});for(const s of this.priceSeries||[])s.applyOptions({priceFormat:format});}
- autoScale(){this.chart.priceScale('right').applyOptions({autoScale:true})}
+ priceScaleSide(){return this.outer.preferences.cs?.scales?.placement==='left'?'left':'right'}
+ autoScale(){this.chart.priceScale(this.priceScaleSide()).applyOptions({autoScale:true})}
  coordinateToLogical(x){return this.chart.timeScale().coordinateToLogical(x)}
  // v5 returns 0 for fractional logical indexes: interpolate between the neighbouring whole bars instead.
  logicalToCoordinate(i){const ts=this.chart.timeScale();if(!Number.isFinite(i)||Number.isInteger(i))return ts.logicalToCoordinate(i);const lo=Math.floor(i),x0=ts.logicalToCoordinate(lo),x1=ts.logicalToCoordinate(lo+1);return x0===null||x1===null?null:x0+(x1-x0)*(i-lo)}

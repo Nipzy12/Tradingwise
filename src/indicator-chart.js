@@ -79,7 +79,7 @@ export class StudyRenderer{
   if(line.kind==='histogram'){def=L.HistogramSeries;opts={...base,color:line.color,base:0}}
   if(line.pane==='volume'){opts.priceScaleId='volume';opts.priceFormat={type:'volume'}}
   else if(line.format==='volume')opts.priceFormat={type:'volume'};
-  else if(line.pane==='main'){if(this.lw.outer.priceDisplay)opts.priceFormat=this.lw.priceFormat()}
+  else if(line.pane==='main'){opts.priceFormat=this.lw.priceFormat()}
   else{const p=Number.isInteger(line.precision)?line.precision:autoPrecision(line.values);opts.priceFormat={type:'price',precision:p,minMove:10**-p}}
   return [def,opts];
  }

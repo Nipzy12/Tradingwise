@@ -1,3 +1,4 @@
+import {displaySymbolPrice} from './price-format.js';
 import {ctraderSymbols,ctraderCandles,pollCtrader} from './ctrader.js';
 import {bucketStart} from './timeframes.js';
 import {binanceSearch,binanceCandles,binanceTickers,binanceSocket,binanceHotlists} from './binance-direct.js';
@@ -19,7 +20,7 @@ export async function hydrateMarketInfo(ids){
  return wanted.filter(id=>metaCache.has(id)).length;
 }
 export function storeMarketInfo(items){for(const x of items){if(!x?.id)continue;const symbol=x.symbol||x.id.split(':')[1],icon=symbol.startsWith('BTC')?'₿':symbol.startsWith('ETH')?'Ξ':symbol.startsWith('XAU')?'Au':symbol.startsWith('EUR')?'€':symbol.slice(0,1);metaCache.set(x.id,{...x,icon})}}
-export function displayNum(v,id){if(!Number.isFinite(Number(v)))return '–';const n=Number(v),symbol=marketInfo(id).symbol;const precision=/^(EUR|GBP|AUD|NZD|USD|CAD|CHF|JPY)/.test(symbol)&&n<10?5:n<1?6:n<10?4:n<100?3:2;return n.toLocaleString('en-US',{minimumFractionDigits:precision,maximumFractionDigits:precision})}
+export function displayNum(v,id){if(!Number.isFinite(Number(v)))return '–';const info=marketInfo(id),digits=Number.isInteger(info?.digits)?info.digits:undefined;return displaySymbolPrice(Number(v),id,digits)}
 const readJson=async (url,{signal}={})=>{const response=await fetch(url,{signal,cache:'no-store',headers:{accept:'application/json'}});const payload=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(payload.error||`Backend HTTP ${response.status}`),{status:response.status});return payload};
 export async function searchSymbols({provider='ALL',q='',limit=70,offset=0,signal}={}){
  const prefixed=/^(BINANCE|BIQUOTE):(.+)$/i.exec(q.trim());if(prefixed&&(provider==='ALL'||provider===prefixed[1].toUpperCase())){provider=prefixed[1].toUpperCase();q=prefixed[2].trim()}

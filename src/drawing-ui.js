@@ -1,18 +1,25 @@
+import {openFibSettings} from './fib-settings.js';
+import {openPositionSettings} from './position-settings.js';
+import {inputPrice,fmtNum} from './price-format.js';
 import {POINT_KEYS,TOOL_CATALOG,isVariablePath,clone,normalizeStyle,normalizeDrawing,normalizeRisk,normalizeLevels,positionStats} from './drawing-model.js';
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const isPosition=t=>t==='long'||t==='short';
 const isBrush=t=>t==='brush'||t==='highlighter';
 const tf=t=>{if(!Number.isFinite(t))return '';const d=new Date(t*1000);return Number.isFinite(d.getTime())?d.toISOString().slice(0,19):''};
-const summary=d=>{const s=positionStats(d);return s?'RR 1:'+s.rr.toFixed(2)+' · Risk '+s.budget.toFixed(2)+' · Qty/lot '+s.qty.toLocaleString('en-US',{maximumFractionDigits:8})+' · TP P/L '+s.targetPnL.toFixed(2)+' · SL P/L '+s.stopPnL.toFixed(2)+' · Saldo TP '+s.targetBalance.toFixed(2)+' · Saldo SL '+s.stopBalance.toFixed(2):'Posisi tidak valid: TP dan SL harus di sisi berlawanan dari entry.'};
-export function openDrawingProperties(layer,id,{openModal,closeModal,toast}){
+const summary=d=>{const s=positionStats(d);return s?'RR 1:'+fmtNum(s.rr)+' · Risk '+s.budget.toFixed(2)+' · Qty/lot '+s.qty.toLocaleString('en-US',{maximumFractionDigits:8})+' · TP P/L '+s.targetPnL.toFixed(2)+' · SL P/L '+s.stopPnL.toFixed(2)+' · Saldo TP '+s.targetBalance.toFixed(2)+' · Saldo SL '+s.stopBalance.toFixed(2):'Posisi tidak valid: TP dan SL harus di sisi berlawanan dari entry.'};
+export function openDrawingProperties(layer,id,ctx){
+ const {openModal,closeModal,toast}=ctx;
  const live=layer.drawings.find(x=>x.id===id);if(!live)return;
+ // Dedicated tabbed modals first (Fibonacci, Long/Short); the generic properties form below covers every other tool.
+ if(openFibSettings(layer,id,ctx)||openPositionSettings(layer,id,ctx))return;
+ const sym=layer.chart?.getSymbol?.();
  const d=clone(live),s=normalizeStyle(d.type,d.style),risk=normalizeRisk(d.risk),t=d.type;
  const field=(title,key,value,extra='')=>'<label><span>'+title+'</span><input data-setting="'+key+'" value="'+esc(value)+'" '+extra+'></label>';
  const checkbox=(title,key,value)=>'<label><span>'+title+'</span><input data-setting="'+key+'" type="checkbox" '+(value?'checked':'')+'></label>';
  const coords=isVariablePath(t)?d.points.map((p,i)=>['p'+i,p]):POINT_KEYS.filter(k=>d[k]&&(TOOL_CATALOG[t].points!==1||k==='a')).map(k=>[k,d[k]]);
  const points=isBrush(t)?'<p class="settings-note">Brush bisa digeser sebagai satu objek.</p>':coords.map(([k,p],i)=>{
    const name=isPosition(t)?({a:'Entry',b:'Take profit',c:'Stop loss'})[k]:'Titik '+(i+1);
-   return '<div class="drawing-coordinate"><strong>'+name+'</strong>'+field('Harga asli','price-'+k,p.price,'type="number" step="any" required')+field('Waktu (UTC)','time-'+k,tf(p.time),'type="datetime-local" step="1" required')+'</div>';
+   return '<div class="drawing-coordinate"><strong>'+name+'</strong>'+field('Harga asli','price-'+k,inputPrice(p.price,sym),'type="number" step="any" required')+field('Waktu (UTC)','time-'+k,tf(p.time),'type="datetime-local" step="1" required')+'</div>';
  }).join('');
  const fib=['fibo','fibExtension'].includes(t)?'<div class="drawing-form-section"><h4>Fibonacci</h4>'+field('Level (pisahkan koma)','levels',normalizeLevels(d.levels,t).join(', '))+checkbox('Reverse level','reverse',d.reverse)+checkbox('Extend left','extendLeft',s.extendLeft)+'</div>':'';
  const rr=isPosition(t)?'<div class="drawing-form-section"><h4>Risk / Reward</h4>'+field('Saldo (quote asli)','balance',risk.balance,'type="number" min="0" step="any"')+field('Risk (%)','riskPercent',risk.percent,'type="number" min="0" max="100" step="any"')+field('Contract size (unit/lot)','contract',risk.contract,'type="number" min="0.00000001" step="any"')+'<div class="drawing-risk-summary" id="drawingRiskSummary">'+esc(summary(d))+'</div><p class="settings-note">Saldo/risk dalam mata uang quote asli. Ukuran lot adalah estimasi tanpa spread, fee, margin, dan batas lot broker. Contract size harus disesuaikan instrumen/broker.</p></div>':'';
@@ -27,7 +34,7 @@ export function openDrawingProperties(layer,id,{openModal,closeModal,toast}){
    const result=clone(d);result.style=normalizeStyle(t,{color:val('color'),fill:val('fill'),width:Number(val('width')),opacity:Number(val('opacity')),dash:val('dash'),extend:checked('extend'),extendLeft:checked('extendLeft')});
    result.text=val('text')||'';result.locked=checked('locked');result.hidden=checked('hidden');
    for(const [k,p] of coords)if(el('price-'+k)){
-    const price=Number(val('price-'+k)),time=val('time-'+k)===tf(p.time)?p.time:Date.parse(val('time-'+k)+'Z')/1000;
+    const raw=val('price-'+k),price=raw===inputPrice(p.price,sym)?p.price:Number(raw),time=val('time-'+k)===tf(p.time)?p.time:Date.parse(val('time-'+k)+'Z')/1000;
     if(!Number.isFinite(price)||!Number.isFinite(time))throw Error('Koordinat harga/waktu tidak valid');
     const next={...p,price,time};if(isVariablePath(t))result.points[Number(k.slice(1))]=next;else result[k]=next;
    }

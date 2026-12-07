@@ -26,7 +26,7 @@ test('UI module imports are present and no fake chart data is introduced',()=>{
  assert.match(app,/ui\.favoriteCatalog\(q\)/);
  assert.match(app,/ui\.watchlistSettings/);
  assert.match(ui,/export function mountWorkspaceUI/);
- assert.match(ui,/chart\.setPreferences\(prefs\.settings\)/);
+ assert.match(ui,/chart\.setPreferences\(\{\.\.\.legacy,cs:n\}\)/); // Chart Settings v2: flat keys + full settings
  assert.match(chart,/setPreferences\(prefs\)/);
  assert.doesNotMatch(ui,/accessToken|refreshToken|client_secret/i);
 });

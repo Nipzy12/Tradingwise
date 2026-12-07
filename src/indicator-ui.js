@@ -22,11 +22,13 @@ export function mountIndicatorUI({root,getState,dispatch,openModal,closeModal,to
  });
  function renderOpenState(){root.querySelectorAll('[data-ind-row]').forEach(r=>r.classList.toggle('show-actions',open.has(r.dataset.indRow)))}
  // rows: [{instanceId,label,color,hidden,error,values:[{v,color}],adapter}]
+ // Title (direct text) and inputs (span) split so Chart Settings → Baris status can hide either one.
+ const nameHtml=r=>{const t=String(r.title||''),l=String(r.label||'');if(t&&l.startsWith(t)&&l.length>t.length)return esc(t)+'<span class="ind-inputs">'+esc(l.slice(t.length))+'</span>';return esc(l)};
  function renderLegend(rows){
-  const key=rows.map(r=>[r.instanceId,r.label,r.color,r.hidden?1:0,r.error?1:0].join('|')).join(';');
+  const key=rows.map(r=>[r.instanceId,r.title||'',r.label,r.color,r.hidden?1:0,r.error?1:0].join('|')).join(';');
   if(key!==structure){structure=key;
    root.innerHTML=rows.map(r=>'<div class="ind-row indicator-chip'+(r.hidden?' is-hidden':'')+(r.error?' has-error':'')+'" data-ind-row="'+esc(r.instanceId)+'" role="group" aria-label="'+esc(r.label)+'">'+
-    '<span class="chip-dot" style="background:'+esc(r.color)+'"></span><span class="ind-name" title="'+esc(r.error||r.label)+'">'+esc(r.label)+'</span><span class="ind-values"></span>'+
+    '<span class="chip-dot" style="background:'+esc(r.color)+'"></span><span class="ind-name" title="'+esc(r.error||r.label)+'">'+nameHtml(r)+'</span><span class="ind-values"></span>'+
     '<span class="ind-actions">'+LEGEND_ACTIONS.map(a=>'<button type="button" class="ind-act ind-act-'+a.id+'" data-ind-action="'+a.id+'" title="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'" aria-label="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'">'+(a.id==='toggle'?(r.hidden?ICON.eyeoff:ICON.eye):ICON[a.icon])+'</button>').join('')+'</span></div>').join('');
    for(const id of [...open])if(!rows.some(r=>r.instanceId===id))open.delete(id);renderOpenState();
   }

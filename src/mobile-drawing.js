@@ -2,6 +2,8 @@
 // floating settings toolbar for the selected drawing. Desktop (mouse) shares the floating settings toolbar,
 // the selection axis highlights and a hover crosshair with price/time labels; cursor placement stays mobile-only.
 import {TOOL_CATALOG,POINT_KEYS,isVariablePath,anchor,normalizeStyle,stepSeconds,visibleOnTimeframe} from './drawing-model.js';
+import {normalizePositionStyle} from './position-model.js';
+import {positionBox} from './position-render.js';
 import {autoDetect,flipPatch,canFlip,NON_TIME_MESSAGE} from './auto-detect.js';
 import {normalizeTf,shortLabel,isSyntheticTf} from './timeframes.js';
 import {placementPlan,placementStatus,moveCursor,isTap,snapToBar,selectionControls,moreMenu,LINE_WIDTHS,LINE_DASHES,SWATCHES,TAP_SLOP,normalizeBarPosition,barRatio,barFromRatio,defaultBarPosition,clampBar,formatAxisTime,EXTEND_LEFT_TOOLS} from './mobile-drawing-model.js';
@@ -139,8 +141,20 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
    axisTime(parts,c.x,formatAxisTime(c.anchor.time,clock()),b,'#363a45','#ffffff');
    for(const p of layer.pending?.anchors||[]){const q=layer.point(p);if(q)parts.push('<circle cx="'+r1(q.x)+'" cy="'+r1(q.y)+'" r="4" fill="'+ACCENT+'"/>')}
   }else if(!layer.hidden){
-   const d=selected();
-   if(d&&!d.hidden){
+   const hov=layer.tool==='pointer'&&layer.hover?layer.drawings.find(x=>x.id===layer.hover&&(x.type==='long'||x.type==='short')):null,d=selected()||hov;
+   if(d&&!d.hidden&&(d.type==='long'||d.type==='short')){
+    // Position: TP (target colour), entry (grey) and SL (stop colour) price labels + tinted zones on the price axis.
+    const pos=normalizePositionStyle(d.pos),qa=layer.point(d.a),qb=layer.point(d.b),qc=layer.point(d.c);
+    if(qa&&qb&&qc&&visibleOnTimeframe(d,layer.getTimeframe?.())){
+     const {start,end}=positionBox(qa,qb),clip=y=>Math.max(0,Math.min(b.bottom,y));
+     if(pos.priceLabels){
+      for(const [q,fill] of [[qb,pos.targetColor],[qc,pos.stopColor]]){const y0=clip(Math.min(qa.y,q.y)),y1=clip(Math.max(qa.y,q.y));if(y1-y0>1)parts.push('<rect data-pos-axis-zone x="'+r1(b.right)+'" y="'+r1(y0)+'" width="'+r1(b.w-b.right)+'" height="'+r1(y1-y0)+'" fill="'+fill+'" fill-opacity=".22"/>')}
+      for(const [q,price,fill,kind] of [[qb,d.b.price,pos.targetColor,'tp'],[qa,d.a.price,'#787b86','entry'],[qc,d.c.price,pos.stopColor,'sl']])if(q.y>=0&&q.y<=b.bottom){parts.push('<g data-pos-axis="'+kind+'">');axisPrice(parts,q.y,chart.formatPrice(price),b,fill,'#ffffff');parts.push('</g>')}
+     }
+     const x0=Math.max(0,start),x1=Math.min(b.right,end);if(x1-x0>1)parts.push('<rect x="'+r1(x0)+'" y="'+r1(b.bottom)+'" width="'+r1(x1-x0)+'" height="'+r1(b.h-b.bottom)+'" fill="'+ACCENT+'" fill-opacity=".28"/>');
+     if(selected()===d)for(const [x,t] of [[start,d.a.time],[end,d.b.time]])if(x>=0&&x<=b.right)axisTime(parts,x,formatAxisTime(t,clock()),b,ACCENT,'#ffffff');
+    }
+   }else if(d&&!d.hidden){
     const pts=anchorsOf(d);
     if(pts.length){
      const ys=pts.map(x=>x.q.y),xs=pts.map(x=>x.q.x),y0=Math.min(...ys),y1=Math.max(...ys),x0=Math.min(...xs),x1=Math.max(...xs);
@@ -194,7 +208,8 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  const stageBox=()=>({w:stage.clientWidth,h:stage.clientHeight});
  const prefKey=()=>mobile()?'mobileDrawBar':'desktopDrawBar'; // separate remembered positions per layout
  const barBox=()=>({w:bar.offsetWidth||300,h:bar.offsetHeight||44});
- function boxOf(d){const pts=anchorsOf(d);if(!pts.length)return null;const xs=pts.map(x=>x.q.x),ys=pts.map(x=>x.q.y);return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)}}
+ function boxOf(d){const pts=anchorsOf(d);if(!pts.length)return null;const xs=pts.map(x=>x.q.x),ys=pts.map(x=>x.q.y);const pad=d.type==='long'||d.type==='short'?normalizePositionStyle(d.pos).fontSize*1.35+16:0; // keep the toolbar clear of the TP / SL stat badges
+ return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys)-pad,bottom:Math.max(...ys)+pad}}
  function placeBar(pos){bar.style.left=r1(pos.left)+'px';bar.style.top=r1(pos.top)+'px'}
  function controlMarkup(d){
   const s=normalizeStyle(d.type,d.style),dash=dashArray(s.dash);
