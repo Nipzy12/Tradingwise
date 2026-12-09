@@ -40,6 +40,12 @@ import {anchor as drawAnchor,logicalAt,timeAt} from './drawing-model.js';
 import {mountReplay} from './replay-ui.js';
 import {loadInstrumentTickSize,startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,MAX_HISTORY_BARS,historyAlign,tfAvailability} from './market-data-service.js';
 import {hybridStorage} from './hybrid-storage.js';
+import {compactCalendarCard} from './calendar-mobile-model.js';
+import {groupWatchlist,WATCHLIST_GROUP_MAP,watchlistBaseCodes,normalizeCollapsedGroups,toggleCollapsedGroup} from './watchlist-model.js';
+import {filterNewsItems} from './news-reader-model.js';
+import {mountNewsReader} from './news-reader-ui.js';
+import {readAppSettings,writeAppSettings,resolveTheme} from './app-settings-model.js';
+import {LAYOUTS_KEY} from './signal-layouts.js';
 import {runSignalEngine,normalizeSignalSettings,SIGNAL_METHODS,evaluateOutcome,microBacktest,wrBadge,closedCandles} from './signal-engine.js';
 import {createLayoutStore,enterSignalSnapshot,purgeDueSignalLayouts,signalLayoutExpiry,purgeCountdownText,SIGNAL_LAYOUT_NAME} from './signal-layouts.js';
 import {SignalOverlay} from './signal-overlay.js';
@@ -52,9 +58,11 @@ const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>
 const safeLoad=()=>{try{return JSON.parse(localStorage.getItem('lumavun-supercharts-workspace')||'{}')}catch{return {}}};
 const persist=()=>{try{localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify(exportState()))}catch{}};
 const old=safeLoad();
+// Tahap 5 — "Ingat chart terakhir": bila toggle mati, simbol/timeframe kembali ke default.
+const rememberLastChart=readAppSettings(localStorage).chart.rememberLastChart;
 // Indicator instances ({instanceId, indicatorId, inputs, styles, hidden}) + user scripts; old `enabled` ids are migrated.
 const indInit=migrateIndicatorState(old);
-const state={symbol:legacyId(old.symbol)||(location.hostname.endsWith('.vercel.app')?'BIQUOTE:XAUUSD':'BINANCE:BTCUSDT'),tf:normalizeTf(old.tf)||'1d',type:CHART_TYPES.includes(old.type)?old.type:'candles',theme:old.theme||'dark',watchlist:Array.isArray(old.watchlist)?old.watchlist.map(legacyId).filter(Boolean):defaultWatchlist,enabled:enabledIds(indInit.instances),indicators:indInit.instances,customScripts:indInit.customScripts,editorTarget:old.editorTarget&&typeof old.editorTarget==='object'?{indicatorId:String(old.editorTarget.indicatorId||'').slice(0,60),custom:!!old.editorTarget.custom,name:String(old.editorTarget.name||'').slice(0,80)}:null,smcSettings:smcSettings(old.smcSettings),pineCode:typeof old.pineCode==='string'?old.pineCode:EXAMPLE,drawings:migrateDrawingStore(typeof old.drawings==='object'&&old.drawings?old.drawings:{}).store,alerts:Array.isArray(old.alerts)?old.alerts:[],paper:normalizeAccount(old.paper,old.positions),source:'loading',wsStatus:'disconnected',marketState:'unknown',aggregated:false,lastRenderAt:0,marketNote:'',candles:[],fullCandles:[],custom:[],rightView:'watchlist',panel:'pine',replay:false,replayIndex:0,replayTimer:null,cancelSocket:null,reqId:0,compareSymbol:null,compareSeries:null,loading:false};
+const state={symbol:rememberLastChart?(legacyId(old.symbol)||(location.hostname.endsWith('.vercel.app')?'BIQUOTE:XAUUSD':'BINANCE:BTCUSDT')):(location.hostname.endsWith('.vercel.app')?'BIQUOTE:XAUUSD':'BINANCE:BTCUSDT'),tf:rememberLastChart?(normalizeTf(old.tf)||'1d'):'1d',type:CHART_TYPES.includes(old.type)?old.type:'candles',theme:old.theme||'dark',watchlist:Array.isArray(old.watchlist)?old.watchlist.map(legacyId).filter(Boolean):defaultWatchlist,enabled:enabledIds(indInit.instances),indicators:indInit.instances,customScripts:indInit.customScripts,editorTarget:old.editorTarget&&typeof old.editorTarget==='object'?{indicatorId:String(old.editorTarget.indicatorId||'').slice(0,60),custom:!!old.editorTarget.custom,name:String(old.editorTarget.name||'').slice(0,80)}:null,smcSettings:smcSettings(old.smcSettings),pineCode:typeof old.pineCode==='string'?old.pineCode:EXAMPLE,drawings:migrateDrawingStore(typeof old.drawings==='object'&&old.drawings?old.drawings:{}).store,alerts:Array.isArray(old.alerts)?old.alerts:[],paper:normalizeAccount(old.paper,old.positions),source:'loading',wsStatus:'disconnected',marketState:'unknown',aggregated:false,lastRenderAt:0,marketNote:'',candles:[],fullCandles:[],custom:[],rightView:'watchlist',panel:'pine',replay:false,replayIndex:0,replayTimer:null,cancelSocket:null,reqId:0,compareSymbol:null,compareSeries:null,loading:false};
 setUserPrecisionScope(state.symbol); // Chart Settings "Presisi" applies to the chart symbol only (src/price-format.js)
 // Tahap 1 — Hybrid storage: cache candle ditulis ke IndexedDB (write-through) di loadMarket;
 // Auto-Prune berjalan berkala untuk candle simbol/timeframe yang sudah tidak aktif.
@@ -97,7 +105,10 @@ function toastSave(){persist();toast('Workspace tersimpan di perangkat ini','suc
 let multi=null;let replay=null; // multi-chart layout (src/multi-chart.js), mounted in boot()
 const chart=new ChartEngine($('chartStage'),{getSymbol:()=>state.symbol,onMove:bar=>showLegend(bar||state.candles.at(-1)),tfSeconds:()=>tfSeconds(state.tf)||60});
 const drawingLayer=new DrawingLayer(chart,{getKey:()=>drawingKey(),getTimeframe:()=>state.tf,onChange:()=>{if(drawingLayer.ready){state.drawings[drawingKey()]=drawingLayer.drawings;persist()}renderObjects()},onToast:msg=>toast(msg)});
-const ui=mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability:tf=>tfAvail(tf),isMobile:()=>isMobileLayout()});
+const ui=mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability:tf=>tfAvail(tf),isMobile:()=>isMobileLayout(),
+ // Tahap 5 — menu ••• watchlist: peringatan pada daftar & berita berdasarkan daftar pantau.
+ onWatchlistAlert:()=>newAlertModal(),
+ onWatchlistNews:()=>{newsWatchlistOnly=true;setRight('news',true);void loadNewsPanel(true)}});
 const indUI=mountIndicatorUI({root:$('indicatorChips'),getState:()=>state,dispatch:(a,id)=>indicatorAction(a,id),openModal:(...a)=>openModal(...a),closeModal:()=>closeModal(),toast,prefs:()=>ui.exportPrefs(),toggleFavorite:id=>{const favs=ui.exportPrefs().favorites.indicators;const legacy=favs.filter(f=>f!==id&&LEGACY_IDS[f]?.indicatorId===id);if(legacy.length)legacy.forEach(f=>ui.toggleFavorite('indicators',f));else ui.toggleFavorite('indicators',id)},isMobile:()=>isMobileLayout()});
 const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper:{account:()=>state.paper,priceOf:symbol=>paperPrice(symbol),summary:()=>accountSummary(state.paper,paperPrice),open:order=>paperOpen(order),close:id=>paperClose(id),reset:()=>paperReset(),format:(n,symbol)=>displayNum(n,symbol),
  placePending:order=>placePendingOrder(state.paper,order,paperPrice),
@@ -120,7 +131,30 @@ const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,
   countdown:sig=>{const lay=layoutStore.getByName(SIGNAL_LAYOUT_NAME);if(!lay||lay.data?.signalId!==sig.id)return '';const exp=signalLayoutExpiry(lay.data);return exp?purgeCountdownText(exp,Date.now()):''},
   openLayoutManager:()=>layoutManagerModal(),
   methods:SIGNAL_METHODS,
- }});
+ },
+ // Tahap 5 — Menu & Pengaturan mobile.
+ notificationHistory:()=>notifications.list(),
+ markNotificationsRead:()=>notifications.markAllRead(),
+ openNewsReader:(items,index)=>newsReader.openReader(items,index),
+ applyRoomSync:({symbol,tf})=>{if(symbol&&symbol!==state.symbol)updateSymbol(symbol);if(tf&&tf!==state.tf)updateTF(tf)},
+ setAppTheme:themeId=>setAppThemePreference(themeId),
+ getAppSettings:()=>readAppSettings(localStorage),
+ saveAppSettings:settings=>writeAppSettings(localStorage,settings),
+ getProfileStats:async()=>{
+  let journal=[],signals=[];
+  try{journal=await hybrid.listJournal(500)}catch{}
+  try{signals=await hybrid.listSignals(null,500)}catch{}
+  const stats=journalStats(journal);
+  let layouts=0;try{layouts=Object.keys(JSON.parse(localStorage.getItem(LAYOUTS_KEY)||'{}')).length}catch{}
+  return {journal:journal.length,journalWinRate:Math.round(stats.winRate),signals:signals.length,layouts};
+ },
+ exportWorkspace,
+ shareApp:async()=>{
+  const data={title:'Tradingwise',text:'Tradingwise — workspace charting oleh LUMAVUN',url:location.href};
+  try{if(navigator.share){await navigator.share(data);return true}throw new Error('no-share')}
+  catch{try{await navigator.clipboard.writeText(location.href);toast('Tautan aplikasi disalin','success');return true}catch{toast('Tidak bisa membagikan di perangkat ini','error');return false}}
+ },
+});
 drawingLayer.onSelect=renderObjects;
 drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeModal,toast});
 // Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
@@ -450,20 +484,41 @@ function setBuySellVisible(on){ui.setTradingControls?.(on?'buysell':'hidden');sy
 function updateTF(input){const tf=normalizeTf(input);if(!tf)return;rememberLeftEdge(tf);if(!tfAvail(tf).ok&&!(multi&&multi.layout!=='1'&&multi.active>0))return toast(shortLabel(tf)+': '+tfAvail(tf).reason,'error');if(multi?.route('interval',tf)||state.tf===tf)return;if(drawingLayer.ready)state.drawings[drawingKey()]=drawingLayer.drawings;state.tf=tf;state.compareSeries=null;state.compareSymbol=null;loadMarket()}
 async function refreshTickers(){try{const tickers=await fetchTickers(state.watchlist);for(const row of tickers){cache[row.symbol]={...cache[row.symbol],last:row.last,change:row.change,marketState:row.marketState,stale:row.stale,source:row.source};if(row.symbol===state.symbol&&state.marketState!==row.marketState){state.marketState=row.marketState;renderHeader();renderDetails()}}renderWatchlist()}catch(e){console.warn('Watchlist provider:',e.message)}}
 function priceDecimals(v,id){const t=displayNum(v,id),dot=t.indexOf('.');return dot<0?0:t.length-dot-1}
+// Tahap 5 — grup watchlist lipat (disimpan lokal).
+const WATCH_GROUPS_KEY='tradingwise-watchlist-groups-v1';
+let collapsedGroups=(()=>{try{return normalizeCollapsedGroups(JSON.parse(localStorage.getItem(WATCH_GROUPS_KEY)||'[]'))}catch{return []}})();
+function saveCollapsedGroups(){try{localStorage.setItem(WATCH_GROUPS_KEY,JSON.stringify(collapsedGroups))}catch{}}
 function renderWatchlist(){
  const root=$('watchRows'),active=ui.orderWatchlist(state.watchlist,cache),old=new Map([...root.querySelectorAll('[data-symbol]')].map(x=>[x.dataset.symbol,x]));
+ // Header grup Tahap 5 dihapus dulu agar diff baris berbasis indeks tetap benar.
+ root.querySelectorAll('[data-watch-group]').forEach(h=>h.remove());
+ const groupOf=id=>groupWatchlist([id],marketInfo)[0]?.id||'other';
  for(let i=0;i<active.length;i++){
   const id=active[i],info=marketInfo(id),p=cache[id]||{},change=Number.isFinite(p.change)?p.change:null,closed=p.marketState==='closed',stale=p.stale,pinned=ui.hasFavorite('symbols',id);
-  let row=old.get(id);if(!row){row=document.createElement('div');row.dataset.symbol=id;row.setAttribute('role','button');row.tabIndex=0;row.innerHTML='<div class="sym"><button class="favorite-inline" type="button" aria-label="Favorit" title="Favorit"></button><span class="sym-coin"></span><span class="sym-text"><span class="watch-symbol-name"></span><small></small></span></div><span class="right watch-price"></span><span class="right chg-abs"></span><span class="right chg"></span>';row.querySelector('button').dataset.watchStar=id}
-  old.delete(id);row.className='watch-row'+(id===state.symbol?' selected':'');row.dataset.provider=info.provider;row.dataset.favorite=String(pinned);row.title=info.provider+(closed?' · CLOSED':stale?' · STALE':'');
+  let row=old.get(id);if(!row){row=document.createElement('div');row.dataset.symbol=id;row.setAttribute('role','button');row.tabIndex=0;row.innerHTML='<div class="sym"><span class="wl-flag" title=""></span><button class="favorite-inline" type="button" aria-label="Favorit" title="Favorit"></button><span class="sym-coin"></span><span class="sym-text"><span class="watch-symbol-name"></span><small></small></span></div><span class="right watch-price"></span><span class="right chg-abs"></span><span class="right chg"></span>';row.querySelector('button').dataset.watchStar=id}
+  old.delete(id);row.className='watch-row'+(id===state.symbol?' selected':'');row.style.display='';row.dataset.provider=info.provider;row.dataset.favorite=String(pinned);row.dataset.watchGroup=groupOf(id);row.title=info.provider+(closed?' · CLOSED':stale?' · STALE':'');
+  const group=WATCHLIST_GROUP_MAP[row.dataset.watchGroup]||WATCHLIST_GROUP_MAP.other;
+  const flag=row.querySelector('.wl-flag');flag.style.setProperty('--flag',group.flag);flag.title='Grup '+group.label;
   const star=row.querySelector('.favorite-inline');star.classList.toggle('is-favorite',pinned);star.textContent=pinned?'★':'☆';star.setAttribute('aria-pressed',String(pinned));
   row.querySelector('.sym-coin').textContent=info.icon||'•';row.querySelector('.watch-symbol-name').textContent=info.symbol||id;row.querySelector('.sym-text small').textContent=(info.name&&info.name!==info.symbol?info.name+' · ':'')+info.provider+(closed?' · CLOSED':stale?' · STALE':'');
-  row.querySelector('.watch-price').textContent=Number.isFinite(p.last)?displayNum(p.last,id):'–';const chg=row.querySelector('.chg');chg.className='right chg '+(change===null||closed?'':change>=0?'up':'down');chg.textContent=change===null||closed?'–':pct(change);
+  row.querySelector('.watch-price').innerHTML=Number.isFinite(p.last)?esc(displayNum(p.last,id))+'<span class="watch-pip" title="Harga real-time · presisi Tahap 1">◐</span>':'–';const chg=row.querySelector('.chg');chg.className='right chg '+(change===null||closed?'':change>=0?'up':'down');chg.textContent=change===null||closed?'–':pct(change);
   let chgAbs=row.querySelector('.chg-abs');if(!chgAbs){chgAbs=document.createElement('span');chg.before(chgAbs)}const absChange=change!==null&&!closed&&Number.isFinite(p.last)&&change>-100?p.last-p.last/(1+change/100):null;chgAbs.className='right chg-abs '+(absChange===null?'':absChange>=0?'up':'down');chgAbs.textContent=absChange===null?'–':(absChange>0?'+':absChange<0?'−':'')+Math.abs(absChange).toLocaleString('en-US',{minimumFractionDigits:priceDecimals(p.last,id),maximumFractionDigits:priceDecimals(p.last,id)});
   if(root.children[i]!==row)root.insertBefore(row,root.children[i]||null);
  }
  for(const row of old.values())row.remove();
- root.onclick=e=>{const row=e.target.closest('.watch-row');if(!row)return;const star=e.target.closest('[data-watch-star]');if(star){ui.toggleFavorite('symbols',star.dataset.watchStar);return}updateSymbol(row.dataset.symbol);if(isMobileLayout())mobile.showChart()};
+ // Header grup lipat Tahap 5 (Commodity / Crypto / FX / Lainnya).
+ for(const group of groupWatchlist(active,marketInfo)){
+  const firstId=group.items[0],firstRow=root.querySelector('[data-symbol="'+CSS.escape(firstId)+'"]');
+  if(!firstRow)continue;
+  const collapsed=collapsedGroups.includes(group.id);
+  const header=document.createElement('div');
+  header.className='watch-group-header';header.dataset.watchGroup=group.id;header.setAttribute('role','button');header.tabIndex=0;
+  header.setAttribute('aria-expanded',String(!collapsed));
+  header.innerHTML='<span class="wl-flag" style="--flag:'+group.flag+'"></span><strong>'+esc(group.label)+'</strong><span class="wl-group-count">'+group.items.length+'</span><span class="wl-caret">'+(collapsed?'▸':'▾')+'</span>';
+  firstRow.before(header);
+  if(collapsed)for(const id of group.items){const r=root.querySelector('[data-symbol="'+CSS.escape(id)+'"]');if(r)r.style.display='none'}
+ }
+ root.onclick=e=>{const gh=e.target.closest('[data-watch-group]');if(gh){collapsedGroups=toggleCollapsedGroup(collapsedGroups,gh.dataset.watchGroup);saveCollapsedGroups();renderWatchlist();return}const row=e.target.closest('.watch-row');if(!row)return;const star=e.target.closest('[data-watch-star]');if(star){ui.toggleFavorite('symbols',star.dataset.watchStar);return}updateSymbol(row.dataset.symbol);if(isMobileLayout())mobile.showChart()};
  root.onkeydown=e=>{if(e.target.matches('.watch-row')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}};
  mobile.updateWatchCount();
 }
@@ -502,12 +557,39 @@ function renderCalendarPanel(){const root=$('calendarRows'),meta=$('calendarMeta
 function calendarFilters(){return normalizeCalendarFilters(ui.exportPrefs().calendarFilters)}
 function syncCalendarFilters(){const f=calendarFilters();document.querySelectorAll('[data-cal-impact]').forEach(b=>{const on=b.dataset.calImpact===f.impact;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});document.querySelectorAll('[data-cal-currency]').forEach(b=>{const on=b.dataset.calCurrency===f.currency;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))})}
 function setCalendarFilters(patch){ui.setLayout('calendarFilters',{...calendarFilters(),...patch});syncCalendarFilters();renderCalendarPanel()}
-// One event card: meta row (time, currency, impact), title (2 lines max), Aktual/Proyeksi/Sebelumnya boxes.
-function calendarCard(e,id,nowSec){const tier=impactTier(e.impact),when=formatCalendarWhen(e.time),cur=String(e.currency||e.country||'–').toUpperCase(),tone=actualTone(e),act=actualText(e,nowSec),label=impactLabel(e.impact);const box=(k,v,cls)=>'<div class="cal-val"><span>'+k+'</span><b'+(cls?' class="'+cls+'"':'')+'>'+esc(v)+'</b></div>';return '<div class="cal-card cal-'+tier+(e.time<nowSec-3600?' cal-past':'')+'"'+(id?' id="'+id+'"':'')+' title="'+esc(e.title)+'">'+'<div class="cal-meta"><span class="cal-when"><span class="cal-time">'+esc(e.tentative?'Tentatif':when.time)+'</span><span class="cal-cur">'+esc(cur)+'</span></span>'+'<span class="cal-impact" title="Dampak '+esc(label)+'"><span class="cal-bars" aria-hidden="true"><i></i><i></i><i></i></span>'+esc(label)+'</span></div>'+'<div class="cal-title">'+esc(e.title)+'</div>'+'<div class="cal-values">'+box('Aktual',act,act==='Segera'||act==='–'?'cal-pending':tone==='better'?'cal-better':tone==='worse'?'cal-worse':'')+box('Proyeksi',valueText(e.forecast))+box('Sebelumnya',valueText(e.previous))+'</div></div>'}
+// One event card — Tahap 5: layout padat 3 baris tanpa header kolom berulang.
+// Baris 1: jam + strip warna impact + kode mata uang + badge status dinamis.
+// Baris 2: judul event tebal. Baris 3: Akt • Prak • Sblm sejajar 1 baris.
+// Badge Good/Bad hanya bila aktual benar-benar ada (lihat calendar-mobile-model).
+// One event card — Tahap 5: layout padat 3 baris tanpa header kolom berulang.
+// Baris 1: jam + strip warna impact + kode mata uang + badge status dinamis.
+// Baris 2: judul event tebal. Baris 3: Akt • Prak • Sblm sejajar 1 baris.
+// Badge Good/Bad hanya bila aktual benar-benar ada (lihat calendar-mobile-model).
+function calendarCard(e,id,nowSec){const tier=impactTier(e.impact),c=compactCalendarCard(e,nowSec),badge=c.badge,toneCls=badge.kind==='good'?'cal-better':badge.kind==='bad'?'cal-worse':'';return '<div class="cal-card cal-'+tier+(c.past?' cal-past':'')+'"'+(id?' id="'+id+'"':'')+' title="'+esc(e.title)+'">'+'<div class="cal-row1"><span class="cal-time">'+esc(e.tentative?'Tentatif':c.time)+'</span><span class="cal-strip" aria-hidden="true"></span><span class="cal-cur">'+esc(c.currency)+'</span><span class="cal-badge cal-badge-'+badge.kind+'">'+esc(badge.label)+'</span></div>'+'<div class="cal-title">'+esc(c.title)+'</div>'+'<div class="cal-row3"><span>Akt: <b class="'+toneCls+'">'+esc(c.actual)+'</b></span><span>Prak: <b>'+esc(c.forecast)+'</b></span><span>Sblm: <b>'+esc(c.previous)+'</b></span></div></div>'}
 // Desktop news panel: same /api/news data as mobile Jelajahi, rendered with the existing calendar/object row styles.
 const newsPanel={data:null,loading:false,error:'',status:0,at:0,timer:null};
+let newsWatchlistOnly=false,lastNewsItems=[];
+// Tahap 5 — In-App Reader: klik berita membuka artikel di dalam aplikasi.
+const newsReader=mountNewsReader({openModal,closeModal,toast,onOpenSymbol:code=>openSymbolFromCode(code)});
+async function openSymbolFromCode(code){
+ const clean=String(code||'').toUpperCase().replace(/[^A-Z]/g,'');
+ const fromWatchlist=state.watchlist.find(x=>String(marketInfo(x).symbol||'').toUpperCase().replace(/[^A-Z]/g,'').startsWith(clean));
+ if(fromWatchlist){updateSymbol(fromWatchlist);return}
+ try{
+  const data=await searchSymbols({provider:'ALL',q:clean,limit:5});
+  const hit=(data.items||[]).find(x=>String(x.symbol||'').toUpperCase().includes(clean));
+  if(hit){updateSymbol(hit.id);return}
+ }catch{}
+ toast('Simbol '+clean+' tidak ditemukan di katalog','error');
+}
 async function loadNewsPanel(force=false){if(newsPanel.loading)return;if(!force&&newsPanel.data&&Date.now()-newsPanel.at<60000){renderNewsPanel();return}newsPanel.loading=true;newsPanel.error='';renderNewsPanel();try{newsPanel.data=await fetchNews({limit:60,refresh:force});newsPanel.status=200;newsPanel.at=Date.now()}catch(e){newsPanel.error=e.message||'Berita tidak tersedia';newsPanel.status=Number(e.status)||0}finally{newsPanel.loading=false;renderNewsPanel()}clearTimeout(newsPanel.timer);newsPanel.timer=setTimeout(()=>{if(state.rightView==='news'&&!$('rightbar').classList.contains('shrunk'))void loadNewsPanel()},300000)}
-function renderNewsPanel(){const root=$('newsRows'),meta=$('newsMeta');if(!root)return;const d=newsPanel.data,off=!d&&(newsPanel.status===503||newsPanel.status===404);$('newsEmpty').classList.toggle('hidden',!off);root.classList.toggle('hidden',off);meta.textContent=newsPanel.loading&&!d?'Memuat…':d?('Update '+new Date(d.updatedAt*1000).toLocaleTimeString('en-GB',{hour12:false,hour:'2-digit',minute:'2-digit'})+(d.stale?' · cache lama':'')):'–';if(off)return;if(newsPanel.error&&!d){root.innerHTML='<div class="side-info">Berita tidak tersedia: '+esc(newsPanel.error)+'</div>';return}if(!d){root.innerHTML='<div class="side-info">Memuat berita pasar…</div>';return}root.innerHTML=(d.items||[]).map(n=>{const url=n.url||n.link;return '<div class="object-item" role="link" tabindex="0" data-news-url="'+esc(url)+'" title="'+esc(n.summary||n.title)+'"><div><strong>'+esc(n.title)+'</strong><small>'+esc(formatNewsMeta(n.published,n.source,{category:n.category}))+'</small></div></div>'}).join('')||'<div class="side-info">Belum ada berita dari sumber RSS.</div>'}
+function renderNewsPanel(){const root=$('newsRows'),meta=$('newsMeta');if(!root)return;const d=newsPanel.data,off=!d&&(newsPanel.status===503||newsPanel.status===404);$('newsEmpty').classList.toggle('hidden',!off);root.classList.toggle('hidden',off);meta.textContent=newsPanel.loading&&!d?'Memuat…':d?('Update '+new Date(d.updatedAt*1000).toLocaleTimeString('en-GB',{hour12:false,hour:'2-digit',minute:'2-digit'})+(d.stale?' · cache lama':'')):'–';if(off)return;if(newsPanel.error&&!d){root.innerHTML='<div class="side-info">Berita tidak tersedia: '+esc(newsPanel.error)+'</div>';return}if(!d){root.innerHTML='<div class="side-info">Memuat berita pasar…</div>';return}
+ // Tahap 5 — "Berita berdasarkan daftar pantau": filter feed nyata ke simbol watchlist.
+ const codes=watchlistBaseCodes(state.watchlist,marketInfo);
+ const items=newsWatchlistOnly?filterNewsItems(d.items||[],{category:'watchlist',watchlistCodes:codes}):(d.items||[]);
+ lastNewsItems=items;
+ root.innerHTML=(newsWatchlistOnly?'<button type="button" class="news-filter-chip" data-news-clear-filter>🔍 Daftar Pantau ('+codes.join(', ')+') · klik untuk hapus filter</button>':'')
+  +items.map((n,i)=>{return '<div class="object-item" role="link" tabindex="0" data-news-index="'+i+'" title="'+esc(n.summary||n.title)+'"><div><strong>'+esc(n.title)+'</strong><small>'+esc(formatNewsMeta(n.published,n.source,{category:n.category}))+'</small></div></div>'}).join('')||'<div class="side-info">Belum ada berita dari sumber RSS.</div>'}
 function openNewsUrl(url){if(/^https?:\/\//i.test(url||''))window.open(url,'_blank','noopener,noreferrer')}
 async function loadHotlists(force=false){if(hotlist.loading)return;if(!force&&hotlist.data&&hotlist.data.quote===hotlist.quote&&Date.now()/1000-hotlist.data.updatedAt<55){renderHotlists();return}hotlist.loading=true;hotlist.error='';renderHotlists();try{hotlist.data=await fetchHotlists({quote:hotlist.quote,limit:25})}catch(e){hotlist.error=e.message||'Hotlist tidak tersedia'}finally{hotlist.loading=false;renderHotlists()}clearTimeout(hotlist.timer);hotlist.timer=setTimeout(()=>{if(state.rightView==='hotlists'&&!$('rightbar').classList.contains('shrunk'))void loadHotlists(true)},60000)}
 function renderHotlists(){const root=$('hotlistRows'),meta=$('hotlistMeta');if(!root)return;document.querySelectorAll('[data-hotlist]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.hotlist===hotlist.kind)));const d=hotlist.data&&hotlist.data.quote===hotlist.quote?hotlist.data:null;meta.textContent=hotlist.loading&&!d?'Memuat…':d?('Update '+new Date(d.updatedAt*1000).toLocaleTimeString('en-GB',{hour12:false,hour:'2-digit',minute:'2-digit'})+(d.stale?' · cache lama':'')):'–';if(hotlist.error&&!d){root.innerHTML='<div class="side-info">Hotlist tidak tersedia: '+esc(hotlist.error)+'</div>';return}if(!d){root.innerHTML='<div class="side-info">Memuat statistik 24 jam Binance…</div>';return}const rows=d[hotlist.kind]||[];root.innerHTML=rows.map((x,i)=>'<div class="hotlist-row'+(x.id===state.symbol?' active':'')+'" role="button" tabindex="0" data-hot-symbol="'+esc(x.id)+'" title="Buka '+esc(x.symbol)+'"><div class="hot-sym"><span class="hot-rank">'+(i+1)+'</span><span class="hot-base">'+esc(x.base)+'</span></div><span class="num">'+esc(displayNum(x.last,x.id))+'</span><span class="num '+(x.change>=0?'up':'down')+'">'+esc(pct(x.change))+'</span><span class="num muted">'+esc(compactVolume(x.quoteVolume))+'</span></div>').join('')||'<div class="side-info">Tidak ada pasangan yang memenuhi syarat untuk '+esc(hotlist.quote)+'.</div>'}
@@ -776,12 +858,12 @@ function toggleRightSidebar(){const sidebar=$('rightbar');sidebar.classList.togg
 function installEvents(){
  $('menuBtn').onclick=menuModal;$('infoBtn').onclick=infoModal;$('symbolBtn').onclick=()=>searchModal();$('addSymbolBtn').onclick=()=>state.rightView==='alerts'?newAlertModal():searchModal('add');$('compareBtn').onclick=compareModal;
  $('tfGroup').addEventListener('click',e=>{const b=e.target.closest('[data-tf]');if(b)updateTF(b.dataset.tf)});$('indicatorsBtn').onclick=indicatorsModal;$('alertBtn').onclick=newAlertModal;$('sideNewAlert').onclick=newAlertModal;$('sideTestWebhook').onclick=async()=>{try{await alertAPI('test',{method:'POST',body:{}});toast('Test webhook diterima destination','success');await loadServerAlerts()}catch(e){toast('Test gagal: '+e.message,'error')}};$('replayBtn').onclick=()=>replay.toggleMenu();
- $('undoBtn').onclick=()=>drawingLayer.undo();$('redoBtn').onclick=()=>drawingLayer.redo();$('themeBtn').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';document.body.dataset.theme=state.theme;chart.setTheme(state.theme);drawingLayer.render();persist()};
+ $('undoBtn').onclick=()=>drawingLayer.undo();$('redoBtn').onclick=()=>drawingLayer.redo();$('themeBtn').onclick=()=>{setAppThemePreference(state.theme==='dark'?'light':'dark');drawingLayer.render();persist()};
  $('fullscreenBtn').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('app').requestFullscreen?.().catch(()=>toast('Fullscreen tidak tersedia'))};$('cameraBtn').onclick=snapshot;$('saveBtn').onclick=toastSave;
  document.querySelectorAll('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('magnetBtn').onclick=()=>drawingLayer.cycleMagnet();$('keepDrawingBtn').onclick=()=>{drawingLayer.keepDrawing=!drawingLayer.keepDrawing;drawingLayer.syncControls();toast('Keep drawing: '+(drawingLayer.keepDrawing?'ON':'OFF'))};$('lockDrawingsBtn').onclick=()=>{drawingLayer.lockAll=!drawingLayer.lockAll;drawingLayer.syncControls();drawingLayer.render();toast('Lock all: '+(drawingLayer.lockAll?'ON':'OFF'))};$('hideDrawingsBtn').onclick=()=>{drawingLayer.hidden=!drawingLayer.hidden;drawingLayer.syncControls();drawingLayer.render()};$('clearDrawingsBtn').onclick=()=>{if(confirm('Hapus semua drawing pada chart ini?')){drawingLayer.clear();toast('Drawing dihapus')}};
  document.querySelectorAll('.rail[data-right]').forEach(b=>b.onclick=()=>{const sidebar=$('rightbar'),next=railClick({current:state.rightView,target:b.dataset.right,collapsed:sidebar.classList.contains('shrunk')||!sidebar.classList.contains('expanded')});if(next.collapsed){sidebar.classList.add('shrunk');sidebar.classList.remove('expanded');ui.setLayout('sidebarCollapsed',true);syncRightToggle();return}setRight(next.panel)});
  document.querySelector('.right-icons')?.addEventListener('keydown',e=>{const rails=[...document.querySelectorAll('.right-icons .rail')];const i=rails.indexOf(document.activeElement);if(i<0)return;let k=null;if(e.key==='ArrowDown')k=(i+1)%rails.length;if(e.key==='ArrowUp')k=(i-1+rails.length)%rails.length;if(e.key==='Home')k=0;if(e.key==='End')k=rails.length-1;if(k===null)return;e.preventDefault();rails[k].focus()});
- document.querySelectorAll('[data-hotlist]').forEach(b=>b.onclick=()=>{hotlist.kind=b.dataset.hotlist;renderHotlists()});$('hotlistQuote').onchange=e=>{hotlist.quote=e.target.value;void loadHotlists(true)};$('calendarFilters')?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.calImpact)setCalendarFilters({impact:b.dataset.calImpact});else if(b.dataset.calCurrency)setCalendarFilters({currency:b.dataset.calCurrency})});$('calendarRows')?.addEventListener('click',e=>{if(e.target.closest('[data-cal-reset]'))setCalendarFilters({impact:'all',currency:'all'})});syncCalendarFilters();$('hotlistRefresh').onclick=()=>loadHotlists(true);$('calendarRefresh').onclick=()=>loadCalendarPanel(true);$('newsRefresh').onclick=()=>loadNewsPanel(true);$('newsRows').onclick=e=>{const r=e.target.closest('[data-news-url]');if(r)openNewsUrl(r.dataset.newsUrl)};$('newsRows').onkeydown=e=>{const r=e.target.closest('[data-news-url]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openNewsUrl(r.dataset.newsUrl)}};
+ document.querySelectorAll('[data-hotlist]').forEach(b=>b.onclick=()=>{hotlist.kind=b.dataset.hotlist;renderHotlists()});$('hotlistQuote').onchange=e=>{hotlist.quote=e.target.value;void loadHotlists(true)};$('calendarFilters')?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.calImpact)setCalendarFilters({impact:b.dataset.calImpact});else if(b.dataset.calCurrency)setCalendarFilters({currency:b.dataset.calCurrency})});$('calendarRows')?.addEventListener('click',e=>{if(e.target.closest('[data-cal-reset]'))setCalendarFilters({impact:'all',currency:'all'})});syncCalendarFilters();$('hotlistRefresh').onclick=()=>loadHotlists(true);$('calendarRefresh').onclick=()=>loadCalendarPanel(true);$('newsRefresh').onclick=()=>loadNewsPanel(true);$('newsRows').onclick=e=>{const clear=e.target.closest('[data-news-clear-filter]');if(clear){newsWatchlistOnly=false;renderNewsPanel();return}const r=e.target.closest('[data-news-index]');if(r)newsReader.openReader(lastNewsItems,Number(r.dataset.newsIndex))};$('newsRows').onkeydown=e=>{const r=e.target.closest('[data-news-index]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();newsReader.openReader(lastNewsItems,Number(r.dataset.newsIndex))}};
  $('hotlistRows').onclick=e=>{const row=e.target.closest('[data-hot-symbol]');if(row)openHotSymbol(row.dataset.hotSymbol)};$('hotlistRows').onkeydown=e=>{const row=e.target.closest('[data-hot-symbol]');if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openHotSymbol(row.dataset.hotSymbol)}};
  document.querySelectorAll('[data-notif-filter]').forEach(b=>b.onclick=()=>{notifFilter=b.dataset.notifFilter;renderNotifications()});$('notifReadAll').onclick=()=>{notifications.markAllRead();updateNotifBadge();renderNotifications()};$('notifClear').onclick=()=>{notifications.clear();updateNotifBadge();renderNotifications()};
  $('rightToggle').onclick=()=>{const sidebar=$('rightbar');sidebar.classList.toggle('shrunk');sidebar.classList.toggle('expanded',!sidebar.classList.contains('shrunk'));ui.setLayout('sidebarCollapsed',sidebar.classList.contains('shrunk'));syncRightToggle();if(!sidebar.classList.contains('shrunk')&&state.rightView==='hotlists')void loadHotlists()};$('rightMoreBtn').onclick=ui.watchlistSettings;
@@ -818,7 +900,16 @@ function installEvents(){
  setInterval(refreshTickers,15000);setInterval(()=>{let t='';try{t=sessionStorage.getItem('lumavun-alert-token')||''}catch{}if(t)void loadServerAlerts({interactive:false})},60000);setInterval(()=>{const date=new Date();$('localTime').textContent=date.toLocaleTimeString('en-GB',{hour12:false})+' local';{const tz=getChartTimezone(),sec=date.getTime()/1000;$('chartClock').textContent=formatClock(zonedParts(sec,tz),currentChartSettings().scales.timeFormat,true)+' ('+offsetLabel(sec,tz)+')'}},1000);
  installLevelDrag();
 }
-function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installEvents();mobile.install();ui.install();document.body.dataset.theme=state.theme;chart.setTheme(state.theme);applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',ui.sidebarCollapsed);$('rightbar').classList.toggle('expanded',!ui.sidebarCollapsed);if(!isMobileLayout()&&ui.rightPanel!=='watchlist')setRight(ui.rightPanel,false);syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers();
+// Tahap 5 — Tema aplikasi (Gelap/Terang/Sistem) dari Pengaturan.
+function applyAppTheme(){
+ const resolved=resolveTheme(readAppSettings(localStorage),window.matchMedia('(prefers-color-scheme: dark)').matches);
+ state.theme=resolved;document.body.dataset.theme=resolved;chart.setTheme(resolved);
+}
+function setAppThemePreference(themeId){
+ writeAppSettings(localStorage,{...readAppSettings(localStorage),theme:themeId});
+ applyAppTheme();
+}
+function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installEvents();mobile.install();ui.install();applyAppTheme();window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(readAppSettings(localStorage).theme==='system')applyAppTheme()});applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',ui.sidebarCollapsed);$('rightbar').classList.toggle('expanded',!ui.sidebarCollapsed);if(!isMobileLayout()&&ui.rightPanel!=='watchlist')setRight(ui.rightPanel,false);syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers();
  // Tahap 4 — Cooldown Auto-Purge Layout Signal: tiap 60 detik hapus layout signal yang
  // sinyalnya sudah berstatus Hit TP/SL/Invalid > 30 menit lalu (ditunda bila snapshot sedang dibuka).
  const purgeSignalLayouts=()=>{try{const removed=purgeDueSignalLayouts(layoutStore,Date.now(),{openSignalId:snapshotOpen?.signalId});if(removed.length)toast('Layout Signal kedaluwarsa dihapus ('+removed.length+')')}catch{}};

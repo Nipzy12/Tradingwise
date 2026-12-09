@@ -9,6 +9,10 @@ import {mountExplore} from './mobile-explore.js';
 import {PAPER_DEFAULT_BALANCE,PAPER_LEVERAGES,unrealizedPnl} from './paper-trading.js';
 import {technicalGauge} from './technical-gauge.js';
 import {stepLevel,ticksBetween,positionTick} from './position-model.js';
+import {createRoomState,createRoom,joinRoom,leaveRoom,roomSyncMessage,roomChatMessage,applyRoomMessage,addChatMessage,parseMentions,mentionsForMe,toggleMic,ROOM_CHANNEL,ROOM_VOICE_STATUS,ROOM_CHAT_STATUS} from './community-room-model.js';
+import {createAuthState,loginGate,logout,AUTH_UNCONFIGURED_MESSAGE} from './guest-auth-model.js';
+import {readAppSettings,writeAppSettings,requestWakeLock,deleteDataPlan,CONTACT_EMAIL,OPEN_SOURCE_ATTRIBUTION} from './app-settings-model.js';
+import {watchlistBaseCodes} from './watchlist-model.js';
 const $=id=>document.getElementById(id);
 export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
 const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -50,15 +54,22 @@ function wheel(root,{items,selected,label,choose,open,onCenter,onSettle}){
   root.scrollTop=Math.max(0,values.indexOf(current))*rowHeight;
  }};
 }
-export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,setBuySellVisible,buySellVisible,connectBroker,symbolDetail,technical,signals}){
+export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,setBuySellVisible,buySellVisible,connectBroker,symbolDetail,technical,signals,notificationHistory=null,markNotificationsRead=null,openNewsReader=null,applyRoomSync=null,setAppTheme=null,getAppSettings=null,saveAppSettings=null,getProfileStats=null,exportWorkspace=null,shareApp=null}){
  let pairWheel,tfWheel,display=null,quote=null,quoteRequest=0,quoteAbort=null,lastSymbol='',installed=false,queued=false,previousMobile=false,fxCache=new Map();
  const prefs=()=>ui.exportPrefs();
  let explore=null,page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
+ // Tahap 5 — Room Trabar Beta + auth Guest-First + Pengaturan aplikasi.
+ let roomState=createRoomState(),roomChannel=null,wakeLockObj=null;
+ const authState=createAuthState({storage:localStorage});
+ const appSettings=()=>{try{return getAppSettings?.()||readAppSettings(localStorage)}catch{return readAppSettings(localStorage)}};
+ const saveSettings=next=>{try{saveAppSettings?.(next)}catch{}writeAppSettings(localStorage,next)};
  const favoritesOpen=()=>prefs().showDrawingFavorites;
  const svg=id=>'<svg aria-hidden="true"><use href="#i-'+esc(id)+'"/></svg>';
  function updateWatchCount(){
   const rows=$('watchRows');if(!rows)return;let count=0;
   rows.querySelectorAll('[data-symbol]').forEach(row=>{const yes=marketFilter(watchFilter,row.dataset.provider,row.dataset.favorite==='true');row.classList.toggle('mobile-filter-hidden',!yes);if(yes)count++});
+  // Tahap 5 — header grup disembunyikan bila semua baris grup itu terfilter.
+  rows.querySelectorAll('[data-watch-group]').forEach(h=>{const gid=h.dataset.watchGroup;const any=[...rows.querySelectorAll('[data-symbol][data-watch-group="'+gid+'"]')].some(r=>!r.classList.contains('mobile-filter-hidden'));h.classList.toggle('mobile-filter-hidden',!any)});
   $('mobileWatchCount').textContent=count+' / '+state.watchlist.length+' simbol';
  }
  function renderToolStrip(){
@@ -68,7 +79,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(bar.dataset.markup!==mark){bar.dataset.markup=mark;bar.innerHTML=mark}
   bar.querySelectorAll('[data-mobile-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.mobileTool===drawingLayer.tool);b.setAttribute('aria-pressed',String(b.dataset.mobileTool===drawingLayer.tool))});
  }
- function refreshMenu(){const el=$('mobileThemeLabel');if(el)el.textContent=state.theme==='light'?'Terang':'Gelap';const bs=$('mobileBuySellLabel');if(bs)bs.textContent=buySellVisible?.()?'Aktif':'Mati'}
+ function refreshMenu(){const el=$('mobileThemeLabel');if(el)el.textContent=state.theme==='light'?'Terang':'Gelap';const bs=$('mobileBuySellLabel');if(bs)bs.textContent=buySellVisible?.()?'Aktif':'Mati';const dot=$('mobileNotifDot');if(dot){let unread=0;try{unread=(notificationHistory?.()||[]).filter(n=>!n.read).length}catch{}dot.classList.toggle('hidden',!unread);dot.textContent=unread>99?'99+':String(unread)}}
  function fillExplore(){
   const list=$('mobileExploreResults'),status=$('mobileExploreStatus');list.innerHTML=exploreItems.map(m=>'<div class="mobile-explore-row"><button type="button" data-explore-open="'+esc(m.id)+'"><span class="mobile-explore-icon">'+esc(m.icon||marketInfo(m.id).icon||'•')+'</span><span class="mobile-explore-symbol"><strong>'+esc(m.symbol||m.id)+'</strong><small>'+esc(m.name||m.symbol)+' · '+esc(m.provider)+'</small></span><span class="mobile-provider-label">'+esc(m.provider)+'</span></button><button type="button" data-explore-save="'+esc(m.id)+'" class="mobile-watch-add'+(state.watchlist.includes(m.id)?' added':'')+'" aria-label="'+(state.watchlist.includes(m.id)?'Sudah di daftar pantau':'Tambah ke daftar pantau')+'">'+(state.watchlist.includes(m.id)?'✓':'+')+'</button></div>').join('');
   $('mobileExploreMore').classList.toggle('hidden',exploreLoading||exploreOffset>=exploreTotal||exploreProvider==='FAVORITES');
@@ -119,6 +130,12 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileCurrencyCode').textContent=currencyLabel();$('mobileCurrency').title=display?'Konversi tampilan berdasarkan kurs referensi, bukan harga historis yang dikonversi':'Mata uang quote dari instrumen';
   $('mobileCurrency').disabled=!quote;
   $('mobileLog').setAttribute('aria-pressed',String(prefs().settings.priceScale==='logarithmic'));
+  // Tahap 5 — host room menyiarkan simbol/timeframe saat chart berubah.
+  if(roomState.room?.isHost&&(roomState.sync.symbol!==state.symbol||roomState.sync.tf!==state.tf)){
+   roomState={...roomState,sync:{symbol:state.symbol,tf:state.tf}};
+   broadcastRoom(roomSyncMessage(roomState.room,{symbol:state.symbol,tf:state.tf}));
+   renderRoom();
+  }
   pairWheel.render();tfWheel.render();renderToolStrip();refreshMenu();
  }
  function schedule(){if(!queued){queued=true;queueMicrotask(()=>{queued=false;render()})}}
@@ -128,11 +145,12 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   pairWheel?.cancel();tfWheel?.cancel();page=next.page;$('app').dataset.mobilePage=page;
   $('mobileExplorePage').classList.toggle('hidden',page!=='explore');$('mobileMenuPage').classList.toggle('hidden',page!=='menu');
   $('mobileCommunityPage').classList.toggle('hidden',page!=='community');
+  if(page!=='menu')$('mobileSettingsPage')?.classList.add('hidden');
   $('app').classList.remove('mobile-focus');$('mobileChartToolbar').querySelector('[data-mobile-action="focus"]')?.setAttribute('aria-pressed','false');
   $('bottomPanel').classList.add('collapsed');
   if(next.sidebar){setRight(next.sidebar,true);$('rightTitle').textContent=next.sidebar==='watchlist'?'Daftar Pantau':next.sidebar==='objects'?'Object tree':'Alert';updateWatchCount()}
   else{$('rightbar').classList.remove('expanded');$('rightbar').classList.add('shrunk');if(save){ui.setLayout('sidebarCollapsed',true);ui.setLayout('panelCollapsed',true)}}
-  nav(next.tab);renderToolStrip();refreshMenu();if(page==='explore')explore?.open();if(page==='chart'){requestAnimationFrame(()=>{chart.resize();pairWheel.render(true);tfWheel.render(true)})}
+  nav(next.tab);renderToolStrip();refreshMenu();if(page==='menu')void renderMenuProfile();if(page==='community')renderRoomAuth();if(page==='explore')explore?.open();if(page==='chart'){requestAnimationFrame(()=>{chart.resize();pairWheel.render(true);tfWheel.render(true)})}
  }
  function showChart(save=true){changePage('chart',save)}
  function showSidebar(name){changePage(name)}
@@ -142,7 +160,180 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(id==='buySell'){setBuySellVisible?.(!buySellVisible?.());refreshMenu();return}
   if(['pine','tester','trade'].includes(id)){showChart();setPanel(id);return}
   if(id==='import'){$('workspaceFile').click();return}
+  if(id==='notifications'){notificationHistoryModal();return}
+  if(id==='appSettings'){openSettingsPage();return}
+  if(id==='helpCenter'){helpCenterModal();return}
+  if(id==='shareApp'){shareApp?.();refreshMenu();return}
+  if(id==='backup'){exportWorkspace?.();refreshMenu();return}
+
+  if(id==='logout'){logoutModal();return}
   click(id);refreshMenu()
+ }
+ // ---------- Tahap 5: Menu — profil, riwayat notifikasi, bantuan, keluar ----------
+ async function renderMenuProfile(){
+  const set=(id,v)=>{const el=$(id);if(el)el.textContent=v};
+  try{
+   const stats=await getProfileStats?.();
+   if(!stats)return;
+   set('mobileStatJournal',String(stats.journal));
+   set('mobileStatWinRate',stats.journal?Math.round(stats.journalWinRate)+'%':'0%');
+   set('mobileStatSignals',String(stats.signals));
+   set('mobileStatLayouts',String(stats.layouts));
+  }catch{
+   set('mobileStatJournal','0');set('mobileStatWinRate','0%');set('mobileStatSignals','0');set('mobileStatLayouts','0');
+  }
+ }
+ function notificationHistoryModal(){
+  const items=(()=>{try{return notificationHistory?.()||[]}catch{return []}})();
+  openModal('Riwayat Notifikasi',
+   (items.length?items.map(n=>'<div class="notif-item '+n.level+'"><span class="notif-dot" aria-hidden="true"></span><div><strong>'+esc(n.title)+'</strong>'+(n.detail?'<small>'+esc(n.detail)+'</small>':'')+'</div><time>'+esc(new Date(n.time).toLocaleTimeString('en-GB',{hour12:false}))+'</time></div>').join(''):'<div class="side-info">Belum ada notifikasi di sesi ini. Trigger alert, event SMC server dan perubahan koneksi akan muncul di sini.</div>')
+   +'<div class="modal-actions"><button class="mini-btn" id="notifMarkRead">Tandai sudah dibaca</button><button class="primary-tiny" id="notifClose">Tutup</button></div>',
+   ()=>{
+    $('notifClose').onclick=closeModal;
+    $('notifMarkRead').onclick=()=>{markNotificationsRead?.();refreshMenu();closeModal()};
+   });
+ }
+ function helpCenterModal(){
+  openModal('Pusat Bantuan',
+   '<p class="modal-help">Butuh bantuan? Hubungi tim Tradingwise melalui email resmi di bawah.</p>'
+   +'<div class="settings-contact"><span>'+esc(CONTACT_EMAIL)+'</span><button type="button" class="mini-btn" id="helpCopyEmail">Salin</button></div>'
+   +'<p class="modal-help">Atribusi open-source: '+esc(OPEN_SOURCE_ATTRIBUTION)+'.</p>'
+   +'<div class="modal-actions"><button class="primary-tiny" id="helpClose">Tutup</button></div>',
+   ()=>{
+    $('helpClose').onclick=closeModal;
+    $('helpCopyEmail').onclick=async()=>{try{await navigator.clipboard.writeText(CONTACT_EMAIL);toast('Email disalin','success')}catch{toast('Tidak bisa menyalin','error')}};
+   });
+ }
+ function logoutModal(){
+  if(authState.status==='signed-in'){
+   openModal('Keluar','<p class="modal-help">Keluar dari akun? Data lokal di perangkat ini TIDAK dihapus.</p><div class="modal-actions"><button class="mini-btn" id="logoutCancel">Batal</button><button class="primary-tiny" id="logoutConfirm">Keluar</button></div>',()=>{
+    $('logoutCancel').onclick=closeModal;
+    $('logoutConfirm').onclick=()=>{Object.assign(authState,logout(authState));closeModal();void renderMenuProfile();toast('Keluar — kembali ke mode Guest')};
+   });
+   return;
+  }
+  openModal('Keluar','<p class="modal-help">Anda sedang dalam mode Guest — tidak ada sesi login untuk diakhiri. Data lokal Anda tetap tersimpan di perangkat ini.</p><div class="modal-actions"><button class="primary-tiny" id="logoutGuestOk">Tetap di Guest</button><button class="mini-btn danger" id="logoutWipe">Hapus data lokal…</button></div>',()=>{
+   $('logoutGuestOk').onclick=closeModal;
+   $('logoutWipe').onclick=()=>{closeModal();deleteDataModal()};
+  });
+ }
+ function wipeLocalData(){
+  const keys=['lumavun-supercharts-workspace','tradingwise-ui-v08','tradingwise-app-settings-v1','tradingwise-layouts-v1','tradingwise-watchlist-groups-v1','tradingwise-firebase-config','tradingwise-signals-v1'];
+  try{for(const k of keys)localStorage.removeItem(k)}catch{}
+  try{globalThis.indexedDB?.deleteDatabase?.('tradingwise-v1')}catch{}
+  location.reload();
+ }
+ // ---------- Tahap 5: Pengaturan ----------
+ function openSettingsPage(){$('mobileMenuPage').classList.add('hidden');$('mobileSettingsPage').classList.remove('hidden');renderSettings()}
+ function closeSettingsPage(){$('mobileSettingsPage').classList.add('hidden');$('mobileMenuPage').classList.remove('hidden');refreshMenu()}
+ function renderSettings(){
+  const s=appSettings();
+  document.querySelectorAll('#settingsThemeSeg [data-settings-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.settingsTheme===s.theme)));
+  document.querySelectorAll('#settingsLangSeg [data-settings-language]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.settingsLanguage===s.language)));
+  document.querySelectorAll('[data-settings-toggle]').forEach(input=>{
+   const path=input.dataset.settingsToggle.split('.');
+   const value=path.length===2?s[path[0]]?.[path[1]]:s[path[0]];
+   input.checked=Boolean(value);
+  });
+ }
+ function applySettingsEffects(s){
+  document.body.classList.toggle('tw-hide-watch-logo',!!s.watchlist.hideLogo);
+  document.body.classList.toggle('tw-hide-symbol-screen',!s.watchlist.showSymbolScreen);
+  document.body.classList.toggle('tw-hide-tabbar-landscape',!!s.chart.hideTabBarLandscape);
+  try{ui.setChartPreference('priceScale',s.watchlist.logScale?'logarithmic':'normal')}catch{}
+  try{ui.setHaptics?.(s.watchlist.chartVibration)}catch{}
+ }
+ async function setSettingsToggle(path,value){
+  const s=appSettings();
+  const parts=path.split('.');
+  if(parts.length===2)s[parts[0]][parts[1]]=value;else s[parts[0]]=value;
+  if(path==='wakeLock'&&value){
+   const res=await requestWakeLock(globalThis.navigator);
+   if(!res.ok){toast(res.message||'Wake Lock tidak didukung','error');renderSettings();return}
+   wakeLockObj=res.lock;
+  }else if(path==='wakeLock'&&!value){
+   try{await wakeLockObj?.release?.()}catch{}
+   wakeLockObj=null;
+  }
+  saveSettings(s);
+  applySettingsEffects(s);
+  renderSettings();
+ }
+ function deleteDataModal(){
+  const plan=deleteDataPlan({authConfigured:authState.configured,signedIn:authState.status==='signed-in'});
+  openModal('Hapus akun / reset data lokal',
+   '<p class="modal-help"><strong>'+esc(plan.local.label)+':</strong> '+esc(plan.local.detail)+'</p>'
+   +'<p class="modal-help"><strong>'+esc(plan.server.label)+':</strong> '+esc(plan.server.detail)+'</p>'
+   +'<div class="modal-actions"><button class="mini-btn" id="deleteCancel">Batal</button><button class="mini-btn danger" id="deleteLocal">Hapus data lokal</button><button class="mini-btn danger" id="deleteServer" '+(plan.server.available?'':'disabled')+'>Hapus akun server</button></div>',
+   ()=>{
+    $('deleteCancel').onclick=closeModal;
+    $('deleteLocal').onclick=()=>{
+     if(!window.confirm('Hapus SEMUA data lokal Tradingwise di perangkat ini? Tidak bisa dibatalkan.'))return;
+     wipeLocalData();
+    };
+    $('deleteServer').onclick=()=>{if(!plan.server.available)return;toast('Penghapusan akun server belum diimplementasikan — butuh SDK Firebase.','error')};
+   });
+ }
+ // ---------- Tahap 5: Room Trabar Beta ----------
+ function renderRoomAuth(){
+  const el=$('mobileRoomAuth');if(!el)return;
+  el.innerHTML=authState.configured
+   ?'Login tersedia (Firebase terkonfigurasi). Masuk untuk sinkronisasi profil lintas perangkat. <button type="button" class="mini-btn" data-room-action="login">Masuk</button>'
+   :'Anda masuk sebagai Guest. '+esc(AUTH_UNCONFIGURED_MESSAGE)+' <button type="button" class="mini-btn" data-room-action="login">Masuk</button>';
+ }
+ function initRoomChannel(){
+  if(roomChannel||!('BroadcastChannel' in globalThis))return;
+  try{
+   roomChannel=new BroadcastChannel(ROOM_CHANNEL);
+   roomChannel.onmessage=e=>{
+    const before=roomState.messages.length;
+    const res=applyRoomMessage(roomState,e.data);
+    if(!res.applied)return;
+    roomState=res.state;
+    if(e.data?.type==='room-chat'&&roomState.messages.length>before){
+     const m=roomState.messages[roomState.messages.length-1];
+     if((m.mentions||[]).some(x=>['saya','guest','all','semua'].includes(String(x).toLowerCase())))toast('Anda di-mention di Room Trabar');
+    }
+    if(res.changed){applyRoomSync?.(res.changed);toast('Host mengganti chart: '+res.changed.symbol+' · '+res.changed.tf)}
+    renderRoom();
+   };
+  }catch{roomChannel=null}
+ }
+ function broadcastRoom(msg){if(!msg)return;try{roomChannel?.postMessage(msg)}catch{}}
+ function renderRoom(){
+  const view=$('mobileRoomView'),controls=$('mobileRoomControls');
+  if(!view)return;
+  const inRoom=!!roomState.room;
+  view.classList.toggle('hidden',!inRoom);
+  controls?.classList.toggle('hidden',inRoom);
+  if(!inRoom)return;
+  $('mobileRoomCodeLabel').textContent=roomState.room.code;
+  $('mobileRoomSync').textContent='Sinkron: '+(roomState.sync.symbol||'–')+' · '+(roomState.sync.tf||'–');
+  $('mobileRoomVoiceStatus').textContent=ROOM_VOICE_STATUS;
+  $('mobileRoomParticipants').innerHTML=roomState.participants.map(p=>'<span class="room-participant">'+esc(p.name)+(p.isHost?' · Host':'')+'</span>').join('')||'<span class="room-participant">Belum ada peserta.</span>';
+  const chat=$('mobileRoomChat');
+  chat.innerHTML=roomState.messages.map(m=>{
+   const segs=parseMentions(m.text).map(x=>x.type==='mention'?'<b class="room-mention">@'+esc(x.value)+'</b>':esc(x.value)).join('');
+   return '<div class="room-msg'+(m.system?' room-msg-system':'')+'"><strong>'+esc(m.author)+'</strong><span>'+segs+'</span></div>';
+  }).join('')||'<div class="room-msg room-msg-system"><span>Belum ada pesan.</span></div>';
+  chat.scrollTop=chat.scrollHeight;
+  const mic=$('mobileRoomMic');if(mic)mic.textContent='🎙 Mic: '+(roomState.voice.mic?'Aktif':'Mati');
+ }
+ function sendRoomChat(){
+  const input=$('mobileRoomChatInput');if(!input||!roomState.room)return;
+  const {state:next,message,error}=addChatMessage(roomState,{text:input.value});
+  if(error)return toast(error,'error');
+  roomState=next;input.value='';
+  broadcastRoom(roomChatMessage(roomState.room,{author:'Saya (Guest)',text:message.text}));
+  renderRoom();
+ }
+ function loginModal(){
+  const gate=loginGate(authState,'masuk Komunitas');
+  if(gate.reason==='unconfigured'){
+   openModal('Masuk (opsional)','<p class="modal-help">'+esc(AUTH_UNCONFIGURED_MESSAGE)+'</p><p class="modal-help">Untuk mengaktifkan login, sediakan config Firebase (apiKey, authDomain, projectId) di localStorage key <code>tradingwise-firebase-config</code>. Chart, watchlist, jurnal, dan sinyal tetap bisa dipakai penuh sebagai Guest.</p><div class="modal-actions"><button class="primary-tiny" id="loginClose">Tetap sebagai Guest</button></div>',()=>{$('loginClose').onclick=closeModal});
+   return;
+  }
+  openModal('Masuk (opsional)','<p class="modal-help">Firebase terkonfigurasi, tetapi SDK login (Google 1-Tap / Email+Password) belum dihubungkan di aplikasi ini. Data lokal Anda tetap aman sebagai Guest; sinkronisasi lintas perangkat aktif setelah SDK login dihubungkan.</p><div class="modal-actions"><button class="primary-tiny" id="loginClose">Tutup</button></div>',()=>{$('loginClose').onclick=closeModal});
  }
  function hubAction(id){
   if(id==='drawing'){drawings();return}
@@ -298,9 +489,10 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  }
  function hideWheelMagnifier(){const root=$('wheelMagnifier');if(!root)return;clearTimeout(magnifierTimer);root.classList.remove('on');root.setAttribute('aria-hidden','true')}
  function wheelCenter(kind,value){
-  // Item tengah menyala di overlay + getar ringan (mengikuti preferensi haptics).
-  showWheelMagnifier(kind==='symbol'?magnifierForSymbol(value,marketInfo):magnifierForTimeframe(value));
-  try{vibrateIfEnabled(globalThis.navigator,prefs())}catch{}
+  // Tahap 5 — pembesar & getar pemilih mengikuti Pengaturan → Chart.
+  const s=appSettings();
+  if(s.chart.showWheelMagnifier)showWheelMagnifier(kind==='symbol'?magnifierForSymbol(value,marketInfo):magnifierForTimeframe(value));
+  if(s.chart.wheelVibration){try{vibrateIfEnabled(globalThis.navigator,prefs())}catch{}}
  }
  // Bottom sheet mobile 3 posisi (src/draggable-bottom-sheet.js): 55% default, 95% penuh,
  // tutup saat digeser turun dari handle/header atau tap backdrop/chart di luar sheet.
@@ -362,7 +554,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileWatchFilters').onclick=e=>{const b=e.target.closest('[data-watch-filter]');if(!b)return;watchFilter=b.dataset.watchFilter;for(const el of $('mobileWatchFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));updateWatchCount()};
   $('mobileExploreFilters').onclick=e=>{const b=e.target.closest('[data-explore-provider]');if(!b)return;exploreProvider=b.dataset.exploreProvider;for(const el of $('mobileExploreFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));void loadExplore()};
   $('mobileExploreSearch').oninput=()=>{clearTimeout(exploreTimer);exploreSeq++;exploreController?.abort();exploreTimer=setTimeout(()=>loadExplore(),260)};
-  explore=mountExplore({onOpenSymbol:id=>{updateSymbol(id);showChart()},onBroker:()=>connectBroker?.(),onAllSymbols:()=>{void loadExplore();setTimeout(()=>$('mobileExploreSearch')?.focus({preventScroll:true}),60)},isActive:()=>page==='explore'});
+  explore=mountExplore({onOpenSymbol:id=>{updateSymbol(id);showChart()},onBroker:()=>connectBroker?.(),onAllSymbols:()=>{void loadExplore();setTimeout(()=>$('mobileExploreSearch')?.focus({preventScroll:true}),60)},isActive:()=>page==='explore',onOpenNews:(items,index)=>openNewsReader?.(items,index),getWatchlistCodes:()=>watchlistBaseCodes(state.watchlist,marketInfo)});
   $('mobileExploreRefresh').onclick=()=>loadExplore();$('mobileExploreMore').onclick=()=>{if(!exploreLoading)void loadExplore(true)};
   $('mobileExploreResults').onclick=e=>{const save=e.target.closest('[data-explore-save]'),open=e.target.closest('[data-explore-open]');if(save){const id=save.dataset.exploreSave;if(state.watchlist.includes(id)){toast('Simbol sudah di daftar pantau');return}if(state.watchlist.length>=60){toast('Maksimal 60 simbol','error');return}state.watchlist.push(id);persist();renderWatchlist();void refreshTickers();fillExplore();toast('Simbol ditambahkan','success')}else if(open){updateSymbol(open.dataset.exploreOpen);showChart()}};
   $('mobileMenuPage').onclick=e=>{const b=e.target.closest('[data-mobile-menu-action]');if(b)menuAction(b.dataset.mobileMenuAction)};
@@ -372,6 +564,44 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
    if(id==='hotlists')setRight('hotlists',true);
    else if(id==='news')setRight('news',true);
    else if(id==='calendar')setRight('calendar',true)};
+  // Tahap 5 — Room Trabar Beta (UI + BroadcastChannel antar tab perangkat yang sama).
+  $('mobileRoom')?.addEventListener('click',e=>{
+   const b=e.target.closest('[data-room-action]');if(!b)return;
+   const act=b.dataset.roomAction;
+   if(act==='login'){loginModal();return}
+   if(act==='create'){
+    initRoomChannel();
+    roomState=createRoom(roomState,{symbol:state.symbol,tf:state.tf});
+    renderRoom();toast('Room '+roomState.room.code+' dibuat (mode lokal)');
+   }else if(act==='join'){
+    const code=$('mobileRoomCode').value;
+    const {state:next,error}=joinRoom(roomState,code);
+    if(error)return toast(error,'error');
+    initRoomChannel();
+    roomState=next;renderRoom();toast('Bergabung ke room '+roomState.room.code+' (mode lokal)');
+   }else if(act==='leave'){
+    roomState=leaveRoom(roomState);renderRoom();toast('Keluar dari room');
+   }else if(act==='mic'){
+    const res=toggleMic(roomState);
+    roomState=res.state;renderRoom();
+    if(res.error)toast(res.error,'error');
+    else if(roomState.voice.mic)toast(ROOM_VOICE_STATUS);
+   }else if(act==='send'){sendRoomChat()}
+  });
+  $('mobileRoomChatInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendRoomChat()}});
+  // Tahap 5 — Halaman Pengaturan.
+  $('mobileSettingsBack').onclick=closeSettingsPage;
+  $('mobileSettingsPage').addEventListener('click',e=>{
+   const theme=e.target.closest('[data-settings-theme]');if(theme){const s=appSettings();s.theme=theme.dataset.settingsTheme;saveSettings(s);setAppTheme?.(s.theme);renderSettings();refreshMenu();return}
+   const lang=e.target.closest('[data-settings-language]');if(lang){const s=appSettings();s.language=lang.dataset.settingsLanguage;saveSettings(s);renderSettings();if(s.language!=='id')toast('English baru sebagian diterjemahkan — sebagian string masih Bahasa Indonesia');return}
+   if(e.target.closest('#settingsCopyEmail')){navigator.clipboard?.writeText(CONTACT_EMAIL).then(()=>toast('Email disalin','success')).catch(()=>toast('Tidak bisa menyalin','error'));return}
+   if(e.target.closest('#settingsDeleteData')){deleteDataModal();return}
+  });
+  $('mobileSettingsPage').addEventListener('change',e=>{
+   const input=e.target.closest('[data-settings-toggle]');if(!input)return;
+   void setSettingsToggle(input.dataset.settingsToggle,input.checked);
+  });
+  applySettingsEffects(appSettings());
   $('mobileToolFavorites').onclick=e=>{const b=e.target.closest('[data-mobile-tool]');if(!b)return;if(b.dataset.mobileTool==='all')drawings();else drawingLayer.setTool(b.dataset.mobileTool);renderToolStrip()};
   window.addEventListener('tw:draw-tool',renderToolStrip);
   window.addEventListener('tw:paper',paperRefresh);

@@ -74,7 +74,7 @@ test('calendar panel markup: filter bar, cards, scoped CSS, API untouched',()=>{
  for(const k of ['all','high','medium'])assert.match(html,new RegExp('data-cal-impact="'+k+'"'));
  for(const k of ['all','usd','major'])assert.match(html,new RegExp('data-cal-currency="'+k+'"'));
  assert.match(html,/href="\.\/src\/calendar-panel\.css"/);
- assert.match(app,/class="cal-values"/);assert.doesNotMatch(app,/' · Dampak '\+/);
+ assert.match(app,/class="cal-row1"/);assert.match(app,/class="cal-row3"/);assert.match(app,/cal-badge-/);assert.doesNotMatch(app,/' · Dampak '\+/);
  assert.match(css,/--cal-high:#ef4444;--cal-medium:#f59e0b;--cal-low:#334155/);
  assert.match(css,/border-left:3px solid/);
  for(const rule of css.replace(/\/\*[\s\S]*?\*\//g,'').split('}').map(r=>r.trim()).filter(Boolean)){const sel=rule.split('{')[0].trim();if(sel)assert.match(sel,/#calendarView|#calendarRows/,sel)}

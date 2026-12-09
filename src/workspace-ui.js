@@ -25,7 +25,7 @@ const TOOLS=Object.fromEntries(Object.values(TOOL_CATALOG).filter(t=>t.points>0)
 const icon=id=>'<svg><use href="#'+esc(id)+'"/></svg>';
 const fill=(node,markup)=>{if(node.dataset.rendered!==markup){node.dataset.rendered=markup;node.innerHTML=markup}};
 
-export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability=()=>({ok:true}),isMobile=()=>false}){
+export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability=()=>({ok:true}),isMobile=()=>false,onWatchlistAlert=null,onWatchlistNews=null}){
  let tfMenu=null;
  let prefs=readUiPreferences(localStorage);
  const save=()=>{prefs=writeUiPreferences(localStorage,prefs)};
@@ -76,7 +76,8 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  }
  function order(ids,marketCache={}){
   const changes=Object.fromEntries(ids.map(x=>[x,Number.isFinite(marketCache[x]?.change)?marketCache[x].change:NaN]));
-  return orderWatchlist(ids,prefs.watchlistSort,prefs.favorites.symbols,changes);
+  const prices=Object.fromEntries(ids.map(x=>[x,Number.isFinite(marketCache[x]?.last)?marketCache[x].last:NaN]));
+  return orderWatchlist(ids,prefs.watchlistSort,prefs.favorites.symbols,changes,prices);
  }
  function favoriteCatalog(q=''){
   const query=q.toLowerCase().trim();
@@ -145,8 +146,10 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
  function watchlistSettings(){
   const sort=prefs.watchlistSort;
   const html='<p class="settings-note">Urutan manual mendukung tombol naik/turun. Favorit akan tampil lebih atas jika menggunakan urutan favorit.</p>'+
+   // Tahap 5 — menu •••: 4 opsi (peringatan pada daftar, edit, urut, berita per daftar pantau).
+   '<div class="modal-actions" style="justify-content:flex-start;padding-top:0"><button class="mini-btn" id="watchAlertList">🔔 Buat peringatan pada daftar</button><button class="mini-btn" id="watchNewsList">📰 Berita berdasarkan daftar pantau</button></div>'+
    '<div class="modal-row"><label>Urut berdasarkan</label><select id="watchSort">'+
-   [['manual','Manual'],['favorites','Favorit dahulu'],['symbol','Nama simbol A-Z'],['change','Perubahan tertinggi']].map(([v,label])=>'<option value="'+v+'"'+(sort===v?' selected':'')+'>'+label+'</option>').join('')+
+   [['manual','Manual'],['favorites','Favorit dahulu'],['symbol','Nama simbol A-Z'],['price','Harga tertinggi'],['change','Perubahan tertinggi']].map(([v,label])=>'<option value="'+v+'"'+(sort===v?' selected':'')+'>'+label+'</option>').join('')+
    '</select></div><div class="watchlist-menu">'+state.watchlist.map((id,index)=>
    '<div class="watchlist-order-row"><button data-watch-favorite="'+esc(id)+'" title="Favorit">'+(current('symbols',id)?'★':'☆')+'</button><span>'+esc(marketInfo(id).symbol||id)+'</span>'+
    '<button data-watch-up="'+esc(id)+'" title="Naik"'+(index===0?' disabled':'')+'>↑</button>'+
@@ -157,6 +160,8 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
    root.onchange=e=>{if(e.target.id==='watchSort'){prefs.watchlistSort=e.target.value;save();renderWatchlist()}};
    root.onclick=e=>{
     if(e.target.closest('#watchDone')){closeModal();return}
+    if(e.target.closest('#watchAlertList')){closeModal();onWatchlistAlert?.();return}
+    if(e.target.closest('#watchNewsList')){closeModal();onWatchlistNews?.();return}
     const item=e.target.closest('[data-watch-favorite],[data-watch-up],[data-watch-down],[data-watch-remove]');
     if(!item)return;
     const id=item.dataset.watchFavorite||item.dataset.watchUp||item.dataset.watchDown||item.dataset.watchRemove;
@@ -222,6 +227,8 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   // di Chart Settings, Panel Trading, dan menu ••• (Pusat Analisa).
   setTradingControls(value){prefs.chartSettings=normalizeChartSettings({...prefs.chartSettings,trading:{...prefs.chartSettings.trading,controls:value==='buysell'?'buysell':'hidden'}});save();apply()},
   isBuySellVisible(){return prefs.chartSettings?.trading?.controls==='buysell'},
+  // Tahap 5 — Pengaturan → Daftar Pantau → Getaran Chart (haptics global).
+  setHaptics(value){prefs.haptics=Boolean(value);save();render()},
   // Old flat keys (grid, priceScale …) still work, e.g. the mobile A/L scale buttons.
   setChartPreference(key,value){if(key in prefs.settings){prefs.chartSettings=applyLegacyKey(prefs.chartSettings,key,value);save();apply()}},
   get chartSettings(){return prefs.chartSettings},
