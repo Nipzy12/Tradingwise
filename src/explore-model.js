@@ -2,6 +2,9 @@
 // Pure functions only (tested in tests/explore-model.test.mjs). No prices live here: every
 // number on screen comes from a provider response; a section without a connected source is
 // rendered as "Belum tersedia" instead of placeholder values.
+// Harga di kartu/daftar Jelajahi memakai presisi global per instrumen (src/price-format.js)
+// bila simbolnya dikenal; kalau tidak dikenal, kembali ke aturan berbasis magnitudo lama.
+import {pricePrecision,instrumentClass} from './price-format.js';
 export const UNAVAILABLE='Belum tersedia — sumber data belum terhubung';
 
 export const EXPLORE_TABS=Object.freeze([
@@ -78,7 +81,11 @@ const fmt=(n,d)=>Number(n).toLocaleString('id-ID',{minimumFractionDigits:d,maxim
 export function isForexId(id){const s=String(id).split(':').at(-1)||'';return /^[A-Z]{6}$/.test(s)&&!/USDT$/.test(s)&&/^(EUR|GBP|USD|AUD|NZD|CAD|CHF|JPY|SGD|CNH|IDR)/.test(s)&&/(EUR|GBP|USD|AUD|NZD|CAD|CHF|JPY|SGD|CNH|IDR)$/.test(s)}
 export function priceDecimals(n,id=''){
  const v=Math.abs(Number(n));if(!Number.isFinite(v))return 2;
+ // Forex tetap pakai aturan lama (JPY/CNH 3, IDR 0, lainnya 5) — presisi global sama untuk
+ // pasangan ini kecuali IDR/CNH yang punya konvensi tampilan sendiri di Jelajahi.
  if(isForexId(id)){const s=String(id).slice(-3);return s==='JPY'||s==='CNH'?3:s==='IDR'?0:5}
+ // Presisi global per instrumen (XAU 2, indeks 2, crypto sesuai tick/magnitudo).
+ if(typeof id==='string'&&id.includes(':')&&instrumentClass(id)!=='other')return pricePrecision(id,{price:n});
  if(v>=1000)return 2;if(v>=10)return 2;if(v>=1)return 4;if(v>=0.01)return 5;if(v>=0.0001)return 6;return 8;
 }
 export function formatPrice(n,id='',decimals){return n!==null&&n!==undefined&&n!==''&&Number.isFinite(Number(n))?fmt(n,Number.isInteger(decimals)?decimals:priceDecimals(n,id)):'–'}

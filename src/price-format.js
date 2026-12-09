@@ -51,7 +51,17 @@ export const userPrecisionOverride=(symbol)=>userPrecision!==null&&userScope&&cl
 const displayPrecision=(n,symbol,overridePrecision)=>userPrecisionOverride(symbol)??fixPrecision(overridePrecision)??pricePrecision(symbol,{price:n});
 // Round without floating-point artefacts (4000.0000000001 -> 4000, 0.1+0.2 -> 0.3).
 export function roundPrice(price,symbol,overridePrecision){const n=Number(price);if(!Number.isFinite(n))return n;const p=fixPrecision(overridePrecision)??pricePrecision(symbol,{price:n});return Number(n.toFixed(p))}
-export function formatSymbolPrice(price,symbol,overridePrecision){const n=Number(price);if(price===null||price===undefined||price===''||!Number.isFinite(n))return '–';const p=displayPrecision(n,symbol,overridePrecision);const out=n.toFixed(p);return out==='-'+(0).toFixed(p)?(0).toFixed(p):out}
+// Dua urutan argumen didukung (Tahap 1):
+//   formatSymbolPrice(price, symbol, override?) — bentuk lama, dipakai di banyak tempat.
+//   formatSymbolPrice(symbol, price, override?) — bentuk baru sesuai spek (simbol dulu).
+// Dideteksi dari tipe argumen pertama: string yang terlihat seperti simbol (huruf/':'/digit)
+// + argumen kedua berupa angka/harga numerik => bentuk baru. Bentuk lama tidak berubah.
+const looksLikeSymbol=s=>typeof s==='string'&&/[A-Z]/i.test(s)&&/^[A-Z0-9:._-]{2,40}$/i.test(s.trim());
+export function formatSymbolPrice(a,b,overridePrecision){
+ let price,symbol;
+ if(looksLikeSymbol(a)&&(typeof b==='number'||(typeof b==='string'&&b.trim()!==''&&Number.isFinite(Number(b))))){symbol=a;price=b}
+ else{price=a;symbol=b}
+ const n=Number(price);if(price===null||price===undefined||price===''||!Number.isFinite(n))return '–';const p=displayPrecision(n,symbol,overridePrecision);const out=n.toFixed(p);return out==='-'+(0).toFixed(p)?(0).toFixed(p):out}
 // Same precision with thousands separators, for chart labels / legend (46,107.69).
 export function displaySymbolPrice(price,symbol,overridePrecision){const n=Number(price);if(price===null||price===undefined||price===''||!Number.isFinite(n))return '–';const p=displayPrecision(n,symbol,overridePrecision);const v=Number(n.toFixed(p));return (Object.is(v,-0)?0:v).toLocaleString('en-US',{minimumFractionDigits:p,maximumFractionDigits:p})}
 // Value for <input type=number>: plain digits, no separators, step = one unit of the last decimal.

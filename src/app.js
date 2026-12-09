@@ -33,6 +33,7 @@ import {dayChangePercent,pnlText,tickSizeFor,offsetLabel,zonedParts,formatClock,
 import {anchor as drawAnchor,logicalAt,timeAt} from './drawing-model.js';
 import {mountReplay} from './replay-ui.js';
 import {loadInstrumentTickSize,startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,MAX_HISTORY_BARS,historyAlign,tfAvailability} from './market-data-service.js';
+import {hybridStorage} from './hybrid-storage.js';
 import {normalizeTf,tfSeconds,shortLabel,fullLabel,isSyntheticTf,isStreamTf,tfKind,parseTf} from './timeframes.js';
 import {effectiveChartType} from './chart-types.js';
 import {createHistoryPager} from './history-pager.js';
@@ -46,6 +47,11 @@ const old=safeLoad();
 const indInit=migrateIndicatorState(old);
 const state={symbol:legacyId(old.symbol)||(location.hostname.endsWith('.vercel.app')?'BIQUOTE:XAUUSD':'BINANCE:BTCUSDT'),tf:normalizeTf(old.tf)||'1d',type:CHART_TYPES.includes(old.type)?old.type:'candles',theme:old.theme||'dark',watchlist:Array.isArray(old.watchlist)?old.watchlist.map(legacyId).filter(Boolean):defaultWatchlist,enabled:enabledIds(indInit.instances),indicators:indInit.instances,customScripts:indInit.customScripts,editorTarget:old.editorTarget&&typeof old.editorTarget==='object'?{indicatorId:String(old.editorTarget.indicatorId||'').slice(0,60),custom:!!old.editorTarget.custom,name:String(old.editorTarget.name||'').slice(0,80)}:null,smcSettings:smcSettings(old.smcSettings),pineCode:typeof old.pineCode==='string'?old.pineCode:EXAMPLE,drawings:migrateDrawingStore(typeof old.drawings==='object'&&old.drawings?old.drawings:{}).store,alerts:Array.isArray(old.alerts)?old.alerts:[],paper:normalizeAccount(old.paper,old.positions),source:'loading',wsStatus:'disconnected',marketState:'unknown',aggregated:false,lastRenderAt:0,marketNote:'',candles:[],fullCandles:[],custom:[],rightView:'watchlist',panel:'pine',replay:false,replayIndex:0,replayTimer:null,cancelSocket:null,reqId:0,compareSymbol:null,compareSeries:null,loading:false};
 setUserPrecisionScope(state.symbol); // Chart Settings "Presisi" applies to the chart symbol only (src/price-format.js)
+// Tahap 1 — Hybrid storage: cache candle ditulis ke IndexedDB (write-through) di loadMarket;
+// Auto-Prune berjalan berkala untuk candle simbol/timeframe yang sudah tidak aktif.
+// Feed provider tidak berubah: cache hanya pelengkap, kegagalan cache tidak pernah menggagalkan load.
+const hybrid=hybridStorage();
+hybrid.ready().then(()=>hybrid.startAutoPrune(()=>new Set([state.symbol+'|'+state.tf]))).catch(()=>{});
 // Compatibility catalog (legacy ids + scripted catalog) for the favourites bar, mobile hub and object list.
 const LEGACY_CATALOG=[{id:'ema9',name:'EMA 9',category:'trend',desc:'EMA 9'},{id:'ema21',name:'EMA 21',category:'trend',desc:'EMA 21'},{id:'sma20',name:'SMA 20',category:'trend',desc:'SMA 20'}];
 const CATALOG=[];function refreshCatalog(){CATALOG.splice(0,CATALOG.length,...LEGACY_CATALOG,...catalogList(state.customScripts))}refreshCatalog();
@@ -168,7 +174,7 @@ function renderSourceLabel(){
 }
 function renderDetails(){const last=state.candles.at(-1),first=state.candles.at(-2);if(!last)return;$('detailPrice').textContent=chart.formatPrice(last.close);const change=first?(last.close/first.close-1)*100:0;$('detailChange').className='detail-change '+(change>=0?'up':'down');$('detailChange').textContent=`${pct(change)}  ${state.marketState==='closed'?'· MARKET CLOSED':'· Last candle'}`;showLegend(last)}
 // Indicators: every instance runs its script (cached per instance + bars) → chart lines / overlays / legend rows.
-let indEntries=[],indLiveTimer=0,indLastLive=0;
+let indEntries=[],indLiveTimer=0,indLastLive=0,lastSmcSignalKey='';
 function applyIndicators(){econBadges.render();csOverlay.render();
  const entries=[];
  for(const inst of state.indicators){const def=getDefinition(inst.indicatorId,state.customScripts);if(!def||def.adapter)continue;const result=runInstance(inst,def,state.candles);let label=def.name;try{label=legendLabel(def,scriptSchema(def.source),inst.inputs)}catch{}entries.push({inst,def,result,label})}
@@ -181,6 +187,11 @@ function applyIndicators(){econBadges.render();csOverlay.render();
   const excludeLast=Boolean(last&&(last.isOpen||last.time+seconds>Math.floor(Date.now()/1000)));
   const result=computeSMC(state.candles,state.smcSettings,state.tf,{excludeLast});
   smcOverlay.setData(result,state.smcSettings);
+  // Hybrid storage: riwayat Signal Engine — simpan snapshot JSON (koordinat entry/SL/TP + zona)
+  // hanya saat daftar pending berubah, supaya live tick tidak membanjiri IndexedDB.
+  const pending=result.pending||[];
+  const sigKey=pending.map(p=>[p.model,p.side,p.entry,p.sl,p.tp].join(':')).join('|');
+  if(sigKey&&sigKey!==lastSmcSignalKey){lastSmcSignalKey=sigKey;try{void hybrid.saveSignal({symbol:state.symbol,tf:state.tf,time:state.candles.at(-1)?.time??null,engine:'smc',snapshot:{pending:pending.map(p=>({...p})),zones:(result.zones||[]).slice(-5),stats:result.stats}})}catch{}}
   // Stats badge removed on request (2026-12-05); only real SMC warnings are still shown.
   $('smcNotice').textContent=result.warning||'';
   $('smcNotice').classList.toggle('hidden',!result.warning);$('smcNotice').classList.toggle('smc-warning',!!result.warning);
@@ -227,6 +238,9 @@ async function loadMarket({fit=true}={}){setUserPrecisionScope(state.symbol);
   state.dataSource=result.provider;state.sourceNotes=(result.notes||[]).join(' · ');if(result.marketState)state.marketState=result.marketState;
   if(result.notes?.length)logEvent({kind:'connection',level:result.fallback?'warn':'info',title:'Sumber data: '+result.provider,detail:`${sym().symbol} · ${state.sourceNotes}`});
   state.candles=result.candles;state.fullCandles=[...result.candles];state.source=result.source;state.aggBase=result.base||null;state.aggregated=result.aggregated;state.marketNote=result.note;state.loading=false;
+  // Hybrid storage (write-through, fire-and-forget): candle yang baru dimuat dari provider
+  // disimpan ke IndexedDB untuk cache lokal. Gagal menyimpan tidak mengubah apa pun di UI.
+  try{void hybrid.putCandles(state.symbol,state.tf,result.candles)}catch{}
   cache[state.symbol]={...cache[state.symbol],last:result.candles.at(-1)?.close,prev:result.candles.at(-2)?.close,source:state.source};
   state.stream=result.stream||isStreamTf(state.tf)?{count:result.stream?(result.collected||0):null,bars:state.candles.length,closed:result.marketState==='closed'}:null;
   historyPager.reset({id:state.symbol,tf:state.tf,info:sym(),provider:result.provider,pageable:canPageHistory(result.provider,state.tf)});
@@ -487,7 +501,11 @@ function installEvents(){
  const bars=b.dataset.range==='all'?state.candles.length:Math.max(8,Math.ceil(seconds/baseSeconds));
  chart.showLast(Math.min(state.candles.length,bars))});$('resetChart').onclick=()=>chart.fit();
  $('modalClose').onclick=closeModal;$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal()};document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();$('contextMenu').classList.add('hidden')}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();searchModal()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();toastSave()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){e.preventDefault();if(e.shiftKey)drawingLayer.redo();else drawingLayer.undo()}});
- $('chartStage').addEventListener('contextmenu',e=>{e.preventDefault();const id=e.target.closest('[data-drawing-id]')?.dataset.drawingId;if(id){drawingLayer.select(id);drawingLayer.onEdit(id);return}const cm=$('contextMenu');cm.style.left=Math.min(innerWidth-200,e.clientX)+'px';cm.style.top=Math.min(innerHeight-120,e.clientY)+'px';cm.classList.remove('hidden')});document.addEventListener('click',e=>{if(!e.target.closest('#contextMenu'))$('contextMenu').classList.add('hidden')});$('contextReset').onclick=()=>{chart.fit();$('contextMenu').classList.add('hidden')};$('contextScreenshot').onclick=snapshot;$('contextClear').onclick=()=>{drawingLayer.clear();$('contextMenu').classList.add('hidden')};
+ $('chartStage').addEventListener('contextmenu',e=>{e.preventDefault();
+  // Tahap 1: di layar sentuh, long-press TIDAK memunculkan apa pun (bukan menu browser,
+  // bukan menu kustom) supaya crosshair bersih. Menu kustom hanya untuk klik kanan mouse.
+  if(window.matchMedia('(pointer: coarse)').matches)return;
+  const id=e.target.closest('[data-drawing-id]')?.dataset.drawingId;if(id){drawingLayer.select(id);drawingLayer.onEdit(id);return}const cm=$('contextMenu');cm.style.left=Math.min(innerWidth-200,e.clientX)+'px';cm.style.top=Math.min(innerHeight-120,e.clientY)+'px';cm.classList.remove('hidden')});document.addEventListener('click',e=>{if(!e.target.closest('#contextMenu'))$('contextMenu').classList.add('hidden')});$('contextReset').onclick=()=>{chart.fit();$('contextMenu').classList.add('hidden')};$('contextScreenshot').onclick=snapshot;$('contextClear').onclick=()=>{drawingLayer.clear();$('contextMenu').classList.add('hidden')};
  $('exportWorkspace').onclick=exportWorkspace;$('importWorkspace').onclick=()=>$('workspaceFile').click();$('workspaceFile').onchange=e=>{if(e.target.files[0])importWorkspace(e.target.files[0]);e.target.value=''};
  setInterval(refreshTickers,15000);setInterval(()=>{let t='';try{t=sessionStorage.getItem('lumavun-alert-token')||''}catch{}if(t)void loadServerAlerts({interactive:false})},60000);setInterval(()=>{const date=new Date();$('localTime').textContent=date.toLocaleTimeString('en-GB',{hour12:false})+' local';{const tz=getChartTimezone(),sec=date.getTime()/1000;$('chartClock').textContent=formatClock(zonedParts(sec,tz),currentChartSettings().scales.timeFormat,true)+' ('+offsetLabel(sec,tz)+')'}},1000);
 }
