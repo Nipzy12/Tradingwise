@@ -1,4 +1,6 @@
-// Long / Short position settings modal (tabs Input / Corak / Visibilitas). Returns true when it handled the drawing type.
+// Long / Short position settings modal (tabs Corak / Koordinat / Visibilitas — sama
+// seperti Fibonacci di Tahap 2; tab Koordinat berisi harga entri/TP/SL + kalkulator
+// risiko (R:R, nominal risiko $, ukuran lot). Returns true when it handled the type.
 // Live preview edits layer.drawings in place (no undo entry); Ok restores the original and commits ONE layer.update()
 // (one undo step, persisted). Batal / × / backdrop / Android back run the modal cleanup, which reverts the preview.
 import {tabbedModalHtml,wireTabbedModal,visibilityTabHtml,readVisibilityTab,escHtml as esc} from './drawing-settings-shell.js';
@@ -37,7 +39,7 @@ export function openPositionSettings(layer,id,ctx){
  const live=layer.drawings.find(x=>x.id===id);if(!live||!POSITION_TYPES.has(live.type))return false;
  const {openModal,closeModal,toast}=ctx,sym=layer.chart?.getSymbol?.(),t=live.type,original=live;
  const work=clone(live);let committed=false;work.risk=normalizeRisk(work.risk);work.pos=normalizePositionStyle(work.pos);
- const html=tabbedModalHtml({id:'positionSettings',tabs:[{id:'input',label:'Input',html:inputTab(sym)},{id:'corak',label:'Corak',html:corakTab()},{id:'visibility',label:'Visibilitas',html:visibilityTabHtml(live.visibleTimeframes)}],footerMenu:[{id:'reset',label:'Atur ulang'},{id:'saveDefault',label:'Simpan default'}]});
+ const html=tabbedModalHtml({id:'positionSettings',tabs:[{id:'corak',label:'Corak',html:corakTab()},{id:'koordinat',label:'Koordinat',html:inputTab(sym)},{id:'visibility',label:'Visibilitas',html:visibilityTabHtml(live.visibleTimeframes)}],footerMenu:[{id:'reset',label:'Atur ulang'},{id:'saveDefault',label:'Simpan default'}]});
  openModal(TOOL_CATALOG[t]?.label||'Posisi',html,body=>{
   const root=body.querySelector('#positionSettings'),q=s=>root.querySelector(s),P=k=>q('[data-pos="'+k+'"]');
   const metrics=()=>positionMetrics(work,{symbol:sym,rate:layer.chart?.candles?.at?.(-1)?.close}),tickOf=()=>positionTick(sym,work.a.price);
