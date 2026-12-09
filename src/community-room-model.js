@@ -9,8 +9,8 @@
 // - TIDAK ADA peserta/pesan/aktivitas palsu: peserta hanya "Saya (Guest)" + tab
 //   perangkat yang sama yang benar-benar bergabung.
 export const ROOM_CHANNEL='tradingwise-room-v1';
-export const ROOM_VOICE_STATUS='Beta — butuh signaling server, belum tersambung';
-export const ROOM_CHAT_STATUS='Chat lokal (perangkat ini) — butuh signaling server untuk peserta lain';
+export const ROOM_VOICE_STATUS='Voice: segera hadir';
+export const ROOM_CHAT_STATUS='Chat lokal di perangkat ini';
 
 export function generateRoomCode(random=Math.random){
  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,7 +42,7 @@ export function createRoom(state,{symbol,tf,hostName='Saya (Guest)',now=()=>Date
   room,
   participants:[{id:'me',name:hostName,isHost:true,isMe:true}],
   sync:{symbol:room.symbol,tf:room.tf},
-  messages:[{id:'sys-'+code,author:'Sistem',text:`Room ${code} dibuat. Bagikan kode ini — peserta di perangkat lain butuh signaling server (belum tersedia).`,mentions:[],at:now(),system:true}],
+  messages:[{id:'sys-'+code,author:'Sistem',text:`Room ${code} dibuat. Bagikan kode ini ke teman trabar.`,mentions:[],at:now(),system:true}],
  };
 }
 

@@ -95,7 +95,7 @@ test('micro-backtest: badge WR transparan, sampel <10 diberi peringatan',()=>{
  assert.ok(res.total>=0);
  assert.ok(res.winRate===null||(res.winRate>=0&&res.winRate<=100));
  const badge=wrBadge(res);
- assert.match(badge.text,/WR .* • RR 1:2/);
+ assert.match(badge.text,/^(WR \d+(\.\d)?% \(\d+\/\d+\)|Belum ada sampel) • RR 1:2$/);
  assert.equal(badge.lowSample,res.total<10);
  assert.equal(wrBadge({total:0,rr:'1:2'}).lowSample,true);
 });

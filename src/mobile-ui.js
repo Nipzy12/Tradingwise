@@ -11,6 +11,8 @@ import {technicalGauge} from './technical-gauge.js';
 import {stepLevel,ticksBetween,positionTick} from './position-model.js';
 import {createRoomState,createRoom,joinRoom,leaveRoom,roomSyncMessage,roomChatMessage,applyRoomMessage,addChatMessage,parseMentions,mentionsForMe,toggleMic,ROOM_CHANNEL,ROOM_VOICE_STATUS,ROOM_CHAT_STATUS} from './community-room-model.js';
 import {createAuthState,loginGate,logout,AUTH_UNCONFIGURED_MESSAGE} from './guest-auth-model.js';
+import {formatWinRate} from './signal-engine.js';
+import {paperLevelSummary} from './paper-level-summary.js';
 import {readAppSettings,writeAppSettings,requestWakeLock,deleteDataPlan,CONTACT_EMAIL,OPEN_SOURCE_ATTRIBUTION} from './app-settings-model.js';
 import {watchlistBaseCodes} from './watchlist-model.js';
 const $=id=>document.getElementById(id);
@@ -164,7 +166,8 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(id==='appSettings'){openSettingsPage();return}
   if(id==='helpCenter'){helpCenterModal();return}
   if(id==='shareApp'){shareApp?.();refreshMenu();return}
-  if(id==='backup'){exportWorkspace?.();refreshMenu();return}
+  if(id==='backup'){backupModal();return}
+  if(id==='login'){loginModal();return}
 
   if(id==='logout'){logoutModal();return}
   click(id);refreshMenu()
@@ -172,6 +175,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  // ---------- Tahap 5: Menu — profil, riwayat notifikasi, bantuan, keluar ----------
  async function renderMenuProfile(){
   const set=(id,v)=>{const el=$(id);if(el)el.textContent=v};
+  $('mobileLoginPill')?.classList.toggle('hidden',authState.status==='signed-in');
   try{
    const stats=await getProfileStats?.();
    if(!stats)return;
@@ -271,15 +275,15 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
      if(!window.confirm('Hapus SEMUA data lokal Tradingwise di perangkat ini? Tidak bisa dibatalkan.'))return;
      wipeLocalData();
     };
-    $('deleteServer').onclick=()=>{if(!plan.server.available)return;toast('Penghapusan akun server belum diimplementasikan — butuh SDK Firebase.','error')};
+    $('deleteServer').onclick=()=>{if(!plan.server.available)return;toast('Hapus akun server belum tersedia','error')};
    });
  }
  // ---------- Tahap 5: Room Trabar Beta ----------
  function renderRoomAuth(){
   const el=$('mobileRoomAuth');if(!el)return;
-  el.innerHTML=authState.configured
-   ?'Login tersedia (Firebase terkonfigurasi). Masuk untuk sinkronisasi profil lintas perangkat. <button type="button" class="mini-btn" data-room-action="login">Masuk</button>'
-   :'Anda masuk sebagai Guest. '+esc(AUTH_UNCONFIGURED_MESSAGE)+' <button type="button" class="mini-btn" data-room-action="login">Masuk</button>';
+  el.innerHTML=authState.status==='signed-in'
+   ?'Masuk sebagai '+esc(authState.user?.displayName||authState.user?.email||'pengguna')+'.'
+   :'Anda masuk sebagai Guest. <button type="button" class="mini-btn" data-room-action="login">Masuk / Daftar</button>';
  }
  function initRoomChannel(){
   if(roomChannel||!('BroadcastChannel' in globalThis))return;
@@ -327,13 +331,25 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   broadcastRoom(roomChatMessage(roomState.room,{author:'Saya (Guest)',text:message.text}));
   renderRoom();
  }
+ // Modal Masuk / Daftar (Google / Email). Tombol login baru aktif setelah SDK Firebase +
+ // config proyek dihubungkan; sampai itu tombol nonaktif dengan pesan singkat (tanpa config karangan).
  function loginModal(){
-  const gate=loginGate(authState,'masuk Komunitas');
-  if(gate.reason==='unconfigured'){
-   openModal('Masuk (opsional)','<p class="modal-help">'+esc(AUTH_UNCONFIGURED_MESSAGE)+'</p><p class="modal-help">Untuk mengaktifkan login, sediakan config Firebase (apiKey, authDomain, projectId) di localStorage key <code>tradingwise-firebase-config</code>. Chart, watchlist, jurnal, dan sinyal tetap bisa dipakai penuh sebagai Guest.</p><div class="modal-actions"><button class="primary-tiny" id="loginClose">Tetap sebagai Guest</button></div>',()=>{$('loginClose').onclick=closeModal});
-   return;
-  }
-  openModal('Masuk (opsional)','<p class="modal-help">Firebase terkonfigurasi, tetapi SDK login (Google 1-Tap / Email+Password) belum dihubungkan di aplikasi ini. Data lokal Anda tetap aman sebagai Guest; sinkronisasi lintas perangkat aktif setelah SDK login dihubungkan.</p><div class="modal-actions"><button class="primary-tiny" id="loginClose">Tutup</button></div>',()=>{$('loginClose').onclick=closeModal});
+  const gate=loginGate(authState,'masuk');
+  const ready=false; // SDK Firebase belum dihubungkan di repo ini.
+  const note=gate.reason==='unconfigured'||!ready?'<p class="login-note">Login belum tersedia. Semua fitur tetap bisa dipakai penuh sebagai Guest.</p>':'';
+  const dis=ready?'':' disabled';
+  openModal('Masuk / Daftar','<div class="login-sheet" id="loginSheet"><button type="button" class="login-provider" data-login="google"'+dis+'><span class="login-g" aria-hidden="true">G</span>Lanjut dengan Google</button><div class="login-sep"><span>atau</span></div><label class="login-field">Email<input type="email" id="loginEmail" autocomplete="email" placeholder="nama@email.com"'+dis+'></label><label class="login-field">Kata sandi<input type="password" id="loginPassword" autocomplete="current-password" placeholder="Kata sandi"'+dis+'></label><div class="login-actions"><button type="button" class="primary-tiny" data-login="email"'+dis+'>Masuk</button><button type="button" class="mini-btn" data-login="register"'+dis+'>Daftar</button></div>'+note+'<button type="button" class="mini-btn login-guest" id="loginClose">Lanjut sebagai Guest</button></div>',root=>{
+   $('loginClose').onclick=closeModal;
+   root.onclick=e=>{const b=e.target.closest('[data-login]');if(!b||b.disabled)return;toast('Login belum tersedia','error')};
+  });
+ }
+ function backupModal(){
+  openModal('Backup & Restore JSON','<div class="modal-list mobile-menu-list backup-list" id="backupSheet"><button type="button" class="modal-symbol" data-backup="saveBtn"><span><strong>Simpan workspace</strong><small>Simpan chart, drawing & indikator di perangkat ini</small></span><span class="right-tag">›</span></button><button type="button" class="modal-symbol" data-backup="exportWorkspace"><span><strong>Ekspor workspace</strong><small>Unduh file backup JSON</small></span><span class="right-tag">›</span></button><button type="button" class="modal-symbol" data-backup="import"><span><strong>Impor workspace</strong><small>Pulihkan dari file backup JSON</small></span><span class="right-tag">›</span></button></div>',root=>{
+   root.onclick=e=>{const b=e.target.closest('[data-backup]');if(!b)return;const id=b.dataset.backup;closeModal();
+    if(id==='import'){$('workspaceFile').click();return}
+    if(id==='exportWorkspace'){exportWorkspace?exportWorkspace():click('exportWorkspace');refreshMenu();return}
+    click('saveBtn');refreshMenu()};
+  });
  }
  function hubAction(id){
   if(id==='drawing'){drawings();return}
@@ -349,7 +365,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  // Peringatan (alert harga yang sudah ada), Sinyal (engine + riwayat snapshot),
  // Kalender (panel kalender yang sudah ada), Teknikal (gauge sentimen dari indikator).
  // Semua aksi lama tetap ada di bawah tab, di bawah heading "Semua alat".
- let hubTab='sinyal';
+ let hubTab='alat';
  function gaugeSvg(g){
   const cx=110,cy=100,r=80,angle=180-((g.score+100)/200)*180,rad=angle*Math.PI/180;
   const x=cx+r*Math.cos(rad),y=cy-r*Math.sin(rad);
@@ -360,11 +376,11 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(!signals)return;
   const wrEl=root.querySelector('#sigWrBadges');if(wrEl){wrEl.innerHTML='<p class="hub-empty">Menghitung WR dari candle historis…</p>';
    const rows=await Promise.all(Object.values(signals.methods).map(async m=>{const b=await signals.backtest(m.id);return {m,b}}));
-   wrEl.innerHTML=rows.map(({m,b})=>'<div class="sig-method"><div class="sig-method-info"><div class="sig-method-name">'+esc(m.label)+'</div><div class="sig-method-desc">'+esc(m.desc)+'</div></div><span class="sig-wr-badge'+(b.lowSample?' low':'')+'">'+esc(b.badge)+'</span></div>').join('')}
+   wrEl.innerHTML=rows.map(({m,b})=>'<div class="sig-method"><div class="sig-method-info"><div class="sig-method-name">'+esc(m.label)+'</div><div class="sig-method-desc">'+esc(m.desc)+'</div></div><span class="sig-wr-badge'+(b.total&&b.total<10?' low':'')+'">'+esc(formatWinRate(b))+'</span></div>').join('')}
   const histEl=root.querySelector('#sigHistory');if(histEl){
    const rows=await signals.history();
    const sigRows=rows.filter(r=>r.engine==='signal');
-   histEl.innerHTML=sigRows.length?sigRows.slice(0,20).map(r=>{const open=signals.snapshotSignalId()===r.id;const cd=r.status&&r.status!=='open'?signals.countdown(r):'';return '<div class="sig-history-row"><div class="sig-row-top"><strong>'+esc(marketInfo(r.symbol).symbol||r.symbol)+' · '+(r.side>0?'LONG':'SHORT')+'</strong><span>'+esc(r.status||'open')+'</span></div><div class="sig-row-sub">'+esc(signals.methods[r.method]?.label||r.method)+' · Entry '+(Number.isFinite(r.entry)?esc(String(r.entry)):'–')+' · '+(r.backtest?esc('WR '+r.backtest.wr+'% ('+r.backtest.wins+'/'+r.backtest.total+')'):'')+'</div>'+(cd?'<div class="sig-purge">'+esc(cd)+'</div>':'')+'<label><input type="checkbox" data-sig-snapshot="'+esc(r.id)+'"'+(open?' checked':'')+'> Tampilkan Snapshot'+(open?' (dibuka)':'')+'</label></div>'}).join(''):'<p class="hub-empty">Belum ada sinyal.</p>';
+   histEl.innerHTML=sigRows.length?sigRows.slice(0,20).map(r=>{const open=signals.snapshotSignalId()===r.id;const cd=r.status&&r.status!=='open'?signals.countdown(r):'';return '<div class="sig-history-row"><div class="sig-row-top"><strong>'+esc(marketInfo(r.symbol).symbol||r.symbol)+' · '+(r.side>0?'LONG':'SHORT')+'</strong><span>'+esc(r.status||'open')+'</span></div><div class="sig-row-sub">'+esc(signals.methods[r.method]?.label||r.method)+' · Entry '+(Number.isFinite(r.entry)?esc(String(r.entry)):'–')+' · '+(r.backtest?esc(formatWinRate(r.backtest)):'')+'</div>'+(cd?'<div class="sig-purge">'+esc(cd)+'</div>':'')+'<label class="pill-row"><input type="checkbox" class="pill-switch" data-sig-snapshot="'+esc(r.id)+'"'+(open?' checked':'')+'> Tampilkan Snapshot'+(open?' (dibuka)':'')+'</label></div>'}).join(''):'<p class="hub-empty">Belum ada sinyal.</p>';
    histEl.querySelectorAll('[data-sig-snapshot]').forEach(cb=>cb.onchange=()=>{if(cb.checked){const row=sigRows.find(x=>x.id===cb.dataset.sigSnapshot);if(row){closeModal();signals.enterSnapshot(row)}}else signals.exitSnapshot()});
   }
  }
@@ -372,22 +388,24 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const tile=(it,cls='')=>'<button type="button" class="hub-tile'+cls+'" data-hub-action="'+esc(it.id)+'">'+svg(it.icon)+'<span>'+esc(it.id==='toolstrip'?it.label+(favoritesOpen()?' · aktif':''):it.label)+'</span></button>';
   const layout='<div class="hub-grid hub-grid-3">'+HUB_LAYOUT.map(it=>tile(it,' hub-tile-compact')).join('')+'</div>';
   const broker='<button type="button" class="hub-broker" data-hub-action="'+HUB_BROKER.id+'">'+svg(HUB_BROKER.icon)+'<span><strong>'+esc(HUB_BROKER.label)+'</strong><small>'+esc(HUB_BROKER.sub)+'</small></span></button>';
-  const buySell='<label class="hub-toggle"><input type="checkbox" id="hubBuySellToggle" data-buysell-toggle> <span>Tampilkan Tombol Beli/Jual</span><small>Widget SELL / Lot / BUY di chart</small></label>';
+  const buySell='<label class="hub-toggle"><span class="hub-toggle-text"><span>Tampilkan Tombol Beli/Jual</span><small>Widget SELL / Lot / BUY di chart</small></span><input type="checkbox" class="pill-switch" id="hubBuySellToggle" data-buysell-toggle></label>';
   const sections=HUB_SECTIONS.map(sec=>'<div class="hub-heading">'+esc(sec.title)+'</div><div class="hub-grid">'+sec.items.map(it=>tile(it)).join('')+'</div>').join('');
   const favorites=prefs().favorites.indicators.map(id=>CATALOG.find(c=>c.id===id)).filter(Boolean);
   const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+((state.enabled.includes(c.id))?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
-  const tabs=[['peringatan','Peringatan'],['sinyal','Sinyal'],['kalender','Kalender'],['teknikal','Teknikal']];
+  const tabs=[['alat','Alat'],['sinyal','Sinyal'],['peringatan','Peringatan'],['kalender','Kalender'],['teknikal','Teknikal']];
   const tabBar='<div class="hub-tabs" role="tablist">'+tabs.map(([id,label])=>'<button type="button" role="tab" data-hub-tab="'+id+'" class="'+(hubTab===id?'active':'')+'">'+label+'</button>').join('')+'</div>';
   let pane='';
-  if(hubTab==='peringatan'){
+  if(hubTab==='alat'){
+   pane='<div id="hubPaneTools"><div class="hub-heading">Semua alat</div>'+layout+broker+buySell+sections+favHtml+(signals?'<button type="button" class="hub-btn" id="hubLayoutManager" style="margin-top:10px">Kelola Layout Sinyal</button>':'')+'</div>';
+  }else if(hubTab==='peringatan'){
    pane='<div id="hubPaneAlerts">'+(state.alerts.length?state.alerts.map(a=>'<div class="sig-history-row"><div class="sig-row-top"><strong>'+esc(marketInfo(a.symbol).symbol||a.symbol||'')+'</strong><span>'+esc(a.condition||a.type||'')+'</span></div><div class="sig-row-sub">Harga '+(Number.isFinite(a.price)?esc(String(a.price)):'–')+(a.note?' · '+esc(a.note):'')+'</div></div>').join(''):'<p class="hub-empty">Belum ada price alert.</p>')+'</div><button type="button" class="hub-btn primary" id="hubOpenAlerts" style="margin-top:10px">Buka halaman Peringatan</button>';
   }else if(hubTab==='sinyal'&&signals){
    const s=signals.settings();
    pane='<div class="sig-select-row"><label>Mode Confluence<select id="sigConfluence"><option value="any"'+(s.confluence==='any'?' selected':'')+'>Satu metode cukup</option><option value="all"'+(s.confluence==='all'?' selected':'')+'>Minimal 2 metode searah</option></select></label><label>Rasio uji RR<select id="sigRr"><option value="1.5"'+(s.rr===1.5?' selected':'')+'>1 : 1.5</option><option value="2"'+(s.rr===2?' selected':'')+'>1 : 2</option><option value="3"'+(s.rr===3?' selected':'')+'>1 : 3</option></select></label></div>'
-    +Object.values(signals.methods).map(m=>'<label class="sig-method"><input type="checkbox" data-sig-method="'+esc(m.id)+'"'+(s.methods[m.id]!==false?' checked':'')+'><span class="sig-method-info"><span class="sig-method-name">'+esc(m.label)+'</span><span class="sig-method-desc">'+esc(m.desc)+'</span></span></label>').join('')
+    +Object.values(signals.methods).map(m=>'<label class="sig-method"><input type="checkbox" class="pill-switch" data-sig-method="'+esc(m.id)+'"'+(s.methods[m.id]!==false?' checked':'')+'><span class="sig-method-info"><span class="sig-method-name">'+esc(m.label)+'</span><span class="sig-method-desc">'+esc(m.desc)+'</span></span></label>').join('')
     +'<div class="hub-heading">Win Rate (micro-backtest, '+esc(String(state.candles.length))+' candle)</div><div id="sigWrBadges"><p class="hub-empty">Menghitung WR dari candle historis…</p></div>'
     +'<div class="hub-heading">Riwayat Sinyal</div><div id="sigHistory"><p class="hub-empty">Memuat riwayat…</p></div>'
-    +'<button type="button" class="hub-btn" id="hubLayoutManager" style="margin-top:10px">Kelola Layout</button>';
+    ;
   }else if(hubTab==='sinyal'){
    pane='<p class="hub-empty">Signal Engine belum tersedia di sesi ini.</p>';
   }else if(hubTab==='kalender'){
@@ -397,7 +415,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
    pane=g.insufficient?'<p class="hub-empty">Data candle kurang (butuh ≥ 50 candle) untuk menghitung sentimen teknikal.</p>':'<div class="gauge-wrap">'+gaugeSvg(g)+'<div class="gauge-label">'+esc(g.label)+'</div><div class="gauge-score">Skor '+g.score+' / −100…100 · dari '+esc(String(g.n))+' candle</div><div class="gauge-components">'+g.components.map(c=>'<div class="gc-row"><span>'+esc(c.label)+'<div class="gc-note">'+esc(c.note)+'</div></span><b>'+(c.value>0?'+':'')+c.value+'</b></div>').join('')+'</div></div>';
    pane+='<button type="button" class="hub-btn" id="hubOpenTechnical" style="margin-top:10px">Lihat ringkasan Teknikal</button>';
   }
-  openModal('Pusat analisa','<div id="analysisHub">'+tabBar+'<div id="hubPane">'+pane+'</div><div class="hub-heading">Semua alat</div>'+layout+broker+buySell+sections+favHtml+'</div>',root=>{
+  openModal('Pusat analisa','<div id="analysisHub">'+tabBar+'<div id="hubPane" data-hub-pane="'+esc(hubTab)+'">'+pane+'</div></div>',root=>{
    root.onclick=e=>{const tab=e.target.closest('[data-hub-tab]');if(tab){hubTab=tab.dataset.hubTab;analysis();return}
     const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}
     if(e.target.closest('#hubOpenAlerts')){closeModal();setRight('alerts');return}
@@ -431,14 +449,10 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(pendEl)pendEl.innerHTML=(paper.orders?paper.orders():[]).map(o=>{const sym=marketInfo(o.symbol).symbol||o.symbol.split(':').at(-1);return '<div class="paper-row"><div><strong>'+esc(sym)+' '+esc(o.type.replace('_',' ').toUpperCase())+' '+esc(o.qty)+'</strong><small>Harga '+esc(paper.format(o.price,o.symbol))+(o.sl!==null?' · SL '+esc(paper.format(o.sl,o.symbol)):'')+(o.tp!==null?' · TP '+esc(paper.format(o.tp,o.symbol)):'')+' · menunggu</small></div><button type="button" data-paper-cancel-order="'+esc(o.id)+'">Batal</button></div>'}).join('')||'<p class="settings-note">Belum ada order tertunda.</p>';
   const hist=acc.history.slice(-20).reverse();
   root.querySelector('#paperHistory').innerHTML=hist.map(h=>{const sym=marketInfo(h.symbol).symbol||h.symbol.split(':').at(-1);return '<div class="paper-row paper-row-history"><div><strong>'+esc(sym)+' <em class="'+(h.side==='buy'?'up':'down')+'">'+(h.side==='buy'?'LONG':'SHORT')+'</em> '+esc(h.qty)+'</strong><small>'+esc(paper.format(h.entry,h.symbol))+' → '+esc(paper.format(h.exit,h.symbol))+' · '+({sl:'Stop loss',tp:'Take profit',manual:'Manual'}[h.reason]||esc(h.reason))+'</small></div><b class="'+(h.pnl>=0?'up':'down')+'">'+signed(h.pnl)+'</b></div>'}).join('')||'<p class="settings-note">Belum ada riwayat.</p>';
-  // Estimasi jarak poin + $ untuk TP/SL yang sedang diisi.
+  // Ringkasan TP/SL: sisi yang kosong → "Belum diatur" (tidak dihitung terhadap 0).
   const estEl=root.querySelector('#paperFormEst');
-  if(estEl){const qty=Number(paperForm.qty)||0,tp=Number(paperForm.tp),sl=Number(paperForm.sl);
-   if(!Number.isFinite(price)||!(qty>0)){estEl.textContent=''}
-   else{const {tick}=positionTick(state.symbol,price),side=paperForm.side,parts=[];
-    if(Number.isFinite(tp)){const pts=ticksBetween(price,tp,tick),pnl=unrealizedPnl({side,qty,entry:price,leverage:1},tp);parts.push('TP '+(side==='buy'?'+':'−')+pts+' poin · '+(pnl>=0?'+':'')+'$'+money(pnl))}
-    if(Number.isFinite(sl)){const pts=ticksBetween(price,sl,tick),pnl=unrealizedPnl({side,qty,entry:price,leverage:1},sl);parts.push('SL '+(side==='buy'?'−':'+')+pts+' poin · '+(pnl>=0?'+':'')+'$'+money(pnl))}
-    estEl.textContent=parts.join('  ·  ')||'Isi TP/SL untuk melihat jarak poin & estimasi $'}}
+  if(estEl){const {tick}=Number.isFinite(price)&&price>0?positionTick(state.symbol,price):{tick:null};
+   estEl.textContent=paperLevelSummary({price,qty:paperForm.qty,side:paperForm.side,tp:paperForm.tp,sl:paperForm.sl,tick,pnlAt:level=>unrealizedPnl({side:paperForm.side,qty:Number(paperForm.qty)||0,entry:price,leverage:1},level),money})}
   const bs=root.querySelector('#paperSheetBuySell');if(bs)bs.checked=buySellVisible?.()===true;
  }
  // Tab Jurnal & WR (mobile): statistik dari jurnal tersimpan, kosong → 0 / '–' jujur.
@@ -455,7 +469,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   showChart();
   const levers=PAPER_LEVERAGES.map(l=>'<option value="'+l+'"'+(Number(paperForm.leverage)===l?' selected':'')+'>'+l+'x</option>').join('');
   const types=[['market','Market'],['buy_limit','Buy Limit'],['sell_limit','Sell Limit'],['buy_stop','Buy Stop'],['sell_stop','Sell Stop']].map(([v,l])=>'<option value="'+v+'"'+(paperForm.type===v?' selected':'')+'>'+l+'</option>').join('');
-  openModal('Trading simulasi','<div id="paperSheet"><div class="paper-banner">Simulasi — bukan uang sungguhan. Tanpa spread, biaya, swap atau slippage.</div><div class="paper-stats" id="paperStats"></div><div class="paper-quote" id="paperQuote"></div><div class="trade-tabs" role="tablist"><button type="button" class="trade-tab active" data-paper-tab="trade" role="tab">Trading</button><button type="button" class="trade-tab" data-paper-tab="journal" role="tab">Jurnal &amp; WR</button></div><div id="paperTabTrade"><div class="paper-form"><label>Tipe order<select id="paperFormType">'+types+'</select></label><label id="paperFormPriceWrap" class="'+(paperForm.type&&paperForm.type!=='market'?'':'hidden')+'">Harga order<input id="paperFormPrice" type="number" inputmode="decimal" step="any" placeholder="Harga" value="'+esc(paperForm.price||'')+'"></label><label>Qty (unit)<input id="paperFormQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0.01" value="'+esc(paperForm.qty)+'"></label><label>Leverage<select id="paperFormLev">'+levers+'</select></label><label>Stop loss<span class="stepper"><button type="button" class="step-btn" data-step-sl="-1" title="Turun 1 tick">−</button><input id="paperFormSl" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.sl)+'"><button type="button" class="step-btn" data-step-sl="1" title="Naik 1 tick">+</button></span></label><label>Take profit<span class="stepper"><button type="button" class="step-btn" data-step-tp="-1" title="Turun 1 tick">−</button><input id="paperFormTp" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.tp)+'"><button type="button" class="step-btn" data-step-tp="1" title="Naik 1 tick">+</button></span></label></div><div class="paper-est" id="paperFormEst"></div><div class="paper-actions"><button type="button" class="paper-sell" data-paper-side="sell">Jual / Short<small>–</small></button><button type="button" class="paper-buy" data-paper-side="buy">Beli / Long<small>–</small></button></div><div class="paper-actions"><label class="paper-toggle"><input type="checkbox" id="paperSheetBuySell" data-buysell-toggle> Tampilkan Tombol Beli/Jual</label><button type="button" class="mini-btn" id="paperCloseAllBtn">Tutup semua</button></div><div class="hub-heading">Posisi terbuka (<span id="paperOpenCount">0</span>)</div><div id="paperOpenList"></div><div class="hub-heading">Order tertunda</div><div id="paperPendingList"></div><div class="hub-heading">Riwayat</div><div id="paperHistory"></div><button type="button" class="paper-reset" id="paperResetBtn">Reset akun ke '+money(PAPER_DEFAULT_BALANCE)+'</button><p class="settings-note">Akun simulasi disimpan di browser ini saja. Harga dari feed chart yang aktif; P&amp;L dalam mata uang quote simbol tanpa konversi.</p></div><div id="paperTabJournal" class="hidden"><div class="journal-controls"><label>Sesi <select id="paperJournalFilter"><option value="all">Semua</option><option value="live">Live/Paper</option><option value="replay">Bar Replay</option></select></label></div><div class="results-grid journal-stats" id="paperJournalStats"></div><div class="journal-list" id="paperJournalList">Belum ada trade.</div></div></div>',root=>{
+  openModal('Trading simulasi','<div id="paperSheet"><div class="paper-banner" title="Simulasi — bukan uang sungguhan. Tanpa spread, biaya, swap atau slippage.">Simulasi — bukan uang sungguhan</div><div class="paper-stats" id="paperStats"></div><div class="paper-quote" id="paperQuote"></div><div class="trade-tabs" role="tablist"><button type="button" class="trade-tab active" data-paper-tab="trade" role="tab">Trading</button><button type="button" class="trade-tab" data-paper-tab="journal" role="tab">Jurnal &amp; WR</button></div><div id="paperTabTrade"><div class="paper-form"><label>Tipe order<select id="paperFormType">'+types+'</select></label><label id="paperFormPriceWrap" class="'+(paperForm.type&&paperForm.type!=='market'?'':'hidden')+'">Harga order<input id="paperFormPrice" type="number" inputmode="decimal" step="any" placeholder="Harga" value="'+esc(paperForm.price||'')+'"></label><label>Qty (unit)<input id="paperFormQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0.01" value="'+esc(paperForm.qty)+'"></label><label>Leverage<select id="paperFormLev">'+levers+'</select></label><div class="paper-level-row"><span class="paper-level-label">Stop loss</span><span class="stepper"><button type="button" class="step-btn" data-step-sl="-1" title="Turun 1 tick" aria-label="Stop loss turun 1 tick">−</button><input id="paperFormSl" type="number" inputmode="decimal" step="any" placeholder="Opsional" aria-label="Stop loss" value="'+esc(paperForm.sl)+'"><button type="button" class="step-btn" data-step-sl="1" title="Naik 1 tick" aria-label="Stop loss naik 1 tick">+</button></span></div><div class="paper-level-row"><span class="paper-level-label">Take profit</span><span class="stepper"><button type="button" class="step-btn" data-step-tp="-1" title="Turun 1 tick" aria-label="Take profit turun 1 tick">−</button><input id="paperFormTp" type="number" inputmode="decimal" step="any" placeholder="Opsional" aria-label="Take profit" value="'+esc(paperForm.tp)+'"><button type="button" class="step-btn" data-step-tp="1" title="Naik 1 tick" aria-label="Take profit naik 1 tick">+</button></span></div></div><div class="paper-est" id="paperFormEst"></div><div class="paper-actions"><button type="button" class="paper-sell" data-paper-side="sell">Jual / Short<small>–</small></button><button type="button" class="paper-buy" data-paper-side="buy">Beli / Long<small>–</small></button></div><div class="paper-actions"><label class="paper-toggle"><span>Tombol Beli/Jual</span><input type="checkbox" class="pill-switch" id="paperSheetBuySell" data-buysell-toggle></label><button type="button" class="mini-btn" id="paperCloseAllBtn">Tutup semua</button></div><div class="hub-heading">Posisi terbuka (<span id="paperOpenCount">0</span>)</div><div id="paperOpenList"></div><div class="hub-heading">Order tertunda</div><div id="paperPendingList"></div><div class="hub-heading">Riwayat</div><div id="paperHistory"></div><button type="button" class="paper-reset" id="paperResetBtn">Reset akun ke '+money(PAPER_DEFAULT_BALANCE)+'</button><p class="settings-note">Akun simulasi disimpan di browser ini saja. Harga dari feed chart yang aktif; P&amp;L dalam mata uang quote simbol tanpa konversi.</p></div><div id="paperTabJournal" class="hidden"><div class="journal-controls"><label>Sesi <select id="paperJournalFilter"><option value="all">Semua</option><option value="live">Live/Paper</option><option value="replay">Bar Replay</option></select></label></div><div class="results-grid journal-stats" id="paperJournalStats"></div><div class="journal-list" id="paperJournalList">Belum ada trade.</div></div></div>',root=>{
    const read=()=>{paperForm={side:paperForm.side,type:root.querySelector('#paperFormType').value,price:root.querySelector('#paperFormPrice').value,qty:root.querySelector('#paperFormQty').value,leverage:Number(root.querySelector('#paperFormLev').value)||1,sl:root.querySelector('#paperFormSl').value,tp:root.querySelector('#paperFormTp').value}};
    root.oninput=read;root.onchange=e=>{read();if(e.target.id==='paperFormType'){root.querySelector('#paperFormPriceWrap').classList.toggle('hidden',paperForm.type==='market');if(paperForm.type!=='market'&&!paperForm.price){const last=paper.priceOf(state.symbol);if(last){paperForm.price=String(last);root.querySelector('#paperFormPrice').value=paperForm.price}}}if(e.target.id==='paperJournalFilter')renderPaperJournal();if(e.target.id==='paperSheetBuySell')setBuySellVisible?.(e.target.checked);const note=e.target.closest('[data-journal-note]');if(note)paper.saveJournalNote?.(note.dataset.journalNote,note.value);paperRefresh()};
    root.onclick=e=>{
@@ -500,7 +514,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  let sheetController=null;
  function installSheetDrag(){
   const back=$('modalBackdrop'),modal=back.querySelector('.modal');
-  sheetController=createDraggableBottomSheet({sheet:modal,backdrop:back,enabled:isMobileLayout,onClose:()=>{if(isMobileLayout())closeModal()}});
+  sheetController=createDraggableBottomSheet({sheet:modal,backdrop:back,enabled:isMobileLayout,viewportHeight:()=>Math.round(back.getBoundingClientRect().height)||window.innerHeight,onClose:()=>{if(isMobileLayout())closeModal()}});
   // Modal dibuka dari banyak tempat (openModal di app.js): saat backdrop muncul di mobile,
   // buka sheet di posisi default 55% agar chart di atas tetap terlihat.
   new MutationObserver(()=>{

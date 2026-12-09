@@ -178,7 +178,7 @@ async function refreshSignalHistory(){try{signalHistory=(await hybrid.listSignal
 function showSignalPopup(sig){
  const old=document.querySelector('.signal-popup');old?.remove();
  const el=document.createElement('div');el.className='signal-popup';
- const badge=sig.backtest?wrBadge(sig.backtest):'';
+ const badge=sig.backtest?esc(wrBadge(sig.backtest).text):'';
  el.innerHTML=`<h4><span class="dir ${sig.side>0?'long':'short'}">${sig.side>0?'▲ LONG':'▼ SHORT'}</span> ${esc(sig.symbol)} · ${esc(sig.tf)}</h4><div class="sig-meta">${esc(SIGNAL_METHODS[sig.method]?.label||sig.method)} · ${badge} · Entry ${esc(displayNum(sig.entry,sig.symbol))}</div><div class="sig-actions"><button type="button" class="primary" data-act="plot">Plot</button><button type="button" data-act="dismiss">Tutup</button></div>`;
  el.querySelector('[data-act="plot"]').onclick=()=>{el.remove();enterSignalSnapshotView(sig)};
  el.querySelector('[data-act="dismiss"]').onclick=()=>el.remove();
@@ -204,11 +204,18 @@ async function runSignalEngineNow(){
  if(lastClosed.time===lastEngineBarTime){signalOverlay.render();return}
  lastEngineBarTime=lastClosed.time;
  await updateSignalOutcomes(closed);
- const result=runSignalEngine(state.candles,{...signalSettings,symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});
- for(const sig of result.signals){
+ const ctx={symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings};
+ const result=runSignalEngine(state.candles,{...signalSettings,...ctx},ctx);
+ // runSignalEngine mengembalikan array (dulu dibaca sebagai result.signals → crash). Hanya sinyal pada
+ // 2 candle tertutup terakhir yang dianggap baru (popup + simpan); sinyal historis cukup ditandai terlihat.
+ const found=Array.isArray(result)?result:(Array.isArray(result?.signals)?result.signals:[]);
+ const freshFrom=closed.length-2;
+ for(const sig of found){
   if(signalSeen.has(sig.id))continue;signalSeen.add(sig.id);
+  if(!(sig.bar>=freshFrom))continue;
+  sig.symbol=sig.symbol||state.symbol;sig.tf=sig.tf||state.tf;
   const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});
-  sig.backtest={wr:back.wr,total:back.total,wins:back.wins,rr:signalSettings.rr,lowSample:back.lowSample};
+  sig.backtest={wr:back.winRate,total:back.total,wins:back.wins,rr:signalSettings.rr,lowSample:back.total<10};
   try{await hybrid.saveSignal({id:sig.id,symbol:sig.symbol,tf:sig.tf,time:sig.time,engine:'signal',side:sig.side,method:sig.method,entry:sig.entry,sl:sig.sl,tp:sig.tp,invalid:sig.invalid,bar:sig.bar,reason:sig.reason,backtest:sig.backtest,status:'open',snapshot:false})}catch{}
   refreshSignalHistory();showSignalPopup(sig);
  }

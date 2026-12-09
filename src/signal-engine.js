@@ -263,8 +263,18 @@ export function microBacktest(candles,methodId,settingsInput={},ctx={}){
  const winRate=total?Math.round(wins/total*1000)/10:null;
  return {method:methodId,wins,losses,total,winRate,rr:settings.rr,sample:total};
 }
+// Teks Win Rate siap tampil: "WR 68% (34/50)" atau "Belum ada sampel" bila total = 0.
+// Menerima hasil microBacktest ({winRate,wins,total}) maupun snapshot tersimpan ({wr,wins,total}).
+export function formatWinRate(result){
+ const total=Number(result?.total)||0;
+ if(!total)return 'Belum ada sampel';
+ const wins=Number(result?.wins)||0;
+ let wr=Number(result?.winRate??result?.wr);
+ if(!Number.isFinite(wr))wr=wins/total*100;
+ return `WR ${Math.round(wr*10)/10}% (${wins}/${total})`;
+}
 export function wrBadge(result){
- if(!result||!result.total)return {text:'WR – (0/0) • RR '+((result?.rr)||'1:2'),lowSample:true,winRate:null};
- const t=`WR ${result.winRate}% (${result.wins}/${result.total}) • RR ${result.rr}`;
- return {text:t,lowSample:result.total<10,winRate:result.winRate};
+ const rr=(result?.rr)||'1:2';
+ if(!result||!Number(result.total))return {text:formatWinRate(result)+' • RR '+rr,lowSample:true,winRate:null};
+ return {text:formatWinRate(result)+' • RR '+rr,lowSample:Number(result.total)<10,winRate:Number(result.winRate??result.wr)};
 }
