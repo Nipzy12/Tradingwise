@@ -1,0 +1,99 @@
+/* Hotfix 2026-12-09 — UI/UX fixes from user screenshots (mobile pages, toggles, sheets, paper form).
+   Plain CSS (repo has no Tailwind). Loaded last so it overrides earlier mobile styles. */
+
+/* 1. Scrollable mobile pages: keep last item clear of the bottom navigation bar (≈ pb-24). */
+#mobileCommunityPage .mobile-page-scroll,
+#mobileMenuPage .mobile-page-scroll,
+#mobileSettingsPage .mobile-page-scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+
+/* 2a. Pengaturan → Informasi kontak: email on one line, Salin on the right. */
+.settings-contact{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.settings-contact span,#settingsContactEmail{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}
+.settings-contact{padding:10px 17px}
+.mobile-menu-section .settings-contact .mini-btn,.settings-contact .mini-btn{flex:0 0 auto;width:auto;min-height:32px;padding:6px 14px;border:1px solid var(--mobile-line,#2b303d);border-radius:999px;font-size:13px;justify-content:center}
+
+/* 2b. Pill toggle switch (real checkbox, styled) — Pengaturan, Pusat analisa, Trading simulasi. */
+.pill-switch,
+.settings-toggle input[type=checkbox],
+#analysisHub input[type=checkbox],
+#paperSheet input[type=checkbox]{
+  -webkit-appearance:none;appearance:none;position:relative;flex:0 0 auto;
+  width:40px!important;height:24px!important;margin:0;border-radius:999px;cursor:pointer;
+  background:var(--tw-toggle-off,#3a3e48);border:1px solid var(--tw-toggle-off-border,#4a4f5c);
+  transition:background-color .2s ease,border-color .2s ease;vertical-align:middle;accent-color:auto}
+.pill-switch::before,
+.settings-toggle input[type=checkbox]::before,
+#analysisHub input[type=checkbox]::before,
+#paperSheet input[type=checkbox]::before{
+  content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px #0006;transition:transform .2s cubic-bezier(.3,.7,.4,1)}
+.pill-switch:checked,
+.settings-toggle input[type=checkbox]:checked,
+#analysisHub input[type=checkbox]:checked,
+#paperSheet input[type=checkbox]:checked{background:#2962ff;border-color:#2962ff}
+.pill-switch:checked::before,
+.settings-toggle input[type=checkbox]:checked::before,
+#analysisHub input[type=checkbox]:checked::before,
+#paperSheet input[type=checkbox]:checked::before{transform:translateX(16px)}
+.pill-switch:disabled,
+.settings-toggle input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
+.pill-switch:focus-visible,
+.settings-toggle input[type=checkbox]:focus-visible,
+#analysisHub input[type=checkbox]:focus-visible,
+#paperSheet input[type=checkbox]:focus-visible{outline:2px solid #5382ff;outline-offset:2px}
+body[data-theme=light]{--tw-toggle-off:#d5d9e2;--tw-toggle-off-border:#c5cad5}
+@media (prefers-reduced-motion:reduce){.pill-switch,.pill-switch::before,.settings-toggle input[type=checkbox],.settings-toggle input[type=checkbox]::before{transition:none}}
+.hub-toggle{justify-content:space-between}
+.hub-toggle .hub-toggle-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hub-toggle .hub-toggle-text small{margin-left:0}
+.paper-toggle{display:inline-flex;align-items:center;gap:8px}
+.sig-history-row label.pill-row{gap:8px}
+
+/* 3. Sinyal: method title above description, spaced from the toggle (flex-col gap-0.5 ml-3). */
+.sig-method{align-items:center}
+.sig-method .sig-method-info{display:flex;flex-direction:column;gap:2px;margin-left:12px;min-width:0}
+.sig-method .sig-method-name,.sig-method .sig-method-desc{display:block}
+#sigWrBadges .sig-method .sig-method-info{margin-left:0}
+.sig-wr-badge{flex:0 0 auto;width:auto!important;max-width:none!important;min-width:0;white-space:nowrap;padding:3px 8px;font-size:11px;line-height:1.4;overflow:visible}
+.hub-tabs{overflow-x:auto;scrollbar-width:none}
+.hub-tabs::-webkit-scrollbar{display:none}
+.hub-tabs button{flex:1 0 auto;padding:9px 8px;white-space:nowrap}
+
+/* 4. Trading simulasi: thin one-line banner + SL/TP as one compact row [−][input][+]. */
+#paperSheet .paper-banner{font-size:11px;line-height:1.3;padding:3px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#paperSheet .paper-level-row{grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0}
+#paperSheet .paper-level-label{flex:0 0 74px;font-size:11px;color:var(--mobile-sub,#8b8e96)}
+#paperSheet .paper-level-row .stepper{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
+#paperSheet .paper-level-row .stepper input{flex:1;width:auto!important;min-width:0;text-align:center}
+#paperSheet .step-btn{flex:0 0 34px;width:34px;height:32px;display:grid;place-items:center;font-size:16px;line-height:1;border-radius:6px}
+#paperSheet .paper-est{font-size:12px}
+
+/* 5. Menu: Masuk / Daftar pill on the Guest profile card. */
+.mobile-profile-top{flex-wrap:nowrap}
+.mobile-login-pill{flex:0 0 auto;padding:6px 12px;border-radius:999px;background:#2962ff;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;line-height:1.2}
+.mobile-login-pill:active{background:#1e53e5}
+.mobile-login-pill.hidden{display:none}
+@media (max-width:370px){.mobile-profile-plan{display:none}}
+
+/* Login modal (Google / Email) */
+.login-sheet{display:flex;flex-direction:column;gap:10px}
+.login-provider{display:flex;align-items:center;justify-content:center;gap:10px;min-height:42px;border-radius:999px;border:1px solid var(--border,#2b303d);background:var(--panel,#161a22);font-weight:700;font-size:14px}
+.login-g{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#4285f4;font-weight:800;font-size:13px}
+.login-sep{display:flex;align-items:center;gap:8px;color:var(--muted,#7f899b);font-size:11px}
+.login-sep::before,.login-sep::after{content:"";flex:1;height:1px;background:var(--border,#2b303d)}
+.login-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#7f899b)}
+.login-field input{width:100%;min-height:38px!important}
+.login-actions{display:flex;gap:8px}
+.login-actions>*{flex:1;justify-content:center;min-height:36px}
+.login-note{margin:0;font-size:12px;color:var(--muted,#7f899b);line-height:1.5}
+.login-guest{align-self:center}
+.login-sheet button:disabled,.login-sheet input:disabled{opacity:.5}
+
+/* Draggable sheet: bigger grab area, full snap allowed above bottom nav for hub sheets. */
+@media (max-width:760px){
+  #modalBackdrop .mobile-sheet-grip{min-height:18px}
+  #modalBackdrop[data-sheet=hub] .modal[data-sheet-snap=full]{max-height:none}
+  #modalBackdrop[data-sheet=hub] .modal[data-sheet-snap=half]{max-height:none}
+}
+body[data-theme=light] .sig-wr-badge{background:#eef1f6;color:#131722;border:1px solid #dfe3ea}
+body[data-theme=light] .sig-wr-badge.low{color:#9a5b00}

@@ -109,7 +109,7 @@ export function deleteDataPlan({authConfigured=false,signedIn=false}={}){
   local:{available:true,label:'Hapus data lokal',detail:'Menghapus watchlist, jurnal, sinyal, layout, dan preferensi di perangkat ini. Tidak bisa dibatalkan.'},
   server:{available:authConfigured&&signedIn,label:'Hapus akun server',detail:authConfigured&&signedIn
    ?'Menghapus akun server beserta data sinkronisasi.'
-   :'Tidak tersedia — hapus akun server hanya bila login Firebase terkonfigurasi & Anda sedang login.'},
+   :'Tersedia setelah Anda masuk ke akun.'},
  };
 }
 
