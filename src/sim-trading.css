@@ -1,0 +1,69 @@
+/* Trading simulasi 2026-12-10: position rows [PnL][Edit][Tutup], Edit Posisi, chart overlay with TP/SL drag. */
+/* Rows (mobile sheet + desktop Trading Panel) */
+.paper-row{grid-template-columns:minmax(0,1fr) auto}
+.paper-row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.paper-row-pnl{min-width:58px;text-align:right;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.paper-row-pnl.up{color:var(--up)}.paper-row-pnl.down{color:var(--down)}
+.paper-row-pnl.muted{color:var(--mobile-sub,var(--muted,#787b86));font-weight:500;font-size:11px}
+.paper-edit-btn,.paper-close-btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;border:1px solid var(--mobile-line,var(--border,#2a2e39));border-radius:7px;background:transparent;color:inherit;cursor:pointer}
+.paper-edit-btn{width:34px;padding:0}
+.paper-close-btn{padding:0 10px;font-size:12px;font-weight:600}
+.paper-edit-btn:hover,.paper-close-btn:hover{background:var(--mobile-selected,rgba(127,127,127,.14))}
+.paper-row button.paper-edit-btn{padding:0;min-height:34px}
+.paper-pos-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.paper-pos-row>div:first-child{min-width:0}
+.paper-pos-row .paper-edit-btn,.paper-pos-row .paper-close-btn{min-height:28px}
+.paper-pos-row .paper-edit-btn{width:28px}
+
+/* Edit Posisi (sub-page of the sheet, or its own modal on desktop) */
+#paperSheet.pe-mode>*:not(#paperEditPane){display:none!important}
+#paperEditPane:empty{display:none}
+.position-edit{display:flex;flex-direction:column;gap:12px;padding:2px 0 8px}
+.pe-head strong{display:block;font-size:14px}
+.pe-head em{font-style:normal;font-size:11px;font-weight:700}
+.pe-head em.up{color:var(--up)}.pe-head em.down{color:var(--down)}
+.pe-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:12px;color:var(--mobile-sub,var(--muted,#787b86))}
+.pe-meta b{color:var(--mobile-fg,var(--text,#d1d4dc));font-variant-numeric:tabular-nums}
+.pe-row{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--mobile-line,var(--border,#2a2e39));border-radius:10px}
+.pe-row.pe-tp{border-left:3px solid #089981}.pe-row.pe-sl{border-left:3px solid #f23645}
+.pe-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pe-label{font-size:12px;font-weight:650}
+.pe-clear{border:1px solid var(--mobile-line,var(--border,#2a2e39));border-radius:6px;padding:3px 9px;font-size:11px;background:transparent;color:inherit;cursor:pointer}
+.pe-clear:disabled{opacity:.4;cursor:default}
+.pe-stepper{display:flex;align-items:center;gap:6px;min-width:0}
+.pe-stepper input{flex:1;min-width:0;width:auto;height:36px;text-align:center;font-variant-numeric:tabular-nums}
+.pe-stepper .step-btn{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;font-size:17px;line-height:1;border-radius:7px}
+.pe-est{font-size:12px;color:var(--mobile-sub,var(--muted,#787b86));font-variant-numeric:tabular-nums}
+.pe-est.up{color:var(--up)}.pe-est.down{color:var(--down)}.pe-est[data-state=error]{color:#f23645}
+.pe-error{font-size:12px;color:#f23645}
+.pe-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pe-actions .hub-btn{min-height:42px}
+
+/* Chart overlay */
+.paper-ov{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.paper-ov .po-el{position:absolute;transform:translateY(-50%);display:flex;align-items:center;gap:3px;pointer-events:auto;font-size:11px;font-weight:700;line-height:1;white-space:nowrap;user-select:none;-webkit-user-select:none;touch-action:none}
+.po-badge{padding:2px;border-radius:5px;background:#2962ff;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.28)}
+.po-badge .po-label{padding:4px 5px;font-variant-numeric:tabular-nums}
+.po-handle{min-width:28px;height:22px;padding:0 6px;border:0;border-radius:4px;color:#fff;font-size:10px;font-weight:800;cursor:ns-resize;touch-action:none}
+.po-handle-tp{background:#089981}.po-handle-sl{background:#f23645}
+.po-handle.po-active{outline:2px solid #fff;outline-offset:-2px}
+.po-x{width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,.16);color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:0}
+.po-level{padding:2px 2px 2px 0;border-radius:5px;color:#fff;cursor:ns-resize;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.po-level .po-label{padding:4px 6px;font-variant-numeric:tabular-nums}
+.po-level.po-tp{background:#089981}.po-level.po-sl{background:#f23645}
+.po-level.po-active{box-shadow:0 0 0 2px #fff,0 2px 10px rgba(0,0,0,.35)}
+.po-preview{position:absolute;left:0;right:0;height:0;border-top:2px dashed #089981;pointer-events:none}
+.po-preview.po-sl{border-top-color:#f23645}
+.po-preview.po-invalid{border-top-color:#787b86}
+.po-tip{position:absolute;left:50%;transform:translate(-50%,-130%);padding:4px 8px;border-radius:5px;background:#089981;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.po-tip.po-sl{background:#f23645}
+.po-tip.po-invalid{background:#5d606b}
+#chartStage.po-dragging,#chartStage.po-dragging *{touch-action:none!important;cursor:ns-resize}
+
+/* Riwayat Sinyal: tap focuses the chart; status colours; row currently drawn on the chart. */
+.sig-history-row[data-sig-focus]{cursor:pointer}
+.sig-history-row.on-chart{box-shadow:inset 3px 0 0 var(--tw-accent,#2962ff)}
+.sig-status{font-size:11px;font-weight:700}
+.sig-status-aktif{color:var(--tw-accent,#2962ff)}.sig-status-hit-tp{color:#089981}.sig-status-hit-sl,.sig-status-invalid{color:#f23645}
+/* signalOverlayLayer is time-anchored: hidden on brick charts and tick/range timeframes (chart notice explains). */
+#chartStage.chart-nontime #signalOverlay{display:none}
