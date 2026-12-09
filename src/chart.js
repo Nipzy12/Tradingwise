@@ -257,7 +257,7 @@ class LWChart{
 }
 // Short status line shown on the chart for derived / estimated types.
 export function typeNotice(type,params={},fmt=v=>String(v)){
- const hidden='indikator, SMC, gambar & badge berita tidak ditampilkan';
+ const hidden='indikator, SMC, sinyal, gambar & badge berita tidak ditampilkan';
  if(type==='renko')return 'Renko · kotak '+fmt(params.box)+' (ATR 14) · '+hidden;
  if(type==='linebreak')return 'Garis Jeda 3 garis · '+hidden;
  if(type==='kagi')return 'Kagi · pembalikan '+fmt(params.reversal)+' (ATR 14) · '+hidden;

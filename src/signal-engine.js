@@ -204,6 +204,11 @@ export function runSignalEngine(candles,settingsInput={},ctx={}){
  }
  all.sort((a,b)=>a.bar-b.bar);
  if(settings.confluence!=='all'||all.length<2)return all;
+ return confluenceMerge(all);
+}
+// Confluence 'all': keep only signals backed by >=2 different methods on the same side within ±2 bars.
+export function confluenceMerge(all){
+ if(all.length<2)return [];
  const used=new Set(),merged=[];
  for(let i=0;i<all.length;i++){
   if(used.has(i))continue;

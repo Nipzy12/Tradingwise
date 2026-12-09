@@ -958,3 +958,11 @@ try{
  }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}
+// CI runs only this file: chain the focused 360/390 px suites so they are covered too (set SKIP_CHAINED_SMOKE=1 to skip).
+if(!process.env.SKIP_CHAINED_SMOKE){
+ const {spawnSync}=await import('node:child_process');
+ for(const script of ['scripts/hotfix-smoke.mjs','scripts/sim-signal-smoke.mjs']){
+  const r=spawnSync(process.execPath,[script],{stdio:'inherit',env:process.env});
+  if(r.status!==0){console.error(script+' failed');process.exit(r.status||1)}
+ }
+}

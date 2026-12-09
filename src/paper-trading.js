@@ -92,6 +92,29 @@ export function modifyPositionLevels(account,id,{sl,tp}){
  const levels=validateOrder({side:p.side,qty:p.qty,price:p.entry,sl:sl===undefined?p.sl:sl,tp:tp===undefined?p.tp:tp});
  p.sl=levels.sl;p.tp=levels.tp;return p;
 }
+// Edit a pending order (Edit Posisi): order price, TP and SL. The order type (Limit/Stop) must still be valid
+// against the live price; TP/SL are checked against the new order price. Throws with a user-facing message.
+export function modifyPendingOrder(account,id,{price,sl,tp}={},priceOf=()=>null){
+ const o=(account.orders||[]).find(x=>x.id===id);if(!o)return null;
+ const nextPrice=price===undefined||price===null||price===''?o.price:Number(price);
+ validatePendingLive(o.type,nextPrice,priceOf(o.symbol));
+ const levels=validateOrder({side:o.side,qty:o.qty,price:nextPrice,sl:sl===undefined?o.sl:sl,tp:tp===undefined?o.tp:tp});
+ o.price=nextPrice;o.sl=levels.sl;o.tp=levels.tp;return o;
+}
+// Side rule for one TP/SL level vs the entry (drag-to-create / Edit Posisi). null = valid, else a short message.
+export function levelSideError(side,entry,kind,price){
+ const n=Number(price);if(!finite(n)||!(n>0))return (kind==='tp'?'Take profit':'Stop loss')+' tidak valid';
+ const long=side==='buy';
+ if(kind==='tp'&&(long?n<=entry:n>=entry))return long?'TP harus di atas entry untuk Long':'TP harus di bawah entry untuk Short';
+ if(kind==='sl'&&(long?n>=entry:n<=entry))return long?'SL harus di bawah entry untuk Long':'SL harus di atas entry untuk Short';
+ return null;
+}
+// Estimated P&L ($, quote currency like unrealizedPnl) if the position/order closes at `level`.
+export function pnlAtLevel(item,level){
+ const entry=Number(item?.entry??item?.price),n=Number(level);
+ if(!finite(entry)||!finite(n)||!(n>0))return null;
+ return unrealizedPnl({side:item.side,qty:Number(item.qty)||0,entry},n);
+}
 // Nearest TP/SL level of an open position to `price` (for drag-to-modify on the chart).
 // `tolerance` is in price units. Returns {position, kind:'tp'|'sl', price, distance} or null.
 export function nearestLevel(account,symbol,price,tolerance){
@@ -215,10 +238,10 @@ export function styledChartMarkers(account,symbol,mark,prefs={},fmt=null){
   const tag=(p.side==='buy'?'LONG ':'SHORT ')+p.qty;
   const pnl=p0.pnl&&fmt&&Number.isFinite(mark)?' '+fmt(p,mark,p0.pnlPosition):'';
   const bracket=price=>p0.pnl&&fmt?' '+fmt(p,price,p0.pnlBracket):'';
-  const common={lineVisible:p0.extendLines,openedAt:p.openedAt,side:p.side,align:p0.align};
+  const common={id:p.id,lineVisible:p0.extendLines,openedAt:p.openedAt,side:p.side,align:p0.align};
   out.push({...common,price:p.entry,kind:'entry',label:'Sim '+tag+pnl});
-  if(p.sl!==null)out.push({...common,price:p.sl,kind:'sl',label:'SL'+bracket(p.sl)});
-  if(p.tp!==null)out.push({...common,price:p.tp,kind:'tp',label:'TP'+bracket(p.tp)});
+  if(p.sl!==null)out.push({...common,price:p.sl,kind:'sl',label:'SL'+bracket(p.sl),pnl:bracket(p.sl).trim()});
+  if(p.tp!==null)out.push({...common,price:p.tp,kind:'tp',label:'TP'+bracket(p.tp),pnl:bracket(p.tp).trim()});
  }
  for(const m of out)m.title=m.align==='left'?'':m.label;
  return out;
