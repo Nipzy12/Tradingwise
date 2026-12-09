@@ -1,0 +1,42 @@
+/* Tahap 4 — Signal Engine, Pusat Analisis & Layout Signal (baca saja). */
+#signalOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+.signal-popup{position:fixed;left:16px;bottom:16px;z-index:300;width:min(320px,calc(100vw - 32px));background:var(--panel,#1e222d);border:1px solid var(--border,#2a2e39);border-radius:12px;padding:12px 14px;color:var(--text,#d1d4dc);box-shadow:0 8px 28px rgba(0,0,0,.45);animation:signalPop .25s ease-out}
+@keyframes signalPop{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+.signal-popup h4{margin:0 0 2px;font-size:14px;display:flex;gap:8px;align-items:center}
+.signal-popup h4 .dir{font-weight:800}
+.signal-popup h4 .dir.long{color:#26a69a}.signal-popup h4 .dir.short{color:#ef5350}
+.signal-popup .sig-meta{font-size:12px;color:var(--muted,#9598a1);margin-bottom:8px}
+.signal-popup .sig-actions{display:flex;gap:8px}
+.signal-popup .sig-actions button{flex:1;padding:7px 10px;border-radius:8px;border:1px solid var(--border,#2a2e39);background:var(--button,#2a2e39);color:var(--text,#d1d4dc);cursor:pointer;font-size:13px}
+.signal-popup .sig-actions button.primary{background:#2962ff;border-color:#2962ff;color:#fff}
+.signal-back-btn{position:absolute;left:12px;top:12px;z-index:20;padding:8px 12px;border-radius:8px;border:1px solid #2962ff;background:#2962ff;color:#fff;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.signal-back-btn:hover{background:#1e53e5}
+.hub-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border,#2a2e39);margin-bottom:12px}
+.hub-tabs button{flex:1;padding:9px 4px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted,#9598a1);font-size:13px;font-weight:600;cursor:pointer}
+.hub-tabs button.active{color:var(--text,#d1d4dc);border-bottom-color:#2962ff}
+.sig-method{display:flex;gap:8px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border,#2a2e39)}
+.sig-method .sig-method-info{flex:1}
+.sig-method .sig-method-name{font-weight:600;font-size:13px}
+.sig-method .sig-method-desc{font-size:12px;color:var(--muted,#9598a1)}
+.sig-wr-badge{font-size:12px;background:var(--button,#2a2e39);border-radius:6px;padding:3px 7px;white-space:nowrap}
+.sig-wr-badge.low{color:#ffb02e}
+.sig-history-row{padding:10px 0;border-bottom:1px solid var(--border,#2a2e39);font-size:13px}
+.sig-history-row .sig-row-top{display:flex;justify-content:space-between;gap:8px}
+.sig-history-row .sig-row-sub{font-size:12px;color:var(--muted,#9598a1);margin-top:2px}
+.sig-history-row .sig-purge{font-size:12px;color:#ffb02e}
+.sig-history-row label{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;cursor:pointer}
+.sig-select-row{display:flex;gap:8px;margin:10px 0}
+.sig-select-row label{flex:1;font-size:12px;color:var(--muted,#9598a1)}
+.sig-select-row select{width:100%;margin-top:4px;padding:7px;border-radius:8px;background:var(--input,#2a2e39);color:var(--text,#d1d4dc);border:1px solid var(--border,#2a2e39)}
+.gauge-wrap{text-align:center;padding:8px 0}
+.gauge-label{font-size:18px;font-weight:800;margin-top:-8px}
+.gauge-score{font-size:12px;color:var(--muted,#9598a1)}
+.gauge-components{text-align:left;margin-top:10px;font-size:13px}
+.gauge-components .gc-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border,#2a2e39)}
+.gauge-components .gc-note{font-size:11px;color:var(--muted,#9598a1)}
+.layout-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border,#2a2e39);font-size:13px}
+.layout-row .layout-actions{display:flex;gap:6px}
+.layout-row button,.hub-btn{padding:6px 10px;border-radius:8px;border:1px solid var(--border,#2a2e39);background:var(--button,#2a2e39);color:var(--text,#d1d4dc);cursor:pointer;font-size:13px}
+.hub-btn.primary{background:#2962ff;border-color:#2962ff;color:#fff}
+.hub-btn.danger{color:#ef5350}
+.hub-empty{font-size:13px;color:var(--muted,#9598a1);padding:12px 0}

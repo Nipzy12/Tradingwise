@@ -7,6 +7,7 @@ import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js'
 import {HUB_LAYOUT,HUB_BROKER,HUB_SECTIONS} from './analysis-hub-model.js';
 import {mountExplore} from './mobile-explore.js';
 import {PAPER_DEFAULT_BALANCE,PAPER_LEVERAGES,unrealizedPnl} from './paper-trading.js';
+import {technicalGauge} from './technical-gauge.js';
 import {stepLevel,ticksBetween,positionTick} from './position-model.js';
 const $=id=>document.getElementById(id);
 export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
@@ -49,7 +50,7 @@ function wheel(root,{items,selected,label,choose,open,onCenter,onSettle}){
   root.scrollTop=Math.max(0,values.indexOf(current))*rowHeight;
  }};
 }
-export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,setBuySellVisible,buySellVisible,connectBroker,symbolDetail,technical}){
+export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,setBuySellVisible,buySellVisible,connectBroker,symbolDetail,technical,signals}){
  let pairWheel,tfWheel,display=null,quote=null,quoteRequest=0,quoteAbort=null,lastSymbol='',installed=false,queued=false,previousMobile=false,fxCache=new Map();
  const prefs=()=>ui.exportPrefs();
  let explore=null,page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
@@ -153,7 +154,29 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(id==='exportWorkspace'){click('exportWorkspace');return}
   menuAction(id)
  }
- // "Pusat analisa": every tile calls an existing handler (see analysis-hub-model.js).
+ // "Pusat analisa" Tahap 4 — DraggableBottomSheet (modal di mobile) dengan 4 tab:
+ // Peringatan (alert harga yang sudah ada), Sinyal (engine + riwayat snapshot),
+ // Kalender (panel kalender yang sudah ada), Teknikal (gauge sentimen dari indikator).
+ // Semua aksi lama tetap ada di bawah tab, di bawah heading "Semua alat".
+ let hubTab='sinyal';
+ function gaugeSvg(g){
+  const cx=110,cy=100,r=80,angle=180-((g.score+100)/200)*180,rad=angle*Math.PI/180;
+  const x=cx+r*Math.cos(rad),y=cy-r*Math.sin(rad);
+  const arc=(a0,a1,col)=>{const p0=[cx+r*Math.cos(a0*Math.PI/180),cy-r*Math.sin(a0*Math.PI/180)],p1=[cx+r*Math.cos(a1*Math.PI/180),cy-r*Math.sin(a1*Math.PI/180)];return '<path d="M '+p0[0].toFixed(1)+' '+p0[1].toFixed(1)+' A '+r+' '+r+' 0 0 1 '+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+'" fill="none" stroke="'+col+'" stroke-width="12" stroke-linecap="round"/>'};
+  return '<svg viewBox="0 0 220 115" width="220" height="115" role="img" aria-label="Gauge sentimen '+esc(g.label)+'">'+arc(180,144,'#ef5350')+arc(144,108,'#ffb02e')+arc(108,72,'#787b86')+arc(72,36,'#7dd3a8')+arc(36,0,'#26a69a')+'<line x1="'+cx+'" y1="'+cy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="'+cx+'" cy="'+cy+'" r="6" fill="currentColor"/></svg>';
+ }
+ async function refreshSignalTab(root){
+  if(!signals)return;
+  const wrEl=root.querySelector('#sigWrBadges');if(wrEl){wrEl.innerHTML='<p class="hub-empty">Menghitung WR dari candle historis…</p>';
+   const rows=await Promise.all(Object.values(signals.methods).map(async m=>{const b=await signals.backtest(m.id);return {m,b}}));
+   wrEl.innerHTML=rows.map(({m,b})=>'<div class="sig-method"><div class="sig-method-info"><div class="sig-method-name">'+esc(m.label)+'</div><div class="sig-method-desc">'+esc(m.desc)+'</div></div><span class="sig-wr-badge'+(b.lowSample?' low':'')+'">'+esc(b.badge)+'</span></div>').join('')}
+  const histEl=root.querySelector('#sigHistory');if(histEl){
+   const rows=await signals.history();
+   const sigRows=rows.filter(r=>r.engine==='signal');
+   histEl.innerHTML=sigRows.length?sigRows.slice(0,20).map(r=>{const open=signals.snapshotSignalId()===r.id;const cd=r.status&&r.status!=='open'?signals.countdown(r):'';return '<div class="sig-history-row"><div class="sig-row-top"><strong>'+esc(marketInfo(r.symbol).symbol||r.symbol)+' · '+(r.side>0?'LONG':'SHORT')+'</strong><span>'+esc(r.status||'open')+'</span></div><div class="sig-row-sub">'+esc(signals.methods[r.method]?.label||r.method)+' · Entry '+(Number.isFinite(r.entry)?esc(String(r.entry)):'–')+' · '+(r.backtest?esc('WR '+r.backtest.wr+'% ('+r.backtest.wins+'/'+r.backtest.total+')'):'')+'</div>'+(cd?'<div class="sig-purge">'+esc(cd)+'</div>':'')+'<label><input type="checkbox" data-sig-snapshot="'+esc(r.id)+'"'+(open?' checked':'')+'> Tampilkan Snapshot'+(open?' (dibuka)':'')+'</label></div>'}).join(''):'<p class="hub-empty">Belum ada sinyal.</p>';
+   histEl.querySelectorAll('[data-sig-snapshot]').forEach(cb=>cb.onchange=()=>{if(cb.checked){const row=sigRows.find(x=>x.id===cb.dataset.sigSnapshot);if(row){closeModal();signals.enterSnapshot(row)}}else signals.exitSnapshot()});
+  }
+ }
  function analysis(){
   const tile=(it,cls='')=>'<button type="button" class="hub-tile'+cls+'" data-hub-action="'+esc(it.id)+'">'+svg(it.icon)+'<span>'+esc(it.id==='toolstrip'?it.label+(favoritesOpen()?' · aktif':''):it.label)+'</span></button>';
   const layout='<div class="hub-grid hub-grid-3">'+HUB_LAYOUT.map(it=>tile(it,' hub-tile-compact')).join('')+'</div>';
@@ -162,9 +185,42 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const sections=HUB_SECTIONS.map(sec=>'<div class="hub-heading">'+esc(sec.title)+'</div><div class="hub-grid">'+sec.items.map(it=>tile(it)).join('')+'</div>').join('');
   const favorites=prefs().favorites.indicators.map(id=>CATALOG.find(c=>c.id===id)).filter(Boolean);
   const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+((state.enabled.includes(c.id))?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
-  openModal('Pusat analisa','<div id="analysisHub">'+layout+broker+buySell+sections+favHtml+'</div>',root=>{
-   root.onclick=e=>{const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();hubAction(id)};
+  const tabs=[['peringatan','Peringatan'],['sinyal','Sinyal'],['kalender','Kalender'],['teknikal','Teknikal']];
+  const tabBar='<div class="hub-tabs" role="tablist">'+tabs.map(([id,label])=>'<button type="button" role="tab" data-hub-tab="'+id+'" class="'+(hubTab===id?'active':'')+'">'+label+'</button>').join('')+'</div>';
+  let pane='';
+  if(hubTab==='peringatan'){
+   pane='<div id="hubPaneAlerts">'+(state.alerts.length?state.alerts.map(a=>'<div class="sig-history-row"><div class="sig-row-top"><strong>'+esc(marketInfo(a.symbol).symbol||a.symbol||'')+'</strong><span>'+esc(a.condition||a.type||'')+'</span></div><div class="sig-row-sub">Harga '+(Number.isFinite(a.price)?esc(String(a.price)):'–')+(a.note?' · '+esc(a.note):'')+'</div></div>').join(''):'<p class="hub-empty">Belum ada price alert.</p>')+'</div><button type="button" class="hub-btn primary" id="hubOpenAlerts" style="margin-top:10px">Buka halaman Peringatan</button>';
+  }else if(hubTab==='sinyal'&&signals){
+   const s=signals.settings();
+   pane='<div class="sig-select-row"><label>Mode Confluence<select id="sigConfluence"><option value="any"'+(s.confluence==='any'?' selected':'')+'>Satu metode cukup</option><option value="all"'+(s.confluence==='all'?' selected':'')+'>Minimal 2 metode searah</option></select></label><label>Rasio uji RR<select id="sigRr"><option value="1.5"'+(s.rr===1.5?' selected':'')+'>1 : 1.5</option><option value="2"'+(s.rr===2?' selected':'')+'>1 : 2</option><option value="3"'+(s.rr===3?' selected':'')+'>1 : 3</option></select></label></div>'
+    +Object.values(signals.methods).map(m=>'<label class="sig-method"><input type="checkbox" data-sig-method="'+esc(m.id)+'"'+(s.methods[m.id]!==false?' checked':'')+'><span class="sig-method-info"><span class="sig-method-name">'+esc(m.label)+'</span><span class="sig-method-desc">'+esc(m.desc)+'</span></span></label>').join('')
+    +'<div class="hub-heading">Win Rate (micro-backtest, '+esc(String(state.candles.length))+' candle)</div><div id="sigWrBadges"><p class="hub-empty">Menghitung WR dari candle historis…</p></div>'
+    +'<div class="hub-heading">Riwayat Sinyal</div><div id="sigHistory"><p class="hub-empty">Memuat riwayat…</p></div>'
+    +'<button type="button" class="hub-btn" id="hubLayoutManager" style="margin-top:10px">Kelola Layout</button>';
+  }else if(hubTab==='sinyal'){
+   pane='<p class="hub-empty">Signal Engine belum tersedia di sesi ini.</p>';
+  }else if(hubTab==='kalender'){
+   pane='<p class="hub-empty">Kalender ekonomi &amp; event pasar untuk simbol aktif.</p><button type="button" class="hub-btn primary" id="hubOpenCalendar">Buka Kalender</button>';
+  }else{
+   const g=technicalGauge(state.candles);
+   pane=g.insufficient?'<p class="hub-empty">Data candle kurang (butuh ≥ 50 candle) untuk menghitung sentimen teknikal.</p>':'<div class="gauge-wrap">'+gaugeSvg(g)+'<div class="gauge-label">'+esc(g.label)+'</div><div class="gauge-score">Skor '+g.score+' / −100…100 · dari '+esc(String(g.n))+' candle</div><div class="gauge-components">'+g.components.map(c=>'<div class="gc-row"><span>'+esc(c.label)+'<div class="gc-note">'+esc(c.note)+'</div></span><b>'+(c.value>0?'+':'')+c.value+'</b></div>').join('')+'</div></div>';
+   pane+='<button type="button" class="hub-btn" id="hubOpenTechnical" style="margin-top:10px">Lihat ringkasan Teknikal</button>';
+  }
+  openModal('Pusat analisa','<div id="analysisHub">'+tabBar+'<div id="hubPane">'+pane+'</div><div class="hub-heading">Semua alat</div>'+layout+broker+buySell+sections+favHtml+'</div>',root=>{
+   root.onclick=e=>{const tab=e.target.closest('[data-hub-tab]');if(tab){hubTab=tab.dataset.hubTab;analysis();return}
+    const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}
+    if(e.target.closest('#hubOpenAlerts')){closeModal();setRight('alerts');return}
+    if(e.target.closest('#hubOpenCalendar')){closeModal();if(isMobileLayout()){document.querySelector('[data-mobile-nav=explore]')?.click();setTimeout(()=>document.querySelector('[data-explore-tab=economy]')?.click(),60)}else setRight('calendar');return}
+    if(e.target.closest('#hubOpenTechnical')){closeModal();technical();return}
+    if(e.target.closest('#hubLayoutManager')){closeModal();signals?.openLayoutManager();return}
+    const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();hubAction(id)};
+   root.onchange=e=>{
+    if(e.target.matches('[data-sig-method]')){signals.updateSettings({methods:{...signals.settings().methods,[e.target.dataset.sigMethod]:e.target.checked}});refreshSignalTab(root);return}
+    if(e.target.id==='sigConfluence'){signals.updateSettings({confluence:e.target.value});refreshSignalTab(root);return}
+    if(e.target.id==='sigRr'){signals.updateSettings({rr:Number(e.target.value)});refreshSignalTab(root);return}
+   };
    const t=root.querySelector('#hubBuySellToggle');if(t){t.checked=buySellVisible?.()===true;t.onchange=e=>{setBuySellVisible?.(e.target.checked);analysis()}}
+   if(hubTab==='sinyal'&&signals)refreshSignalTab(root);
   })
  }
  // Paper trading sheet. Prices come only from the live chart feed / watchlist tickers.

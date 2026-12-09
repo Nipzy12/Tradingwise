@@ -40,6 +40,9 @@ import {anchor as drawAnchor,logicalAt,timeAt} from './drawing-model.js';
 import {mountReplay} from './replay-ui.js';
 import {loadInstrumentTickSize,startMarketFeed,fetchOlderCandles,mergeOlderCandles,canPageHistory,MAX_HISTORY_BARS,historyAlign,tfAvailability} from './market-data-service.js';
 import {hybridStorage} from './hybrid-storage.js';
+import {runSignalEngine,normalizeSignalSettings,SIGNAL_METHODS,evaluateOutcome,microBacktest,wrBadge,closedCandles} from './signal-engine.js';
+import {createLayoutStore,enterSignalSnapshot,purgeDueSignalLayouts,signalLayoutExpiry,purgeCountdownText,SIGNAL_LAYOUT_NAME} from './signal-layouts.js';
+import {SignalOverlay} from './signal-overlay.js';
 import {normalizeTf,tfSeconds,shortLabel,fullLabel,isSyntheticTf,isStreamTf,tfKind,parseTf} from './timeframes.js';
 import {effectiveChartType} from './chart-types.js';
 import {createHistoryPager} from './history-pager.js';
@@ -104,13 +107,122 @@ const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,
  modifyLevels:(id,patch)=>{modifyPositionLevels(state.paper,id,patch);paperChanged()},
  journal:async filter=>{let entries=[];try{const idb=await hybridStorage().listJournal();entries=mergeJournalEntries(idb,state.paper.history||[],[])}catch{entries=mergeJournalEntries([],state.paper.history||[],[])}const shown=filterJournal(entries,filter);return {stats:journalStats(shown),entries:shown}},
  saveJournalNote:async (id,note)=>{try{const idb=await hybridStorage().listJournal();const base=idb.find(x=>x.id===id)||mergeJournalEntries([],state.paper.history||[],[]).find(x=>x.id===id);if(base)await hybridStorage().saveJournal({...base,note})}catch(e){toast('Gagal menyimpan catatan: '+e.message,'error')}}},
- setBuySellVisible,buySellVisible:()=>getTradingDisplayPrefs().controls==='buysell',connectBroker:()=>connectBroker(),symbolDetail:()=>symbolDetailModal(),technical:()=>technicalModal()});
+ setBuySellVisible,buySellVisible:()=>getTradingDisplayPrefs().controls==='buysell',connectBroker:()=>connectBroker(),symbolDetail:()=>symbolDetailModal(),technical:()=>technicalModal(),
+ signals:{
+  settings:()=>signalSettings,
+  updateSettings(patch){signalSettings=normalizeSignalSettings({...signalSettings,...patch});saveSignalSettings();lastEngineBarTime=0;applyIndicators();return signalSettings},
+  history:()=>refreshSignalHistory(),
+  backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});return {...r,badge:wrBadge(r)}},
+  enterSnapshot:sig=>enterSignalSnapshotView(sig),
+  exitSnapshot:()=>exitSignalSnapshotView(),
+  isSnapshotOpen:()=>!!snapshotOpen,
+  snapshotSignalId:()=>snapshotOpen?.signalId||null,
+  countdown:sig=>{const lay=layoutStore.getByName(SIGNAL_LAYOUT_NAME);if(!lay||lay.data?.signalId!==sig.id)return '';const exp=signalLayoutExpiry(lay.data);return exp?purgeCountdownText(exp,Date.now()):''},
+  openLayoutManager:()=>layoutManagerModal(),
+  methods:SIGNAL_METHODS,
+ }});
 drawingLayer.onSelect=renderObjects;
 drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeModal,toast});
 // Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
 mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click()});
 const smcOverlay=new SMCOverlay(chart,$('smcOverlay'));
 const sessionOverlay=new SessionOverlay(chart,$('sessionOverlay'));
+// Tahap 4 — Signal Engine + Layout Signal: state sinyal, layout manager (localStorage) dan overlay snapshot.
+const SIGNAL_SETTINGS_KEY='tradingwise-signals-v1';
+function loadSignalSettings(){try{return normalizeSignalSettings(JSON.parse(localStorage.getItem(SIGNAL_SETTINGS_KEY)||'{}'))}catch{return normalizeSignalSettings({})}}
+let signalSettings=loadSignalSettings();
+function saveSignalSettings(){try{localStorage.setItem(SIGNAL_SETTINGS_KEY,JSON.stringify(signalSettings))}catch{}}
+const layoutStore=createLayoutStore(localStorage);
+const signalOverlay=new SignalOverlay(chart,$('signalOverlay'));
+let signalHistory=[];
+let signalSeen=new Set();
+let lastEngineBarTime=0;
+let snapshotOpen=null; // {signalId, layoutId, previousId}
+let pendingSnapshotScroll=null;
+let activeLayoutName='Default';
+async function refreshSignalHistory(){try{signalHistory=(await hybrid.listSignals()).slice().sort((a,b)=>(b.time??0)-(a.time??0))}catch{signalHistory=[]}return signalHistory}
+function showSignalPopup(sig){
+ const old=document.querySelector('.signal-popup');old?.remove();
+ const el=document.createElement('div');el.className='signal-popup';
+ const badge=sig.backtest?wrBadge(sig.backtest):'';
+ el.innerHTML=`<h4><span class="dir ${sig.side>0?'long':'short'}">${sig.side>0?'▲ LONG':'▼ SHORT'}</span> ${esc(sig.symbol)} · ${esc(sig.tf)}</h4><div class="sig-meta">${esc(SIGNAL_METHODS[sig.method]?.label||sig.method)} · ${badge} · Entry ${esc(displayNum(sig.entry,sig.symbol))}</div><div class="sig-actions"><button type="button" class="primary" data-act="plot">Plot</button><button type="button" data-act="dismiss">Tutup</button></div>`;
+ el.querySelector('[data-act="plot"]').onclick=()=>{el.remove();enterSignalSnapshotView(sig)};
+ el.querySelector('[data-act="dismiss"]').onclick=()=>el.remove();
+ document.body.appendChild(el);
+ setTimeout(()=>el.remove(),7000);
+}
+async function updateSignalOutcomes(closed){
+ const rows=await refreshSignalHistory();
+ for(const row of rows){
+  if(row.status&&row.status!=='open')continue;
+  if(!Number.isFinite(row.entry)||!Number.isFinite(row.sl)||!Number.isFinite(row.tp))continue;
+  const out=evaluateOutcome(row,closed);
+  if(out.status==='open')continue;
+  try{await hybrid.saveSignal({...row,status:out.status,outcomeAt:Date.now(),outcomeBar:out.bar})}catch{}
+  const lay=layoutStore.getByName(SIGNAL_LAYOUT_NAME);
+  if(lay&&lay.data?.signalId===row.id){layoutStore.save({...lay,data:{...lay.data,outcome:out.status,outcomeAt:Date.now()}})}
+ }
+ await refreshSignalHistory();
+}
+async function runSignalEngineNow(){
+ const closed=closedCandles(state.candles);
+ const lastClosed=closed.at(-1);if(!lastClosed)return;
+ if(lastClosed.time===lastEngineBarTime){signalOverlay.render();return}
+ lastEngineBarTime=lastClosed.time;
+ await updateSignalOutcomes(closed);
+ const result=runSignalEngine(state.candles,{...signalSettings,symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});
+ for(const sig of result.signals){
+  if(signalSeen.has(sig.id))continue;signalSeen.add(sig.id);
+  const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});
+  sig.backtest={wr:back.wr,total:back.total,wins:back.wins,rr:signalSettings.rr,lowSample:back.lowSample};
+  try{await hybrid.saveSignal({id:sig.id,symbol:sig.symbol,tf:sig.tf,time:sig.time,engine:'signal',side:sig.side,method:sig.method,entry:sig.entry,sl:sig.sl,tp:sig.tp,invalid:sig.invalid,bar:sig.bar,reason:sig.reason,backtest:sig.backtest,status:'open',snapshot:false})}catch{}
+  refreshSignalHistory();showSignalPopup(sig);
+ }
+ signalOverlay.render();
+}
+function currentLayoutFile(){return {name:activeLayoutName,symbol:state.symbol,tf:state.tf,indicators:state.indicators.map(i=>i.indicatorId),drawings:state.drawings[drawingKey()],chartSettings:currentChartSettings()}}
+function applyLayoutFile(file){
+ const data=file.data||file;
+ if(data.symbol&&data.symbol!==state.symbol)updateSymbol(data.symbol);
+ if(data.tf&&data.tf!==state.tf)updateTF(data.tf);
+ if(Array.isArray(data.indicators)){const next=[];for(const id of data.indicators){const def=getDefinition(id,state.customScripts);if(def&&!def.adapter)next.push(newInstance(id))}if(next.length){state.indicators=next;indicatorsChanged()}}
+ activeLayoutName=data.name||file.name||'Default';
+ toast('Layout "'+activeLayoutName+'" dibuka','success');
+}
+function layoutManagerModal(){
+ const layouts=layoutStore.list();
+ const rows=layouts.map(l=>`<div class="layout-row"><span>${esc(l.name)}${l.name===activeLayoutName?' · aktif':''}${l.data?.readOnly?' · baca saja':''}</span><span class="layout-actions"><button type="button" data-open="${esc(l.id)}">Buka</button><button type="button" data-del="${esc(l.id)}" class="hub-btn danger">Hapus</button></span></div>`).join('')||'<p class="hub-empty">Belum ada layout tersimpan.</p>';
+ openModal('Layout Manager',`<p class="hub-empty" style="padding-top:0">Layout pribadi tersimpan di perangkat ini. Layout Signal dibuat otomatis saat snapshot dibuka.</p><div style="display:flex;gap:8px;margin-bottom:12px"><input id="layoutNewName" placeholder="Nama layout baru" style="flex:1;padding:8px;border-radius:8px;background:var(--input,#2a2e39);color:var(--text,#d1d4dc);border:1px solid var(--border,#2a2e39)"><button type="button" class="hub-btn primary" id="layoutCreate">Buat baru</button></div><div style="display:flex;gap:8px;margin-bottom:12px"><button type="button" class="hub-btn" id="layoutSaveCurrent">Simpan layout saat ini</button></div>${rows}`,body=>{
+  body.querySelector('#layoutCreate').onclick=()=>{const name=body.querySelector('#layoutNewName').value.trim()||('Layout '+(layouts.length+1));const created=layoutStore.create(name,currentLayoutFile());activeLayoutName=created.name;closeModal();toast('Layout "'+created.name+'" dibuat','success')};
+  body.querySelector('#layoutSaveCurrent').onclick=()=>{layoutStore.save({name:activeLayoutName,data:currentLayoutFile()});closeModal();toast('Layout "'+activeLayoutName+'" disimpan','success')};
+  body.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const l=layoutStore.get(b.dataset.open);if(l){applyLayoutFile(l);closeModal()}});
+  body.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Hapus layout ini?')){layoutStore.remove(b.dataset.del);layoutManagerModal()}});
+ });
+}
+function ensureSignalBackBtn(){let b=$('signalBackBtn');if(!b){b=document.createElement('button');b.id='signalBackBtn';b.className='signal-back-btn';b.type='button';b.textContent='← Kembali ke Layout Saya';b.onclick=()=>exitSignalSnapshotView();$('chartStage').appendChild(b)}b.classList.remove('hidden')}
+function hideSignalBackBtn(){$('signalBackBtn')?.classList.add('hidden')}
+function enterSignalSnapshotView(sig){
+ const result=enterSignalSnapshot(layoutStore,currentLayoutFile(),{...sig,backtest:sig.backtest});
+ snapshotOpen={signalId:sig.id,layoutId:result.snapshot.id,previousId:result.previous.id};
+ activeLayoutName=result.previous.name;
+ signalOverlay.setSignal(sig);
+ document.body.classList.add('signal-snapshot');
+ ensureSignalBackBtn();
+ pendingSnapshotScroll=sig.bar;
+ const sameSymbol=sig.symbol===state.symbol,sameTf=sig.tf===state.tf;
+ if(!sameSymbol)updateSymbol(sig.symbol);
+ if(!sameTf)updateTF(sig.tf);
+ if(sameSymbol&&sameTf)chart.showLast(Math.max(40,state.candles.length-sig.bar+30));
+ toast('Snapshot sinyal (baca saja) · kembali lewat tombol ← Kembali ke Layout Saya','success');
+}
+function exitSignalSnapshotView(){
+ if(!snapshotOpen)return;
+ const prev=layoutStore.get(snapshotOpen.previousId);
+ signalOverlay.clear();document.body.classList.remove('signal-snapshot');
+ hideSignalBackBtn();
+ snapshotOpen=null;pendingSnapshotScroll=null;
+ if(prev)applyLayoutFile(prev);
+}
 // Tahap 2 — Floating mini-toolbar alat gambar favorit: bisa digeser di atas chart,
 // posisi tersimpan (rasio) di hybrid light store Tahap 1 (widgetPositions).
 const floatingBar=mountFloatingFavorites({stage:$('chartStage'),
@@ -140,8 +252,8 @@ const sourceMenu=mountSourceMenu({anchors:[$('legendExchange'),$('mobileMarketBa
 // Close live sockets when leaving the page; reopen if the page comes back from the back/forward cache.
 addEventListener('pagehide',()=>stopSocket());
 addEventListener('pageshow',e=>{if(e.persisted)loadMarket({fit:false})});
-chart.engine.onSize=()=>{drawingLayer.renderSoon();csOverlay.render();smcOverlay.render();sessionOverlay.render();econBadges.render();replay?.render()};
-chart.engine.onVisible=range=>{drawingLayer.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
+chart.engine.onSize=()=>{drawingLayer.renderSoon();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();econBadges.render();replay?.render()};
+chart.engine.onVisible=range=>{drawingLayer.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
 // Infinite historical scroll: older candles load when the chart is dragged near its left edge (Binance / Deriv).
 const historyPager=createHistoryPager({
  getCandles:()=>state.candles,getRange:()=>chart.visibleLogicalRange(),isPaused:()=>state.replay||state.loading||!chart.isLW,maxBars:MAX_HISTORY_BARS,
@@ -222,6 +334,9 @@ function applyIndicators(){econBadges.render();csOverlay.render();
   $('smcNotice').textContent=result.warning||'';
   $('smcNotice').classList.toggle('hidden',!result.warning);$('smcNotice').classList.toggle('smc-warning',!!result.warning);
  }else{smcOverlay.clear();$('smcNotice').classList.add('hidden');}
+ // Tahap 4 — Signal Engine (strict on-bar-close): hanya jalan saat bar tutup baru muncul.
+ runSignalEngineNow();
+ if(pendingSnapshotScroll!=null){const bar=pendingSnapshotScroll;pendingSnapshotScroll=null;try{chart.showLast(Math.max(40,state.candles.length-bar+30))}catch{}}
  // Tahap 2 — Sesi Market (adapter, seperti SMC): arsiran vertikal per sesi dalam
  // waktu lokal perangkat. Toggle mata di legend sudah ditangani applyLegendAction.
  const sessionInst=state.indicators.find(x=>x.indicatorId===SESSION_ID&&!x.hidden);
@@ -703,7 +818,13 @@ function installEvents(){
  setInterval(refreshTickers,15000);setInterval(()=>{let t='';try{t=sessionStorage.getItem('lumavun-alert-token')||''}catch{}if(t)void loadServerAlerts({interactive:false})},60000);setInterval(()=>{const date=new Date();$('localTime').textContent=date.toLocaleTimeString('en-GB',{hour12:false})+' local';{const tz=getChartTimezone(),sec=date.getTime()/1000;$('chartClock').textContent=formatClock(zonedParts(sec,tz),currentChartSettings().scales.timeFormat,true)+' ('+offsetLabel(sec,tz)+')'}},1000);
  installLevelDrag();
 }
-function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installEvents();mobile.install();ui.install();document.body.dataset.theme=state.theme;chart.setTheme(state.theme);applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',ui.sidebarCollapsed);$('rightbar').classList.toggle('expanded',!ui.sidebarCollapsed);if(!isMobileLayout()&&ui.rightPanel!=='watchlist')setRight(ui.rightPanel,false);syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers()}
+function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installEvents();mobile.install();ui.install();document.body.dataset.theme=state.theme;chart.setTheme(state.theme);applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',ui.sidebarCollapsed);$('rightbar').classList.toggle('expanded',!ui.sidebarCollapsed);if(!isMobileLayout()&&ui.rightPanel!=='watchlist')setRight(ui.rightPanel,false);syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers();
+ // Tahap 4 — Cooldown Auto-Purge Layout Signal: tiap 60 detik hapus layout signal yang
+ // sinyalnya sudah berstatus Hit TP/SL/Invalid > 30 menit lalu (ditunda bila snapshot sedang dibuka).
+ const purgeSignalLayouts=()=>{try{const removed=purgeDueSignalLayouts(layoutStore,Date.now(),{openSignalId:snapshotOpen?.signalId});if(removed.length)toast('Layout Signal kedaluwarsa dihapus ('+removed.length+')')}catch{}};
+ purgeSignalLayouts();setInterval(purgeSignalLayouts,60000);
+ // Jangan tampilkan ulang popup untuk sinyal yang sudah tersimpan dari sesi sebelumnya.
+ refreshSignalHistory().then(rows=>rows.forEach(r=>r.id&&signalSeen.add(r.id)));}
 
 // ---- AI Copilot (BYOK) wiring: every agent tool maps onto an existing app action ----
 let copilot=null;
