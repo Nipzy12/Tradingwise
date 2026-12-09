@@ -56,3 +56,13 @@
 .hub-toggle{display:flex;align-items:center;gap:8px;padding:10px 4px;color:var(--tw-text,#d1d4dc);font-size:13px;cursor:pointer}
 .hub-toggle input{width:16px;height:16px}
 .hub-toggle small{color:var(--tw-muted,#787b86);font-size:11px;margin-left:auto}
+
+/* Pusat analisa cleanup (Update 26): tanpa tab bar, Peralatan 3 kolom + 2 kolom, sub-halaman di dalam sheet. */
+.hub-grid-lead{margin-bottom:8px}
+.hub-grid-2,.hub-grid-lead{align-items:stretch}
+.hub-grid-2 .hub-tile,.hub-grid-lead .hub-tile{height:100%}
+.hub-back-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0 4px 0 -6px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text,#d1d4dc);font-size:20px;line-height:1;cursor:pointer;flex:0 0 auto}
+.hub-back-btn:hover,.hub-back-btn:focus-visible{background:var(--mobile-selected,rgba(127,127,127,.15))}
+.modal-header.hub-sub-header{justify-content:flex-start}
+.modal-header.hub-sub-header #modalTitle{flex:1}
+.hub-page-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px}

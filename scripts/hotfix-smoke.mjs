@@ -72,16 +72,54 @@ async function run(width){
  await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
  const snap=()=>page.evaluate(()=>document.querySelector('#modalBackdrop .modal').dataset.sheetSnap);
  assert.equal(await snap(),'half','Pusat analisa opens at half');
- assert.ok(await page.locator('[data-hub-action=chartTypeBtn]').count()>0,'Alat tab keeps all tools');
- await click('[data-hub-tab=sinyal]');await page.waitForTimeout(800);
+ // Update 26: no tab bar; main list straight away; Peralatan row 1 = Indikator | Signal | Bandingkan, rest 2 columns.
+ assert.equal(await page.locator('.hub-tabs,[data-hub-tab]').count(),0,'Pusat analisa has no tab bar');
+ {const main=(await page.locator('#analysisHub').innerText()).toUpperCase();for(const h of ['SEMUA ALAT','PERALATAN','INFO','LAINNYA'])assert.ok(main.includes(h),'main list shows '+h)}
+ assert.ok(await page.locator('[data-hub-action=chartTypeBtn]').count()>0,'main list keeps all tools');
+ const lead=await page.$$eval('[data-hub-lead=peralatan] .hub-tile',ts=>ts.map(t=>({l:t.textContent.trim(),r:t.getBoundingClientRect()})).map(x=>({l:x.l,top:Math.round(x.r.top),left:Math.round(x.r.left)})));
+ assert.deepEqual(lead.map(x=>x.l),['Indikator','Signal','Bandingkan'],'Peralatan row 1 order');
+ assert.ok(new Set(lead.map(x=>x.top)).size===1&&lead[0].left<lead[1].left&&lead[1].left<lead[2].left,'3 tiles in one row: '+JSON.stringify(lead));
+ const rest=await page.evaluate(()=>{const g=document.querySelector('[data-hub-lead=peralatan]').nextElementSibling;const ts=[...g.querySelectorAll('.hub-tile')];return {labels:ts.map(t=>t.textContent.trim()),lefts:[...new Set(ts.map(t=>Math.round(t.getBoundingClientRect().left)))].length,heights:[...new Set(ts.map(t=>Math.round(t.getBoundingClientRect().height)))].length}});
+ assert.deepEqual(rest.labels,['Peringatan','Putar Ulang Bar','Tipe chart','Pohon Objek','Drawing Studio','Trading simulasi'],'Peralatan rest order');
+ assert.ok(rest.lefts===2&&rest.heights===1,'rest is an aligned 2-column grid: '+JSON.stringify(rest));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow');
+ await page.screenshot({path:resolve(out,'hotfix-'+width+'-hub-main.png')});
+ // Signal sub-page inside the same sheet: ← Signal header, ✕, methods + WR + Riwayat (+ Snapshot toggle when history exists).
+ await click('[data-hub-action=signal]');await page.waitForTimeout(800);
+ assert.equal(await page.locator('#modalBackdrop').isHidden(),false,'Signal opens inside the sheet');
+ assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Signal','header title Signal');
+ assert.equal(await page.locator('#hubBackBtn').isVisible(),true,'← back button visible');
+ assert.equal(await page.locator('#modalClose').isVisible(),true,'✕ visible');
  const hubText=await page.locator('#analysisHub').innerText();
- for(const b of ['SEMUA ALAT','PERALATAN','INFO','LAINNYA','[object Object]'])assert.ok(!hubText.toUpperCase().includes(b.toUpperCase())||b==='INFO'&&!/\nINFO\n/.test(hubText),'Sinyal tab still shows '+b);
+ for(const b of ['SEMUA ALAT','PERALATAN','LAINNYA','[object Object]'])assert.ok(!hubText.toUpperCase().includes(b.toUpperCase()),'Signal page still shows '+b);
+ assert.ok(/RIWAYAT SINYAL/i.test(hubText)&&/WIN RATE/i.test(hubText),'Signal page has Win Rate + Riwayat');
+ assert.ok(await page.locator('#hubPane [data-sig-method]').count()>0,'Signal page has method toggles');
  const wr=await page.$$eval('.sig-wr-badge',bs=>bs.map(b=>b.textContent));
  assert.ok(wr.length>0&&wr.every(t=>/^(WR \d+(\.\d)?% \(\d+\/\d+\)|Belum ada sampel)$/.test(t)),'WR badges: '+wr.join(' | '));
- assert.equal(await page.locator('#hubPane [data-hub-action]').count(),0,'no tool tiles in Sinyal pane');
+ assert.equal(await page.locator('#hubPane [data-hub-action]').count(),0,'no tool tiles in Signal page');
  const stack=await page.evaluate(()=>{const n=document.querySelector('#hubPane .sig-method-name'),d=document.querySelector('#hubPane .sig-method-desc');return d.getBoundingClientRect().top-n.getBoundingClientRect().bottom});
  assert.ok(stack>=0&&stack<8,'method title above description, gap '+stack);
  await page.screenshot({path:resolve(out,'hotfix-'+width+'-sinyal.png')});
+ // ← returns to the main list; Android back on a sub-page returns to the list first, then closes.
+ await click('#hubBackBtn');await page.waitForTimeout(400);
+ assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Pusat analisa','← back to main list');
+ assert.equal(await page.locator('#hubBackBtn').count(),0,'back button gone on main list');
+ await click('[data-hub-action=alertBtn]');await page.waitForTimeout(300);
+ assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Peringatan','Peringatan sub-page');
+ await page.goBack();await page.waitForTimeout(400);
+ assert.equal(await page.locator('#modalBackdrop').isHidden(),false,'Android back on sub-page keeps sheet open');
+ assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Pusat analisa','Android back → main list');
+ await page.goBack();await page.waitForTimeout(400);
+ assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'second Android back closes sheet');
+ // ✕ on a sub-page closes the sheet and leaves no stale history entry.
+ await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(400);
+ await click('[data-hub-action=technical]');await page.waitForTimeout(300);
+ assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Teknikal','Teknikal sub-page');
+ await click('#modalClose');await page.waitForTimeout(500);
+ assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'✕ closes the sheet from a sub-page');
+ assert.equal(await page.evaluate(()=>!!history.state?.twSheet),false,'no stale sheet history entry after ✕');
+ await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
+ assert.equal(await snap(),'half','reopened at half');
  const grip=await page.locator('#modalBackdrop .mobile-sheet-grip').boundingBox();
  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(grip.x+grip.width/2,40,{steps:8});await page.mouse.up();await page.waitForTimeout(400);
  assert.equal(await snap(),'full','drag up → full');
@@ -89,7 +127,7 @@ async function run(width){
  assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'backdrop tap closes Pusat analisa');
  // 4. Trading simulasi: empty TP/SL honest, SL/TP one row, thin banner.
  await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});
- await click('[data-hub-tab=alat]');await page.waitForTimeout(300);await click('[data-hub-action=paper]');await page.locator('#paperSheet').waitFor({state:'visible'});await page.waitForTimeout(500);
+ await click('[data-hub-action=paper]');await page.locator('#paperSheet').waitFor({state:'visible'});await page.waitForTimeout(500);
  assert.equal(await snap(),'half','Trading simulasi opens at half');
  assert.equal((await page.locator('#paperFormEst').textContent()).trim(),'TP: Belum diatur • SL: Belum diatur');
  const row=await page.evaluate(()=>{const s=document.getElementById('paperFormSl'),r=s.closest('.paper-level-row'),bs=[...r.querySelectorAll('.step-btn')].map(b=>b.getBoundingClientRect());const i=s.getBoundingClientRect();return {tops:[bs[0].top,i.top,bs[1].top].map(Math.round),order:bs[0].right<=i.left&&i.right<=bs[1].left,ph:s.placeholder,banner:document.querySelector('#paperSheet .paper-banner').getBoundingClientRect().height}});
