@@ -9,7 +9,7 @@ const optionalLevel=v=>{if(v===''||v===null||v===undefined)return null;const n=N
 
 export function createAccount(balance=PAPER_DEFAULT_BALANCE){
  const initial=finite(balance)&&balance>0?balance:PAPER_DEFAULT_BALANCE;
- return {version:1,initial,balance:initial,positions:[],history:[],seq:0};
+ return {version:1,initial,balance:initial,positions:[],orders:[],history:[],seq:0};
 }
 
 function cleanPosition(p){
@@ -20,12 +20,100 @@ function cleanPosition(p){
  return {id:String(p.id||Date.now()),symbol:p.symbol,side:p.side,qty,entry,leverage:lev,sl:Number.isNaN(sl)?null:sl,tp:Number.isNaN(tp)?null:tp,openedAt:Number(p.openedAt)||0};
 }
 
+// Pending (Limit/Stop) order for the live paper account (Tahap 3). Same validation shape as
+// the replay pending orders, but against the live last price (no spread: the feed has no bid/ask).
+export const PENDING_TYPES=Object.freeze(['buy_limit','sell_limit','buy_stop','sell_stop']);
+export const PENDING_LABELS=Object.freeze({buy_limit:'Buy Limit',sell_limit:'Sell Limit',buy_stop:'Buy Stop',sell_stop:'Sell Stop'});
+function cleanPending(o){
+ if(!o||typeof o.symbol!=='string'||!PENDING_TYPES.includes(o.type))return null;
+ const qty=Number(o.qty),price=Number(o.price);if(!(qty>0)||!(price>0))return null;
+ const lev=PAPER_LEVERAGES.includes(Number(o.leverage))?Number(o.leverage):1;
+ const sl=optionalLevel(o.sl),tp=optionalLevel(o.tp);
+ if(Number.isNaN(sl)||Number.isNaN(tp))return null;
+ return {id:String(o.id||Date.now()),symbol:o.symbol,type:o.type,side:o.type.startsWith('buy')?'buy':'sell',qty,price,leverage:lev,sl,tp,placedAt:Number(o.placedAt)||0};
+}
+export function pendingTypeForLive(side,price,ref){
+ if(!finite(price)||!finite(ref)||!(ref>0))return null;
+ return side==='buy'?(price<ref?'buy_limit':'buy_stop'):(price>ref?'sell_limit':'sell_stop');
+}
+export function validatePendingLive(type,price,ref){
+ if(!PENDING_TYPES.includes(type))throw Error('Tipe order tidak dikenal');
+ if(!finite(price)||!(price>0))throw Error('Harga order tidak valid');
+ if(!finite(ref)||!(ref>0))throw Error('Harga live belum tersedia');
+ if(type==='buy_limit'&&!(price<ref))throw Error('Buy Limit harus di bawah harga saat ini');
+ if(type==='sell_limit'&&!(price>ref))throw Error('Sell Limit harus di atas harga saat ini');
+ if(type==='buy_stop'&&!(price>ref))throw Error('Buy Stop harus di atas harga saat ini');
+ if(type==='sell_stop'&&!(price<ref))throw Error('Sell Stop harus di bawah harga saat ini');
+}
+export function placePendingOrder(account,{symbol,type,qty,price,sl,tp,leverage=1,time=Date.now()},priceOf=()=>null){
+ if(typeof symbol!=='string'||!symbol)throw Error('Simbol tidak valid');
+ const ref=priceOf(symbol);
+ validatePendingLive(type,price,ref);
+ const side=type.startsWith('buy')?'buy':'sell';
+ const levels=validateOrder({side,qty,price,sl,tp});
+ if(account.positions.length+(account.orders?.length||0)>=MAX_POSITIONS)throw Error('Maksimal '+MAX_POSITIONS+' posisi/order simulasi');
+ const lev=PAPER_LEVERAGES.includes(Number(leverage))?Number(leverage):1;
+ const order={id:'O'+(++account.seq)+'-'+time,symbol,type,side,qty:Number(qty),price:Number(price),leverage:lev,sl:levels.sl,tp:levels.tp,placedAt:time};
+ (account.orders??=[]).push(order);
+ return order;
+}
+export function cancelPendingOrder(account,id){
+ const o=(account.orders||[]).find(x=>x.id===id);if(!o)return null;
+ account.orders=account.orders.filter(x=>x.id!==id);return o;
+}
+// Fill pending orders whose trigger price was reached by the latest live price.
+// A fill opens a market position at the order price (no spread on the live feed).
+// Returns [{order, position}] — fills, not journal entries.
+export function checkPending(account,symbol,price,time=Date.now(),priceOf=()=>null){
+ if(!finite(price)||!(price>0))return [];
+ const fills=[];
+ for(const o of [...(account.orders||[])]){
+  if(o.symbol!==symbol)continue;
+  const hit=o.type==='buy_limit'?price<=o.price:o.type==='sell_limit'?price>=o.price:o.type==='buy_stop'?price>=o.price:price<=o.price;
+  if(!hit)continue;
+  account.orders=account.orders.filter(x=>x.id!==o.id);
+  try{
+   const position=openPosition(account,{symbol:o.symbol,side:o.side,qty:o.qty,price:o.price,sl:o.sl,tp:o.tp,leverage:o.leverage,time},priceOf);
+   fills.push({order:o,position});
+  }catch{/* margin penuh: order dibatalkan tanpa posisi */}
+ }
+ return fills;
+}
+// Close every open position at its current mark. Returns the close records (journal entries).
+export function closeAllPositions(account,priceOf,{time=Date.now(),reason='manual'}={}){
+ const records=[];
+ for(const p of [...account.positions]){const price=priceOf(p.symbol);if(!finite(price)||!(price>0))continue;
+  try{records.push(closePosition(account,p.id,price,{time,reason}))}catch{}}
+ return records;
+}
+// Change a position's TP/SL by drag or edit. Throws when the new level is on the wrong side of the entry.
+export function modifyPositionLevels(account,id,{sl,tp}){
+ const p=account.positions.find(x=>x.id===id);if(!p)return null;
+ const levels=validateOrder({side:p.side,qty:p.qty,price:p.entry,sl:sl===undefined?p.sl:sl,tp:tp===undefined?p.tp:tp});
+ p.sl=levels.sl;p.tp=levels.tp;return p;
+}
+// Nearest TP/SL level of an open position to `price` (for drag-to-modify on the chart).
+// `tolerance` is in price units. Returns {position, kind:'tp'|'sl', price, distance} or null.
+export function nearestLevel(account,symbol,price,tolerance){
+ if(!finite(price)||!(tolerance>0))return null;
+ let best=null;
+ for(const p of account.positions){
+  if(p.symbol!==symbol)continue;
+  for(const kind of ['tp','sl']){
+   const lv=p[kind];if(lv===null||lv===undefined)continue;
+   const d=Math.abs(Number(lv)-price);if(d<=tolerance&&(!best||d<best.distance))best={position:p,kind,price:Number(lv),distance:d};
+  }
+ }
+ return best;
+}
+
 // Accepts saved data or the older Trading Panel positions ({id,symbol,side,qty,entry,demo}).
 export function normalizeAccount(raw,legacyPositions=[]){
  const base=createAccount(raw&&finite(raw.initial)?raw.initial:PAPER_DEFAULT_BALANCE);
  if(raw&&typeof raw==='object'&&raw.version===1){
   base.balance=finite(raw.balance)?raw.balance:base.initial;
   base.positions=(Array.isArray(raw.positions)?raw.positions:[]).map(cleanPosition).filter(Boolean).slice(0,MAX_POSITIONS);
+  base.orders=(Array.isArray(raw.orders)?raw.orders:[]).map(cleanPending).filter(Boolean).slice(0,MAX_POSITIONS);
   base.history=(Array.isArray(raw.history)?raw.history:[]).filter(h=>h&&typeof h.symbol==='string'&&finite(h.pnl)).slice(-MAX_HISTORY);
   base.seq=Number.isInteger(raw.seq)?raw.seq:0;
  }else if(Array.isArray(legacyPositions)){

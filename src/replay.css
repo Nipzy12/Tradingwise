@@ -62,6 +62,8 @@ body.replay-on #replayBtn,body.replay-on [data-hub-id=replayBtn]{color:var(--tw-
 .rt-pending{display:grid;gap:6px}
 .rt-pending select{flex:1 1 55%}.rt-pending input{flex:1 1 45%}
 .rt-place,.rt-click{height:28px;border-radius:4px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.rt-flatten{height:30px;border:1px solid var(--tw-line,#2a2e39);border-radius:4px;background:var(--tw-bg,#131722);color:var(--tw-text,#d1d4dc);font:inherit;font-weight:600;cursor:pointer}
+.rt-flatten:hover{background:var(--tw-hover,#2a2e39)}
 .rt-place{flex:1 1 auto;background:var(--tw-accent,#2962ff);color:#fff;border:0}
 .rt-click{flex:0 1 auto;background:none;color:var(--tw-text,#d1d4dc);border:1px solid var(--tw-line,#2a2e39);padding:0 6px}
 .rt-foot{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--tw-muted,#868993);font-variant-numeric:tabular-nums}

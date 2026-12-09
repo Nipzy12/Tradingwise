@@ -13,6 +13,23 @@ export const BASE_STEP_MS=1000;
 export function stepDelay(speed){const s=REPLAY_SPEEDS.includes(Number(speed))?Number(speed):1;return Math.round(BASE_STEP_MS/s)}
 export function normalizeSpeed(v){const n=Number(v);return REPLAY_SPEEDS.includes(n)?n:1}
 
+// Step-forward interval (Tahap 3): one Step press advances the cursor by this much time.
+// '1m' | '5m' | '15m' | '1h'. Default follows the chart timeframe when it is one of these.
+export const STEP_INTERVALS=Object.freeze(['1m','5m','15m','1h']);
+export const STEP_SECONDS=Object.freeze({'1m':60,'5m':300,'15m':900,'1h':3600});
+export function normalizeStepInterval(v,fallback='1m'){return STEP_INTERVALS.includes(v)?v:(STEP_INTERVALS.includes(fallback)?fallback:'1m')}
+export const stepSecondsFor=v=>STEP_SECONDS[normalizeStepInterval(v)]??60;
+// Cursor after one step of `stepSeconds`: the end of the last bar fully revealed by
+// cursor+stepSeconds (the target is an exclusive end: +5m from 10:15 reveals through
+// 10:20, not 10:25). Falls back to the next bar end when the step is smaller than one
+// bar (the step would otherwise stall inside the running bar).
+export function cursorAfterStep(candles,tf,cursor,stepSeconds){
+ const step=Number(stepSeconds);if(!(step>0)||!Number.isFinite(cursor))return null;
+ const target=cursor+step,n=revealCount(candles,tf,target);
+ if(n>0){const end=barEnd(candles[n-1].time,tf);if(end>cursor)return end}
+ return nextCursor(candles,tf,cursor);
+}
+
 // Exclusive end of a bar that opened at `time` (months are calendar months, weeks 7 days, the rest fixed widths).
 export function barEnd(time,tf){
  const p=parseTf(tf);if(!p||!p.seconds)return time+60;
