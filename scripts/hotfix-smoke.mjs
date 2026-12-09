@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
-import {hermeticBrowser} from './smoke-net.mjs';
+import {hermeticBrowser,reportFailure} from './smoke-net.mjs';
 const root=resolve('dist');
 const items=[
  {id:'BINANCE:BTCUSDT',provider:'BINANCE',symbol:'BTCUSDT',name:'Bitcoin / Tether',market:'Crypto',exchange:'Binance Spot',source:'Binance',quoteAsset:'USDT',status:'TRADING'},
@@ -145,4 +145,5 @@ async function run(width){
  await page.close();
 }
 try{for(const w of [360,390])await run(w);console.log('Hotfix QA passed (360 + 390 px): notes removed, pb 96px, email row, pill toggles, Sinyal-only tab + WR text, sheet half→full→backdrop close, empty TP/SL text, SL/TP row, one-line banner, login pill + sheet, backup sheet.')}
+catch(e){await reportFailure('hotfix-smoke',e,browser.contexts().flatMap(c=>c.pages())).catch(()=>{});throw e}
 finally{await browser.close();await new Promise(r=>server.close(r))}

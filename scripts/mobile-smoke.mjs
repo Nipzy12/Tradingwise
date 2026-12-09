@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
-import {hermeticBrowser} from './smoke-net.mjs';
+import {hermeticBrowser,reportFailure} from './smoke-net.mjs';
 const root=resolve('dist');
 const items=[
  {id:'BINANCE:BTCUSDT',provider:'BINANCE',symbol:'BTCUSDT',name:'Bitcoin / Tether',market:'Crypto',exchange:'Binance Spot',source:'Binance',quoteAsset:'USDT',status:'TRADING'},
@@ -70,17 +70,30 @@ try{
   for(let i=1;i<=8;i++){await paletteCDP.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:a+(z-a)*i/8,y}]});await page.waitForTimeout(24)}
   await paletteCDP.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  }
+ // A touch swipe can be dropped while the sheet is still animating open (seen on fast CI runners): wait for
+ // the sheet to settle, then retry the same real touch gesture up to 3x. The scroll must still come from the swipe.
+ async function sheetSettled(){await page.waitForFunction(()=>{const m=document.querySelector('.modal');return !m||m.getAnimations({subtree:true}).every(a=>a.playState!=='running')},null,{timeout:5000}).catch(()=>{})}
+ async function swipeUntil(sel,direction,pred,arg,label){
+  let last;
+  for(let attempt=1;attempt<=3;attempt++){
+   await sheetSettled();await swipePalette(sel,direction);
+   try{await page.waitForFunction(pred,arg,{timeout:4000});return}catch(e){last=e}
+   const why=await page.evaluate(s=>{const el=document.querySelector(s);if(!el)return 'missing';const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+Math.min(r.height/2,24));return 'scrollLeft='+el.scrollLeft+' max='+(el.scrollWidth-el.clientWidth)+' hit='+(hit?hit.tagName+'#'+hit.id+'.'+String(hit.className).slice(0,40):'none')+(hit&&el.contains(hit)?'':' COVERS')},sel);
+   console.log('::warning title=mobile-smoke swipe retry::attempt '+attempt+' ('+label+'): '+why);
+  }
+  throw new Error(label+' did not happen after 3 touch swipes: '+last.message.split('\n')[0]);
+ }
  const paletteSize=await page.evaluate(()=>{const p=document.querySelector('#drawingPaletteV2'),t=document.querySelector('#drawingCategoryTabs'),m=document.querySelector('.modal');return {panel:p.getBoundingClientRect().width,modal:m.clientWidth,tabs:t.clientWidth,total:t.scrollWidth,x:p.getBoundingClientRect().left}});
  assert.ok(paletteSize.panel<=paletteSize.modal+1&&paletteSize.x>=0,'drawing panel stays inside modal');
  assert.ok(paletteSize.total>paletteSize.tabs,'tab strip owns horizontal overflow');
- await swipePalette('#drawingCategoryTabs','left');await page.waitForFunction(()=>document.querySelector('#drawingCategoryTabs').scrollLeft>40);
+ await swipeUntil('#drawingCategoryTabs','left',()=>document.querySelector('#drawingCategoryTabs').scrollLeft>40,null,'tab strip swipe left');
  const tabOffset=await page.locator('#drawingCategoryTabs').evaluate(el=>el.scrollLeft);
- await swipePalette('#drawingCategoryTabs','right');await page.waitForFunction(n=>document.querySelector('#drawingCategoryTabs').scrollLeft<n-20,tabOffset);
+ await swipeUntil('#drawingCategoryTabs','right',n=>document.querySelector('#drawingCategoryTabs').scrollLeft<n-20,tabOffset,'tab strip swipe right');
  await tap('[data-drawing-tab=trend]');await visible('[data-draw-pick=horizontal]');
  const compact=await page.locator('[data-draw-pick=horizontal]').evaluate(el=>({tile:el.getBoundingClientRect().height,icon:el.querySelector('svg').getBoundingClientRect().width,grid:el.parentElement.getBoundingClientRect().right,panel:el.closest('#drawingPaletteV2').getBoundingClientRect().right}));
  assert.ok(compact.tile>=44&&compact.tile<=64&&compact.icon<=22&&compact.grid<=compact.panel+1,'compact tiles and icons fit inside screen');
- await swipePalette('#drawingToolList','left');await page.waitForSelector('[data-drawing-tab=fib][aria-selected=true]');await visible('[data-draw-pick=fibo]');
- await swipePalette('#drawingToolList','right');await page.waitForSelector('[data-drawing-tab=trend][aria-selected=true]');await visible('[data-draw-pick=horizontal]');
+ await swipeUntil('#drawingToolList','left',()=>!!document.querySelector('[data-drawing-tab=fib][aria-selected=true]'),null,'tool list swipe → Fib tab');await visible('[data-draw-pick=fibo]');
+ await swipeUntil('#drawingToolList','right',()=>!!document.querySelector('[data-drawing-tab=trend][aria-selected=true]'),null,'tool list swipe → Trend tab');await visible('[data-draw-pick=horizontal]');
  await paletteCDP.detach();
  await page.locator('[data-draw-pick=horizontal]').scrollIntoViewIfNeeded();const target=await page.locator('[data-draw-pick=horizontal]').boundingBox();const cdp=await page.context().newCDPSession(page);const point={x:target.x+target.width/2,y:target.y+target.height/2};
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await page.locator('#drawingFavoriteAction').waitFor({state:'visible',timeout:3000});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await visible('#drawingFavoriteAction');assert.equal(await page.locator('#drawingFavoriteAction').innerText(),'Favoritkan');await page.waitForTimeout(150);await tap('#drawingFavoriteAction');
@@ -959,6 +972,7 @@ try{
  }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
 }catch(e){ // keep a picture of every open page in the CI artifact, then fail as before
+ await reportFailure('mobile-smoke',e,browser.contexts().flatMap(c=>c.pages())).catch(()=>{});
  for(const [i,p] of browser.contexts().flatMap(c=>c.pages()).entries()){try{await p.screenshot({path:resolve(out,'FAILED-'+i+'.png')})}catch{}}
  throw e;
 }finally{await browser.close();await new Promise(r=>server.close(r))}

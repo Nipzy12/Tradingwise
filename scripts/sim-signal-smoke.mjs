@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
-import {hermeticBrowser} from './smoke-net.mjs';
+import {hermeticBrowser,reportFailure} from './smoke-net.mjs';
 const root=resolve('dist');
 const shots=process.env.SHOTS_DIR?resolve(process.env.SHOTS_DIR):null;
 const items=[
@@ -168,4 +168,5 @@ async function run(width){
  await page.close();
 }
 try{for(const w of [360,390])await run(w);console.log('Sim trading + signal overlay QA passed (360 + 390 px): rows PnL/Edit/Tutup, Edit Posisi (+back), badge [TP][SL] handles, touch drag create/modify without chart pan, side validation, seeded Riwayat, overlay zone + R:R box, Riwayat tap focus, all OFF clears, no Kelola Layout Sinyal.')}
+catch(e){await reportFailure('sim-signal-smoke',e,browser.contexts().flatMap(c=>c.pages())).catch(()=>{});throw e}
 finally{await browser.close();await new Promise(r=>server.close(r))}
