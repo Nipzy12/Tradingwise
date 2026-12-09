@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
+import {hermeticBrowser} from './smoke-net.mjs';
 const root=resolve('dist');
 const items=[
  {id:'BINANCE:BTCUSDT',provider:'BINANCE',symbol:'BTCUSDT',name:'Bitcoin / Tether',market:'Crypto',exchange:'Binance Spot',source:'Binance',quoteAsset:'USDT',status:'TRADING'},
@@ -27,7 +28,7 @@ const server=createServer(async(req,res)=>{
  try{const data=await readFile(file);res.writeHead(200,{'content-type':({'.js':'text/javascript','.html':'text/html','.css':'text/css'}[extname(file)]||'application/octet-stream')});res.end(data)}catch{res.writeHead(404);res.end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=hermeticBrowser(await chromium.launch({headless:true,args:['--no-sandbox']})); // fixtures only, no internet (see smoke-net.mjs)
 const out=resolve('mobile-qa');await mkdir(out,{recursive:true});
 // Tahap 5: app theme defaults to "Sistem" (follows prefers-color-scheme); pin dark so the theme-toggle check is deterministic.
 const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1,colorScheme:'dark'});
@@ -957,6 +958,9 @@ try{
   console.log('Integration QA passed: Presisi 3 → axis + replay Ask, one-tap confirm, replay P&L %, positions toggle hides replay lines.');
  }
  assert.deepEqual(errors,[]);console.log('Mobile Chromium smoke passed: 393x852, routes, D1, scroll overflow, filters, analysis, cursor touch drawing, draggable settings toolbar, object tree, Jelajahi overview + Belum tersedia states, catalog addition, theme. Market fixtures only.');
+}catch(e){ // keep a picture of every open page in the CI artifact, then fail as before
+ for(const [i,p] of browser.contexts().flatMap(c=>c.pages()).entries()){try{await p.screenshot({path:resolve(out,'FAILED-'+i+'.png')})}catch{}}
+ throw e;
 }finally{await browser.close();await new Promise(r=>server.close(r))}
 // CI runs only this file: chain the focused 360/390 px suites so they are covered too (set SKIP_CHAINED_SMOKE=1 to skip).
 if(!process.env.SKIP_CHAINED_SMOKE){

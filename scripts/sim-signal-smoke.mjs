@@ -6,6 +6,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
+import {hermeticBrowser} from './smoke-net.mjs';
 const root=resolve('dist');
 const shots=process.env.SHOTS_DIR?resolve(process.env.SHOTS_DIR):null;
 const items=[
@@ -26,7 +27,7 @@ const server=createServer(async(req,res)=>{
  try{const data=await readFile(file);res.writeHead(200,{'content-type':({'.js':'text/javascript','.html':'text/html','.css':'text/css'}[extname(file)]||'application/octet-stream')});res.end(data)}catch{res.writeHead(404);res.end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=hermeticBrowser(await chromium.launch({headless:true,args:['--no-sandbox']})); // fixtures only, no internet (see smoke-net.mjs)
 const bundle=resolve('node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js');
 const base='http://127.0.0.1:'+server.address().port;
 const out=resolve('mobile-qa');await mkdir(out,{recursive:true});if(shots)await mkdir(shots,{recursive:true});
