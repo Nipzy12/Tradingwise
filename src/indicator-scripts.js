@@ -106,6 +106,15 @@ swing = input.int(5, "Panjang swing", minval=2, maxval=50)
 s = ta.smc(swing)
 plotsmc(s, #089981, #f23645, true, true, true)
 `},
+{id:'market-sessions',name:'Sesi Market (Asia, London, New York)',category:'smart',aliases:'sesi session killzone asia london new york',desc:'Arsiran sesi Asia, London, New York dalam waktu lokal perangkat (adapter JS)',adapter:true,source:s`
+//@version=6
+// Sesi Market — adapter JavaScript (src/market-sessions.js + src/session-overlay.js), bukan skrip Tradingwise.
+// Jam acuan dalam WIB (Asia 07:00–12:00, London 14:00–18:00, New York 19:00–23:00);
+// label di chart memakai zona waktu perangkat. Pengaturannya ada di tombol gerigi legend.
+// Skrip di bawah hanya contoh ringan yang bisa dijalankan (bukan implementasi sesinya).
+indicator("Sesi Market (contoh)", "Sesi", overlay=true)
+plot(close, "Harga", #2962ff, 1)
+`},
 // ---------------------------------------------------------------- Tren
 ...[['sma','Simple Moving Average (SMA)','SMA','sma',20,'#2962ff','rata-rata sederhana'],['ema','Exponential Moving Average (EMA)','EMA','ema',9,'#ff9800','rata-rata eksponensial'],['wma','Weighted Moving Average (WMA)','WMA','wma',20,'#00bcd4','rata-rata tertimbang linear'],['hma','Hull Moving Average (HMA)','HMA','hma',21,'#e040fb','rata-rata Hull, lag rendah'],['dema','Double EMA (DEMA)','DEMA','dema',21,'#00e676','2×EMA − EMA(EMA)'],['tema','Triple EMA (TEMA)','TEMA','tema',21,'#ffeb3b','3×EMA − 3×EMA² + EMA³']].map(([id,name,short,fn,len,color,desc])=>({id,name,category:'trend',aliases:`${id} moving average ma ${desc}`,desc:`${short}: ${desc}`,source:s`
 //@version=6

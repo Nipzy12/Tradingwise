@@ -18,6 +18,9 @@ import {EXAMPLE,compilePineSubset} from './pine.js';
 import {emaBacktest} from './backtest.js';
 import {SMC_ID,SMC_DEFAULTS,SMC_GROUPS,smcSettings,computeSMC} from './smc.js';
 import {SMCOverlay} from './smc-overlay.js';
+import {SESSION_ID,sessionSettings,sessionRanges,normalizeSessionSettings,minutesToHHMM,hhmmToMinutes,SESSION_KEYS} from './market-sessions.js';
+import {SessionOverlay} from './session-overlay.js';
+import {mountFloatingFavorites} from './floating-favorites.js';
 import {PERIODS,fetchHotlists,fetchCalendar,fetchNews} from './market.js';
 import {calendarDays,formatCalendarWhen,formatNewsMeta} from './explore-model.js';
 import {normalizeCalendarFilters,filterCalendarEvents,impactTier,impactLabel,actualTone,actualText,valueText} from './calendar-panel-model.js';
@@ -96,6 +99,18 @@ drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeMo
 // Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
 mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click()});
 const smcOverlay=new SMCOverlay(chart,$('smcOverlay'));
+const sessionOverlay=new SessionOverlay(chart,$('sessionOverlay'));
+// Tahap 2 — Floating mini-toolbar alat gambar favorit: bisa digeser di atas chart,
+// posisi tersimpan (rasio) di hybrid light store Tahap 1 (widgetPositions).
+const floatingBar=mountFloatingFavorites({stage:$('chartStage'),
+ getTools:()=>ui.exportPrefs().favorites.tools.filter(id=>TOOL_CATALOG[id]),
+ getVisible:()=>ui.exportPrefs().showDrawingFavorites,
+ onPick:id=>drawingLayer.setTool(id),
+ onOpenAll:()=>ui.drawingToolsModal(),
+ onHide:()=>ui.setDrawingFavoritesVisible(false),
+ loadPosition:()=>{try{return hybrid.light.get('widgetPositions','drawingFavorites',null)}catch{return null}},
+ savePosition:pos=>{try{hybrid.light.set('widgetPositions','drawingFavorites',pos)}catch{}}});
+window.addEventListener('tw:ui-render',()=>floatingBar.render());
 // Floating zoom / scroll / reset pill at the bottom centre of the chart (desktop, shows on hover).
 mountChartNav({stage:$('chartStage'),chart});
 // Economic news badges: High/Medium /api/calendar events of the active pair's currencies, one badge per bar.
@@ -114,8 +129,8 @@ const sourceMenu=mountSourceMenu({anchors:[$('legendExchange'),$('mobileMarketBa
 // Close live sockets when leaving the page; reopen if the page comes back from the back/forward cache.
 addEventListener('pagehide',()=>stopSocket());
 addEventListener('pageshow',e=>{if(e.persisted)loadMarket({fit:false})});
-chart.engine.onSize=()=>{drawingLayer.renderSoon();csOverlay.render();smcOverlay.render();econBadges.render();replay?.render()};
-chart.engine.onVisible=range=>{drawingLayer.render();csOverlay.render();smcOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
+chart.engine.onSize=()=>{drawingLayer.renderSoon();csOverlay.render();smcOverlay.render();sessionOverlay.render();econBadges.render();replay?.render()};
+chart.engine.onVisible=range=>{drawingLayer.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
 // Infinite historical scroll: older candles load when the chart is dragged near its left edge (Binance / Deriv).
 const historyPager=createHistoryPager({
  getCandles:()=>state.candles,getRange:()=>chart.visibleLogicalRange(),isPaused:()=>state.replay||state.loading||!chart.isLW,maxBars:MAX_HISTORY_BARS,
@@ -196,7 +211,12 @@ function applyIndicators(){econBadges.render();csOverlay.render();
   $('smcNotice').textContent=result.warning||'';
   $('smcNotice').classList.toggle('hidden',!result.warning);$('smcNotice').classList.toggle('smc-warning',!!result.warning);
  }else{smcOverlay.clear();$('smcNotice').classList.add('hidden');}
- renderChips();renderObjects();ui.render();drawingLayer.render();
+ // Tahap 2 — Sesi Market (adapter, seperti SMC): arsiran vertikal per sesi dalam
+ // waktu lokal perangkat. Toggle mata di legend sudah ditangani applyLegendAction.
+ const sessionInst=state.indicators.find(x=>x.indicatorId===SESSION_ID&&!x.hidden);
+ if(sessionInst){const settings=sessionSettings(sessionInst.inputs);sessionOverlay.setData(sessionRanges(state.candles,settings,{timeZone:getChartTimezone()}),settings)}
+ else sessionOverlay.clear();
+ renderChips();renderObjects();ui.render();drawingLayer.render();floatingBar.render();
 }
 // Live ticks: indicators recompute at most every 500 ms (trailing), candles keep their own 260 ms cadence.
 function applyIndicatorsLive(){const wait=500-(Date.now()-indLastLive);if(wait<=0){indLastLive=Date.now();applyIndicators();return}if(!indLiveTimer)indLiveTimer=setTimeout(()=>{indLiveTimer=0;indLastLive=Date.now();applyIndicators()},wait)}
@@ -213,14 +233,14 @@ function addIndicator(id){
  const legacy=LEGACY_IDS[id];const inst=legacy&&legacy.indicatorId!==id?instanceFromLegacy(id):getDefinition(id,state.customScripts)?newInstance(id):null;
  if(!inst){toast('Indikator tidak dikenal: '+id,'error');return null}
  state.indicators=[...state.indicators,inst];indicatorsChanged();toast(indicatorName(id)+' ditambahkan','success');
- if(id===SMC_ID)smcSettingsModal();return inst;
+ if(id===SMC_ID)smcSettingsModal();if(id===SESSION_ID)sessionSettingsModal();return inst;
 }
 // Legacy toggle API (favourites bar, mobile hub, object list, AI): removes every matching instance or adds one.
 function toggleIndicator(id){const hits=findByAnyId(state.indicators,id);if(hits.length){state.indicators=state.indicators.filter(x=>!hits.includes(x));indicatorsChanged();toast(indicatorName(id)+': OFF')}else addIndicator(id)}
 function indicatorAction(action,instanceId){
  const inst=state.indicators.find(x=>x.instanceId===instanceId);if(!inst)return;const def=getDefinition(inst.indicatorId,state.customScripts);
  if(action==='toggle'||action==='remove'){state.indicators=applyLegendAction(state.indicators,instanceId,action);indicatorsChanged();if(action==='remove')toast((def?.name||'Indikator')+' dihapus');return}
- if(action==='settings'){if(!def)return;if(def.adapter){smcSettingsModal();return}
+ if(action==='settings'){if(!def)return;if(def.adapter){if(inst.indicatorId===SESSION_ID)sessionSettingsModal();else smcSettingsModal();return}
   let base=null;try{base=runScript(def.source,state.candles,{inputs:inst.inputs})}catch{}
   indUI.openSettings(inst,def,{result:base,onApply:({inputs,styles})=>{state.indicators=applyLegendAction(state.indicators,instanceId,'settings',{inputs,styles});indicatorsChanged();toast('Pengaturan '+def.name+' diterapkan','success')}});return}
  if(action==='source')openInEditor(inst);
@@ -261,7 +281,7 @@ async function loadMarket({fit=true}={}){setUserPrecisionScope(state.symbol);
    if(id!==state.reqId)return;state.marketState=tick.marketState;cache[state.symbol]={...cache[state.symbol],last:tick.price,change:tick.change,marketState:tick.marketState,stale:tick.stale,source:'stream'};
    const last=state.candles.at(-1),newBar=tickToCandle(tick,last,state.tf);if(newBar)update(newBar);else{renderHeader();renderWatchlist()}
   }});
- }catch(error){if(id!==state.reqId||error?.aborted)return;state.candles=[];state.fullCandles=[];state.source='error';state.wsStatus='error';state.marketNote=`${sym().provider}: ${error.message}`;logEvent({kind:'connection',level:'error',title:'Data pasar tidak tersedia',detail:`${sym().symbol} · ${error.message}`});state.loading=false;chart.setCandles([],{fit:false});smcOverlay.clear();$('chartLoader').textContent='DATA TIDAK TERSEDIA · '+error.message;$('chartLoader').classList.remove('hidden');renderHeader();renderWatchlist();toast(error.message,'error')}
+ }catch(error){if(id!==state.reqId||error?.aborted)return;state.candles=[];state.fullCandles=[];state.source='error';state.wsStatus='error';state.marketNote=`${sym().provider}: ${error.message}`;logEvent({kind:'connection',level:'error',title:'Data pasar tidak tersedia',detail:`${sym().symbol} · ${error.message}`});state.loading=false;chart.setCandles([],{fit:false});smcOverlay.clear();sessionOverlay.clear();$('chartLoader').textContent='DATA TIDAK TERSEDIA · '+error.message;$('chartLoader').classList.remove('hidden');renderHeader();renderWatchlist();toast(error.message,'error')}
 }
 function updateSymbol(symbol){if(!/^(?:BINANCE:[A-Z0-9_.-]+|BIQUOTE:[A-Z0-9_.-]+|CTRADER:\d{1,20}:\d{1,20})$/.test(symbol)){toast('Simbol tidak valid','error');return}if(multi?.route('symbol',symbol))return;if(state.symbol===symbol)return;if(drawingLayer.ready)state.drawings[drawingKey()]=drawingLayer.drawings;state.symbol=symbol;state.compareSeries=null;state.compareSymbol=null;if(!tfAvail(state.tf).ok){toast(shortLabel(state.tf)+' tidak tersedia untuk simbol ini · kembali ke D');state.tf='1d'}loadMarket()}
 // Skala waktu → "Pertahankan tepi kiri saat ganti interval": remember the time at the left edge, scroll back to it after loading.
@@ -386,6 +406,24 @@ function smcSettingsModal(){
   $('smcApplySettings').onclick=()=>{
    const values={...state.smcSettings};for(const el of document.querySelectorAll('[data-smc-field]')){const id=el.dataset.smcField;values[id]=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;}
    state.smcSettings=smcSettings(values);closeModal();applyIndicators();persist();toast('SMC settings diperbarui','success');
+  };
+ });
+}
+function sessionSettingsModal(){
+ const inst=state.indicators.find(x=>x.indicatorId===SESSION_ID);if(!inst){toast('Tambahkan dulu indikator Sesi Market','error');return}
+ const value=normalizeSessionSettings(inst.inputs);
+ const tz=getChartTimezone();
+ const rowHtml=SESSION_KEYS.map(key=>{const s=value[key];return `<div class="modal-row"><label><input type="checkbox" data-session-enabled="${key}" ${s.enabled?'checked':''}> ${esc(s.name)}</label><span><input type="time" data-session-start="${key}" value="${minutesToHHMM(s.startMin)}" aria-label="Mulai ${esc(s.name)}"> – <input type="time" data-session-end="${key}" value="${minutesToHHMM(s.endMin)}" aria-label="Selesai ${esc(s.name)}"></span><input type="color" data-session-color="${key}" value="${esc(s.color)}" aria-label="Warna ${esc(s.name)}"></div>`}).join('');
+ openModal('Sesi Market · Pengaturan',`<div class="modal-help">Jam acuan dalam WIB (Asia 07:00–12:00, London 14:00–18:00, New York 19:00–23:00). Label jam di chart memakai zona waktu perangkat${tz?' ('+esc(tz)+')':''}, jadi di WITA tampil 1 jam lebih larut dari WIB. Arsiran tipis, hanya penanda waktu — bukan sinyal trading.</div>${rowHtml}<div class="modal-row"><label><input type="checkbox" data-session-labels ${value.showLabels?'checked':''}> Tampilkan label nama sesi</label></div><div class="modal-actions"><button class="mini-btn" id="sessionResetSettings">Reset default</button><button class="primary-tiny" id="sessionApplySettings">Terapkan</button></div>`,()=>{
+  $('sessionResetSettings').onclick=()=>{state.indicators=applyLegendAction(state.indicators,inst.instanceId,'settings',{inputs:{}});indicatorsChanged();closeModal();toast('Pengaturan sesi direset')};
+  $('sessionApplySettings').onclick=()=>{
+   const inputs={showLabels:document.querySelector('[data-session-labels]')?.checked!==false};
+   for(const key of SESSION_KEYS){
+    const start=hhmmToMinutes(document.querySelector('[data-session-start="'+key+'"]')?.value),end=hhmmToMinutes(document.querySelector('[data-session-end="'+key+'"]')?.value);
+    if(start===null||end===null||end<=start){toast('Jam sesi '+key+' tidak valid','error');return}
+    inputs[key]={startMin:start,endMin:end,color:document.querySelector('[data-session-color="'+key+'"]')?.value||value[key].color,enabled:document.querySelector('[data-session-enabled="'+key+'"]')?.checked!==false};
+   }
+   state.indicators=applyLegendAction(state.indicators,inst.instanceId,'settings',{inputs});indicatorsChanged();closeModal();toast('Pengaturan sesi diperbarui','success');
   };
  });
 }

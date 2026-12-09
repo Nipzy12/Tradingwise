@@ -1,0 +1,14 @@
+/* Floating mini-toolbar alat gambar favorit (Tahap 2): bisa digeser di atas chart. */
+.floating-favorites-bar{position:absolute;z-index:8;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--tw-line,#2a2e39);border-radius:8px;background:var(--tw-bg,#131722);color:var(--tw-text-strong,#d1d4dc);box-shadow:0 4px 16px rgba(0,0,0,.45);touch-action:none;user-select:none;-webkit-user-select:none}
+.floating-favorites-bar.hidden{display:none}
+.floating-favorites-bar .ff-grip{cursor:grab;touch-action:none;color:var(--tw-muted,#787b86);font-size:12px;letter-spacing:1px;padding:4px 2px;border:0;background:none}
+.floating-favorites-bar .ff-grip:active{cursor:grabbing}
+.floating-favorites-bar .ff-tool{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:6px;background:none;color:inherit}
+.floating-favorites-bar .ff-tool:hover{background:var(--tw-hover,#1e222d)}
+.floating-favorites-bar .ff-tool.active{background:var(--tw-hover,#1e222d);outline:1px solid var(--tw-accent,#2962ff)}
+.floating-favorites-bar .ff-tool svg{width:18px!important;height:18px!important}
+.floating-favorites-bar .ff-all,.floating-favorites-bar .ff-hide{color:var(--tw-muted,#787b86)}
+@media (max-width:760px){
+  .floating-favorites-bar .ff-tool{width:34px;height:34px}
+  body.has-floating-favorites #mobileToolFavorites{display:none!important}
+}

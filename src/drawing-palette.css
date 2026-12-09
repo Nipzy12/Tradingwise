@@ -38,4 +38,13 @@
  body[data-theme=light] #modalBackdrop[data-sheet=drawing-grid] .modal{background:white;color:#171717}
  body[data-theme=light] .drawing-palette-v2{--dp-bg:#fff;--dp-card:#f0f1f3;--dp-line:#e0e0e0;--dp-fg:#222;--dp-muted:#777}
  body[data-theme=light] .drawing-context-card{background:#fff}
+ /* Tahap 2 — bintang favorit di kartu + baris mode Magnet (sheet Gambar). */
+ .drawing-magnet-row{display:flex;align-items:center;gap:5px;margin:0 10px 6px;flex:0 0 auto}
+ .drawing-magnet-row>span{font-size:12px;font-weight:600;color:var(--dp-muted);margin-right:2px}
+ .drawing-magnet-row button{flex:1;min-height:32px;border-radius:8px;background:var(--dp-card);color:var(--dp-muted);font-size:12px;font-weight:600}
+ .drawing-magnet-row button.active{background:#4585f5;color:#fff}
+ .drawing-grid-tile{cursor:pointer}
+ .drawing-grid-tile:focus-visible{outline:2px solid #4585f5;outline-offset:1px}
+ .drawing-tile-star{position:absolute;top:1px;right:2px;min-width:24px;min-height:24px;padding:0;border:0;background:none;font-size:14px;line-height:1;color:#8a8f9a;cursor:pointer;z-index:1}
+ .drawing-tile-star.is-favorite{color:#e7a32e}
 }
