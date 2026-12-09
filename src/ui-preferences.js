@@ -39,7 +39,9 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  customTimeframes:[],
  tfCollapsed:[],
  chartSettings:null,
- chartSettingsDefault:null
+ chartSettingsDefault:null,
+ // Tahap 1: umpan balik getar drum-wheel (navigator.vibrate), default ON; bisa dimatikan user.
+ haptics:true
 });
 const safeList=(items,validate,max=80)=>{
  if(!Array.isArray(items))return [];
@@ -101,6 +103,7 @@ function normalizeLegacy(raw,favorites,settings,defaults,pick){
   desktopDrawBar:normalizeBarRatio(raw.desktopDrawBar),
   // chart data source: auto (Binance/Deriv real-time, Biquote fallback) or a manual pick
   dataSource:['auto','binance','deriv','biquote'].includes(raw.dataSource)?raw.dataSource:'auto',
+  haptics:bool(raw.haptics,true),
   calendarFilters:normalizeCalendarFilters(raw.calendarFilters),
   customTimeframes:normalizeCustomList(raw.customTimeframes),
   tfCollapsed:normalizeCollapsed(raw.tfCollapsed)

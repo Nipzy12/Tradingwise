@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="./src/position-settings.css" />
   <link rel="stylesheet" href="./src/replay.css" />
   <link rel="stylesheet" href="./src/chart-settings.css" />
+  <link rel="stylesheet" href="./src/bottom-sheet.css" />
   <script>
     window.lwcReady = new Promise(resolve => {
       const script = document.createElement('script');
@@ -211,6 +212,19 @@
         <header class="mobile-page-header"><h1>Menu</h1><button type="button" data-mobile-menu-action="chartSettingsBtn" aria-label="Pengaturan"><svg aria-hidden="true"><use href="#i-settings"/></svg></button></header>
         <div class="mobile-page-scroll"><div class="mobile-brand-block"><div class="mobile-brand-emblem">T</div><div><strong>Tradingwise</strong><small>by LUMAVUN · Workspace lokal</small></div></div><div class="mobile-page-note">Pengaturan dan favorit tersimpan pada perangkat ini.</div><div class="mobile-menu-section"><h2>Workspace</h2><button type="button" data-mobile-menu-action="watchlist"><svg aria-hidden="true"><use href="#i-bookmark"/></svg><span>Daftar pantau</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="objects"><svg aria-hidden="true"><use href="#i-grid"/></svg><span>Object tree & data window</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="favorites"><svg aria-hidden="true"><use href="#i-bookmark"/></svg><span>Kelola favorit</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="alerts"><svg aria-hidden="true"><use href="#i-bell"/></svg><span>Alert</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button></div><div class="mobile-menu-section"><h2>Analisis & trading</h2><button type="button" data-mobile-menu-action="pine"><svg aria-hidden="true"><use href="#i-activity"/></svg><span>Script Editor (subset)</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="tester"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Strategy Tester</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="trade"><svg aria-hidden="true"><use href="#i-candles"/></svg><span>Paper trading</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button></div><div class="mobile-menu-section"><h2>Preferensi</h2><button type="button" data-mobile-menu-action="themeBtn"><svg aria-hidden="true"><use href="#i-settings"/></svg><span>Tema<small id="mobileThemeLabel">Gelap</small></span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="chartSettingsBtn"><svg aria-hidden="true"><use href="#i-settings"/></svg><span>Pengaturan chart</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="saveBtn"><svg aria-hidden="true"><use href="#i-bookmark"/></svg><span>Simpan workspace</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="exportWorkspace"><svg aria-hidden="true"><use href="#i-upload"/></svg><span>Ekspor workspace</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="import"><svg aria-hidden="true"><use href="#i-upload"/></svg><span>Impor workspace</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button><button type="button" data-mobile-menu-action="infoBtn"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Tentang Tradingwise</span><svg aria-hidden="true"><use href="#i-chevron"/></svg></button></div></div>
       </section>
+      <section class="mobile-only mobile-app-page hidden" id="mobileCommunityPage" aria-label="Komunitas">
+        <header class="mobile-page-header"><h1>Komunitas</h1></header>
+        <div class="mobile-page-scroll">
+          <p class="mobile-community-note">Ringkasan aktivitas komunitas dari data pasar yang sudah ada di Tradingwise — bukan forum atau media sosial. Tidak ada pengguna, postingan, atau angka komunitas di sini; semua pintasan di bawah membuka data nyata (hotlist, berita, kalender, pusat analisa) dari provider yang sudah terhubung.</p>
+          <div class="mobile-community-grid">
+            <button type="button" class="mobile-community-tile" data-community-action="hotlists"><svg aria-hidden="true"><use href="#i-flame"/></svg><strong>Hotlists</strong><small>Top gainers, losers &amp; paling aktif — Binance Spot 24 jam.</small></button>
+            <button type="button" class="mobile-community-tile" data-community-action="news"><svg aria-hidden="true"><use href="#i-news"/></svg><strong>Berita</strong><small>Headline pasar terbaru dari RSS publik.</small></button>
+            <button type="button" class="mobile-community-tile" data-community-action="calendar"><svg aria-hidden="true"><use href="#i-calendar"/></svg><strong>Kalender</strong><small>Kalender ekonomi minggu ini (Biquote + Forex Factory).</small></button>
+            <button type="button" class="mobile-community-tile" data-community-action="analysis"><svg aria-hidden="true"><use href="#i-more"/></svg><strong>Pusat Analisa</strong><small>Drawing, indikator favorit, paper trading &amp; broker.</small></button>
+          </div>
+          <p class="mobile-community-note">Semua data di atas berasal dari feed yang sama dengan chart dan Jelajahi. Kalau sebuah sumber belum terhubung, halaman itu menampilkan “Belum tersedia” — tidak ada data contoh.</p>
+        </div>
+      </section>
     </div>
     <div class="mobile-bottom mobile-only" id="mobileBottom"><div id="mobileToolFavorites" class="mobile-tool-strip hidden" aria-label="Drawing favorit"></div>
       <div class="mobile-toolbar" aria-label="Toolbar chart" id="mobileChartToolbar">
@@ -232,13 +246,14 @@
         <button type="button" data-mobile-nav="watchlist"><svg aria-hidden="true"><use href="#i-bookmark"/></svg><span>Daftar Pantau</span></button>
         <button type="button" data-mobile-nav="chart" class="active" aria-current="page"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Chart</span></button>
         <button type="button" data-mobile-nav="explore"><svg aria-hidden="true"><use href="#i-compass"/></svg><span>Jelajahi</span></button>
-        <button type="button" data-mobile-nav="alerts"><svg aria-hidden="true"><use href="#i-bell"/></svg><span>Alert</span></button>
+        <button type="button" data-mobile-nav="community"><svg aria-hidden="true"><use href="#i-sparkle"/></svg><span>Komunitas</span></button>
         <button type="button" data-mobile-nav="menu"><svg aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span></button>
       </nav>
     </div>
     <footer class="statusbar"><div class="status-left"><span class="connection-dot" id="connectionDot"></span><span id="connectionText">Memulai terminal...</span><span class="status-divider">|</span><span id="engineLabel">Chart engine</span></div><div class="status-right"><span>Tradingwise Workspace • LUMAVUN</span><span class="status-divider">|</span><span id="localTime">--:--:--</span><button id="exportWorkspace" title="Export workspace JSON"><svg><use href="#i-download"/></svg></button><button id="importWorkspace" title="Import workspace JSON"><svg><use href="#i-upload"/></svg></button><input type="file" id="workspaceFile" accept="application/json,.json" hidden></div></footer>
   </div>
   <div id="modalBackdrop" class="modal-backdrop hidden"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="mobile-sheet-grip mobile-only" aria-hidden="true"></div><div class="modal-header"><strong id="modalTitle">Select</strong><button class="iconbtn" id="modalClose"><svg><use href="#i-close"/></svg></button></div><div id="modalBody"></div></div></div>
+  <div id="wheelMagnifier" class="mobile-only" role="status" aria-live="polite" aria-hidden="true"><span class="wm-icon" id="wheelMagnifierIcon">•</span><strong class="wm-code" id="wheelMagnifierCode"></strong><span class="wm-label" id="wheelMagnifierLabel"></span></div>
   <div id="toastContainer" class="toast-container"></div>
   <div id="contextMenu" class="context-menu hidden"><button id="contextReset">Reset chart</button><button id="contextScreenshot">Save snapshot</button><button id="contextClear">Remove all drawings</button></div>
 </body>

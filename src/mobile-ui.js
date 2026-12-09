@@ -1,5 +1,7 @@
 import {sourceLabel} from './source-menu.js';
 import {favoriteWheel,supportsTimeframe,nativeQuote,tfLabel,CURRENCIES,readRate,makeDisplay} from './mobile-preferences.js';
+import {wheelSymbolItems,magnifierForSymbol,magnifierForTimeframe,vibrateIfEnabled} from './wheel-picker.js';
+import {createDraggableBottomSheet} from './draggable-bottom-sheet.js';
 import {TOOL_CATALOG} from './drawing-model.js';
 import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js';
 import {HUB_LAYOUT,HUB_BROKER,HUB_SECTIONS} from './analysis-hub-model.js';
@@ -10,19 +12,22 @@ export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
 const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const click=id=>$(id)?.click();
 const rowHeight=24;
-function wheel(root,{items,selected,label,choose,open}){
- let signature='',values=[],current='',timer,armed=false;
+function wheel(root,{items,selected,label,choose,open,onCenter,onSettle}){
+ let signature='',values=[],current='',timer,armed=false,lastCenter='';
  const visible=()=>root.getClientRects().length>0&&root.clientHeight>0&&$('app').dataset.mobilePage==='chart';
  function cancel(){clearTimeout(timer);armed=false}
+ function centerValue(){const index=Math.max(0,Math.min(values.length-1,Math.round(root.scrollTop/rowHeight)));return values[index]}
  function settle(){
   if(!armed||!visible()){cancel();return}
   cancel();
-  const index=Math.max(0,Math.min(values.length-1,Math.round(root.scrollTop/rowHeight)));
-  const value=values[index]; if(value&&value!==current)choose(value);
+  const value=centerValue(); if(value&&value!==current)choose(value);
+  onSettle?.();
  }
  root.addEventListener('pointerdown',()=>{if(visible())armed=true},{passive:true});
  root.addEventListener('wheel',()=>{if(visible())armed=true},{passive:true});
- root.addEventListener('scroll',()=>{if(!armed||!visible())return;clearTimeout(timer);timer=setTimeout(settle,160)},{passive:true});
+ // Saat digulir: laporkan item tengah (untuk magnifier + getar) TANPA memuat chart —
+ // chart baru dimuat di settle() setelah jari dilepas (Load-on-Release, 160 ms).
+ root.addEventListener('scroll',()=>{if(!armed||!visible())return;const v=centerValue();if(v&&v!==lastCenter){lastCenter=v;onCenter?.(v)}clearTimeout(timer);timer=setTimeout(settle,160)},{passive:true});
  root.addEventListener('click',event=>{
   const button=event.target.closest('[data-wheel-value]');if(!button)return;
   cancel();const value=button.dataset.wheelValue;
@@ -38,7 +43,7 @@ function wheel(root,{items,selected,label,choose,open}){
   const next=items(),active=selected(),names=next.map(label);
   const key=JSON.stringify([next,active,names]);
   if(key===signature&&!force)return;
-  signature=key; values=next;current=active;cancel();
+  signature=key; values=next;current=active;cancel();lastCenter=active;
   root.innerHTML=values.map((v,i)=>'<button type="button" role="option" tabindex="-1" data-wheel-value="'+esc(v)+'" aria-selected="'+(v===current)+'" class="'+(v===current?'selected':'')+'" title="'+esc(names[i])+'">'+esc(names[i])+'</button>').join('');
   root.scrollTop=Math.max(0,values.indexOf(current))*rowHeight;
  }};
@@ -120,6 +125,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const next=shellRoute(name);if(page==='explore'&&name!=='explore'){exploreSeq++;exploreController?.abort();clearTimeout(exploreTimer);explore?.leave()}
   pairWheel?.cancel();tfWheel?.cancel();page=next.page;$('app').dataset.mobilePage=page;
   $('mobileExplorePage').classList.toggle('hidden',page!=='explore');$('mobileMenuPage').classList.toggle('hidden',page!=='menu');
+  $('mobileCommunityPage').classList.toggle('hidden',page!=='community');
   $('app').classList.remove('mobile-focus');$('mobileChartToolbar').querySelector('[data-mobile-action="focus"]')?.setAttribute('aria-pressed','false');
   $('bottomPanel').classList.add('collapsed');
   if(next.sidebar){setRight(next.sidebar,true);$('rightTitle').textContent=next.sidebar==='watchlist'?'Daftar Pantau':next.sidebar==='objects'?'Object tree':'Alert';updateWatchCount()}
@@ -188,14 +194,34 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
    paperRefresh();
   })
  }
- // Drag a sheet down by its grip or header to close it.
+ // Pembesar Gulir Pemilih: overlay tengah layar saat drum-wheel digulir; disembunyikan saat settle/load.
+ let magnifierTimer=null;
+ function showWheelMagnifier(content){
+  const root=$('wheelMagnifier');if(!root)return;
+  $('wheelMagnifierIcon').textContent=content.icon||'•';
+  $('wheelMagnifierCode').textContent=content.code||'';
+  $('wheelMagnifierLabel').textContent=content.label||'';
+  root.classList.add('on');root.setAttribute('aria-hidden','false');
+  clearTimeout(magnifierTimer);magnifierTimer=setTimeout(hideWheelMagnifier,900);
+ }
+ function hideWheelMagnifier(){const root=$('wheelMagnifier');if(!root)return;clearTimeout(magnifierTimer);root.classList.remove('on');root.setAttribute('aria-hidden','true')}
+ function wheelCenter(kind,value){
+  // Item tengah menyala di overlay + getar ringan (mengikuti preferensi haptics).
+  showWheelMagnifier(kind==='symbol'?magnifierForSymbol(value,marketInfo):magnifierForTimeframe(value));
+  try{vibrateIfEnabled(globalThis.navigator,prefs())}catch{}
+ }
+ // Bottom sheet mobile 3 posisi (src/draggable-bottom-sheet.js): 55% default, 95% penuh,
+ // tutup saat digeser turun dari handle/header atau tap backdrop/chart di luar sheet.
+ // Desktop tidak berubah: controller hanya dibuka saat layout mobile.
+ let sheetController=null;
  function installSheetDrag(){
-  const back=$('modalBackdrop'),modal=back.querySelector('.modal');let start=null,dy=0;
-  const handle=e=>isMobileLayout()&&e.target.closest('.mobile-sheet-grip,.modal-header')&&!e.target.closest('button');
-  modal.addEventListener('pointerdown',e=>{if(!handle(e))return;start=e.clientY;dy=0;modal.style.transition='none';modal.setPointerCapture?.(e.pointerId)});
-  modal.addEventListener('pointermove',e=>{if(start===null)return;dy=Math.max(0,e.clientY-start);modal.style.transform=dy?'translateY('+dy+'px)':''});
-  const end=()=>{if(start===null)return;start=null;modal.style.transition='';if(dy>90){modal.style.transform='';closeModal()}else modal.style.transform='';dy=0};
-  modal.addEventListener('pointerup',end);modal.addEventListener('pointercancel',end);
+  const back=$('modalBackdrop'),modal=back.querySelector('.modal');
+  sheetController=createDraggableBottomSheet({sheet:modal,backdrop:back,enabled:isMobileLayout,onClose:()=>{if(isMobileLayout())closeModal()}});
+  // Modal dibuka dari banyak tempat (openModal di app.js): saat backdrop muncul di mobile,
+  // buka sheet di posisi default 55% agar chart di atas tetap terlihat.
+  new MutationObserver(()=>{
+   if(isMobileLayout()&&!back.classList.contains('hidden'))sheetController.open('half');
+  }).observe(back,{attributes:true,attributeFilter:['class']});
  }
  function listModal(title,items){openModal(title,'<div class="modal-list mobile-menu-list">'+items.map((it,i)=>'<button type="button" class="modal-symbol" data-mobile-menu="'+i+'"><strong>'+esc(it[0])+'</strong><span class="right-tag">›</span></button>').join('')+'</div>',root=>{root.onclick=e=>{const b=e.target.closest('[data-mobile-menu]');if(!b)return;const item=items[Number(b.dataset.mobileMenu)];if(item){closeModal();item[1]()}}})}
  function drawings(){showChart();ui.drawingToolsModal()}
@@ -226,8 +252,12 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  }
  function install(){
   if(installed)return;installed=true;
-  pairWheel=wheel($('mobilePairWheel'),{items:()=>favoriteWheel(prefs().favorites.symbols,state.symbol),selected:()=>state.symbol,label:id=>marketInfo(id).symbol||id.split(':').at(-1),choose:id=>{showChart();updateSymbol(id)},open:()=>click('symbolBtn')});
-  tfWheel=wheel($('mobileTfWheel'),{items:()=>favoriteWheel(prefs().favorites.timeframes,state.tf,tf=>supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))),selected:()=>state.tf,label:tfLabel,choose:tf=>{if(supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))){showChart();updateTF(tf)}},open:()=>ui.timeframesModal()});
+  // Roda Simbol: favorit ∪ watchlist aktif saja (bukan seluruh katalog); simbol aktif tetap
+  // terlihat walau bukan favorit. Roda Timeframe: timeframe favorit saja (sudah ada).
+  // Tap item yang sudah terpilih membuka modal pencarian lengkap; chart baru dimuat setelah
+  // jari dilepas (Load-on-Release di wheel(): choose hanya dipanggil di settle()).
+  pairWheel=wheel($('mobilePairWheel'),{items:()=>wheelSymbolItems(prefs().favorites.symbols,state.watchlist,state.symbol),selected:()=>state.symbol,label:id=>marketInfo(id).symbol||id.split(':').at(-1),choose:id=>{showChart();updateSymbol(id)},open:()=>click('symbolBtn'),onCenter:v=>wheelCenter('symbol',v),onSettle:hideWheelMagnifier});
+  tfWheel=wheel($('mobileTfWheel'),{items:()=>favoriteWheel(prefs().favorites.timeframes,state.tf,tf=>supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))),selected:()=>state.tf,label:tfLabel,choose:tf=>{if(supportsTimeframe(state.symbol,tf,prefs().dataSource||'auto',marketInfo(state.symbol))){showChart();updateTF(tf)}},open:()=>ui.timeframesModal(),onCenter:v=>wheelCenter('timeframe',v),onSettle:hideWheelMagnifier});
   $('mobileHeaderSymbol').onclick=()=>click('symbolBtn');
   $('mobileFavorite').onclick=()=>ui.toggleFavorite('symbols',state.symbol);
   $('mobileCurrency').onclick=currencyModal;
@@ -244,6 +274,12 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   $('mobileExploreRefresh').onclick=()=>loadExplore();$('mobileExploreMore').onclick=()=>{if(!exploreLoading)void loadExplore(true)};
   $('mobileExploreResults').onclick=e=>{const save=e.target.closest('[data-explore-save]'),open=e.target.closest('[data-explore-open]');if(save){const id=save.dataset.exploreSave;if(state.watchlist.includes(id)){toast('Simbol sudah di daftar pantau');return}if(state.watchlist.length>=60){toast('Maksimal 60 simbol','error');return}state.watchlist.push(id);persist();renderWatchlist();void refreshTickers();fillExplore();toast('Simbol ditambahkan','success')}else if(open){updateSymbol(open.dataset.exploreOpen);showChart()}};
   $('mobileMenuPage').onclick=e=>{const b=e.target.closest('[data-mobile-menu-action]');if(b)menuAction(b.dataset.mobileMenuAction)};
+  // Komunitas: hanya pintasan ke data existing yang nyata (hotlist, berita, kalender, pusat analisa).
+  $('mobileCommunityPage').onclick=e=>{const b=e.target.closest('[data-community-action]');if(!b)return;const id=b.dataset.communityAction;
+   if(id==='analysis'){analysis();return}
+   if(id==='hotlists')setRight('hotlists',true);
+   else if(id==='news')setRight('news',true);
+   else if(id==='calendar')setRight('calendar',true)};
   $('mobileToolFavorites').onclick=e=>{const b=e.target.closest('[data-mobile-tool]');if(!b)return;if(b.dataset.mobileTool==='all')drawings();else drawingLayer.setTool(b.dataset.mobileTool);renderToolStrip()};
   window.addEventListener('tw:draw-tool',renderToolStrip);
   window.addEventListener('tw:paper',paperRefresh);

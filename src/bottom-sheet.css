@@ -1,0 +1,37 @@
+/* DraggableBottomSheet (Tahap 1) + Pembesar Gulir Pemilih (wheel magnifier).
+   Hanya dipakai di jalur mobile; desktop tidak berubah. */
+@media (max-width:760px){
+  /* Sheet: tinggi dikendalikan JS lewat snap (55% / 95% viewport). */
+  #modalBackdrop .modal[data-sheet-snap="half"]{height:55dvh;max-height:55dvh}
+  #modalBackdrop .modal[data-sheet-snap="full"]{height:95dvh;max-height:95dvh}
+  #modalBackdrop .modal[data-sheet-snap="closed"]{height:0;max-height:0;overflow:hidden}
+  #modalBackdrop .modal{will-change:height,transform}
+  .mobile-sheet-grip{touch-action:none;cursor:grab}
+  .mobile-sheet-grip:active{cursor:grabbing}
+  .modal-header{touch-action:none}
+  /* Pembesar Gulir Pemilih: overlay di tengah layar saat drum-wheel digulir. */
+  #wheelMagnifier{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%) scale(.96);z-index:130;
+    display:flex;flex-direction:column;align-items:center;gap:6px;min-width:132px;max-width:72vw;
+    padding:16px 18px 14px;border-radius:16px;background:#101114ee;border:1px solid #3a3d44;
+    box-shadow:0 16px 48px #000c;color:#e5e6eb;pointer-events:none;opacity:0;transition:opacity .12s ease,transform .12s ease;text-align:center}
+  #wheelMagnifier.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  #wheelMagnifier .wm-icon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+    background:#202329;font-size:18px;font-weight:800;color:#e5e6eb}
+  #wheelMagnifier .wm-code{font-size:22px;font-weight:800;letter-spacing:.4px;color:#fff;text-shadow:0 0 18px #7da0ff66}
+  #wheelMagnifier .wm-label{font-size:12px;color:#aeb2bb;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body[data-theme="light"] #wheelMagnifier{background:#ffffffe8;border-color:#dfe3ea;color:#171820}
+  body[data-theme="light"] #wheelMagnifier .wm-code{color:#171820;text-shadow:none}
+  body[data-theme="light"] #wheelMagnifier .wm-icon{background:#e7ebf2;color:#171820}
+  /* Halaman Komunitas mobile: hanya ringkasan dari data pasar yang sudah ada. */
+  .mobile-community-note{font-size:12px;line-height:1.55;color:var(--mobile-sub,#8b8e96);padding:10px 16px}
+  .mobile-community-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 14px 14px}
+  .mobile-community-tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:86px;
+    padding:12px;border-radius:12px;background:var(--mobile-panel,#101114);border:1px solid var(--mobile-line,#26282c);text-align:left}
+  .mobile-community-tile svg{width:22px!important;height:22px!important}
+  .mobile-community-tile strong{font-size:14px}
+  .mobile-community-tile small{font-size:11px;line-height:1.4;color:var(--mobile-sub,#8b8e96)}
+  /* Long-press di canvas chart: matikan callout/selection bawaan browser (mobile). */
+  #chartStage,#chartStage canvas,#lightweightHost,#fallbackCanvas,#drawingOverlay,#smcOverlay{
+    -webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  #chartStage input,#chartStage textarea{user-select:text;-webkit-user-select:text}
+}

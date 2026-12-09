@@ -1,6 +1,9 @@
 // Mobile routes, provider filters and catalogue pagination (no fabricated prices).
+// Tahap 1: 5 tab nav = watchlist, chart, explore, community, menu. 'alerts' bukan lagi tab nav,
+// tapi tetap bisa dibuka sebagai sidebar (dari Menu / desktop rail) — shellRoute('alerts')
+// tetap mengembalikan page 'alerts' dengan sidebar 'alerts'.
 export function shellRoute(name){
- const page=['chart','watchlist','explore','alerts','objects','menu'].includes(name)?name:'chart';
+ const page=['chart','watchlist','explore','alerts','objects','menu','community'].includes(name)?name:'chart';
  return {page,tab:page==='objects'?'chart':page,sidebar:['watchlist','alerts','objects'].includes(page)?page:null};
 }
 export function marketFilter(filter,provider,favorite){return filter==='ALL'||(filter==='FAVORITES'?favorite===true:filter===provider)}

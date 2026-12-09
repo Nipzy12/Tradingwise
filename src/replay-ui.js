@@ -9,6 +9,7 @@ import {isStreamTf,isSyntheticTf,tfSeconds,shortLabel} from './timeframes.js';
 import {currentChartSettings,getChartTimezone,getTradingDisplayPrefs} from './chart-settings-store.js';
 import {pricePrecision,symbolTickSize} from './price-format.js';
 import {zonedParts,formatDatePart,formatClock,zonedInputValue,parseZonedInput} from './chart-settings-model.js';
+import {hybridStorage} from './hybrid-storage.js';
 
 const STORE='tw-replay-v1';
 const MAX_PAGES=10;
@@ -27,7 +28,9 @@ export function mountReplay(d){
  const {state,chart,stage}=d;
  const store=loadStore();const acc=store.account;const ui=store.ui;
  let session=null,timer=0,lineTimer=0,selecting=null,placing=null,drag=null,busy=false;
- const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({account:acc,ui}))}catch{}};
+ // localStorage tetap sumber utama replay (tw-replay-v1, tidak diubah); dataset yang sama juga
+ // dicerminkan ke IndexedDB (store 'replay') secara fire-and-forget — gagal IDB tidak mengganggu.
+ const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({account:acc,ui}))}catch{};try{void hybridStorage().saveReplay('default',{account:acc,ui})}catch{}};
  const fp=v=>d.formatPrice(v);
  // Replay price = last revealed close, rounded to the instrument's displayed precision when the app supplies d.round
  // (so the Bid/Ask the user sees is exactly the fill price).
