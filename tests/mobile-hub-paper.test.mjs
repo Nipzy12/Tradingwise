@@ -59,7 +59,7 @@ test('mobile toolbar: pencil, paper trading, ••• Pusat analisa; moved cont
 
 test('every Pusat analisa item maps to a real handler or DOM control; no fake features',()=>{
  const html=read('index.html'),ui=read('src/mobile-ui.js');
- const custom=['drawing','paper','broker','symbolDetail','technical','toolstrip','objects','favorites','import','pine','tester'];
+ const custom=['drawing','paper','broker','symbolDetail','technical','toolstrip','objects','favorites','import','pine','tester','signal','calendar'];
  for(const id of hubItemIds()){if(custom.includes(id))assert.ok(ui.includes("'"+id+"'"),id+' not handled');else assert.ok(html.includes('id="'+id+'"'),id+' has no element')}
  const labels=[...HUB_LAYOUT,HUB_BROKER,...HUB_SECTIONS.flatMap(s=>s.items)].map(i=>i.label).join(' ');
  for(const fake of ['Finansial','Prakiraan','Publikasikan','Komunitas'])assert.ok(!labels.includes(fake));
