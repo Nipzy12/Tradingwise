@@ -29,7 +29,8 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const out=resolve('mobile-qa');await mkdir(out,{recursive:true});
-const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+// Tahap 5: app theme defaults to "Sistem" (follows prefers-color-scheme); pin dark so the theme-toggle check is deterministic.
+const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1,colorScheme:'dark'});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const bundle=resolve('node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js');
 await page.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
@@ -736,7 +737,7 @@ try{
  }
  {// ===== Position tool QA (wip/position-tool) =====
  // Desktop 1440x900 on mocked Binance klines: draw Posisi Pembelian from the sidebar, R/R badge, settings modal with
- // Input / Corak / Visibilitas, Tick <-> Harga sync in LEVEL PROFIT both ways, Ok persists after reload, no long decimals.
+ // Corak / Koordinat / Visibilitas, Tick <-> Harga sync in LEVEL PROFIT both ways, Ok persists after reload, no long decimals.
  const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};
  const pp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const pErr=[];pp.on('pageerror',e=>pErr.push(e.message));
@@ -766,7 +767,9 @@ try{
  const pid=await pp.evaluate(()=>document.querySelector('#drawingOverlay [data-pos-badge]').closest('[data-drawing-id]').dataset.drawingId);
  await pp.locator('#mobileDrawBar [data-mdb=more]').click();await pp.locator('#mobileDrawPop [data-pop-more=settings]').click();
  await pp.locator('#positionSettings').waitFor({state:'visible'});
- assert.deepEqual(await pp.locator('#positionSettings [data-dset-tab]').allTextContents(),['Input','Corak','Visibilitas'],'3 tabs');
+ // Tahap 5 (user design): tabs Corak / Koordinat / Visibilitas; the former Input fields live in Koordinat.
+ assert.deepEqual(await pp.locator('#positionSettings [data-dset-tab]').allTextContents(),['Corak','Koordinat','Visibilitas'],'3 tabs');
+ await pp.locator('#positionSettings [data-dset-tab="koordinat"]').click();
  const tick=Number(await pp.locator('#positionSettings [data-pos-out=tick]').textContent()),entry=Number(await pp.locator('[data-pos=entry]').inputValue());
  assert.ok(tick>0,'tick shown');
  await pp.locator('[data-pos=tpTicks]').fill('25000');

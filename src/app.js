@@ -498,7 +498,7 @@ function saveCollapsedGroups(){try{localStorage.setItem(WATCH_GROUPS_KEY,JSON.st
 function renderWatchlist(){
  const root=$('watchRows'),active=ui.orderWatchlist(state.watchlist,cache),old=new Map([...root.querySelectorAll('[data-symbol]')].map(x=>[x.dataset.symbol,x]));
  // Header grup Tahap 5 dihapus dulu agar diff baris berbasis indeks tetap benar.
- root.querySelectorAll('[data-watch-group]').forEach(h=>h.remove());
+ root.querySelectorAll('.watch-group-header').forEach(h=>h.remove());
  const groupOf=id=>groupWatchlist([id],marketInfo)[0]?.id||'other';
  for(let i=0;i<active.length;i++){
   const id=active[i],info=marketInfo(id),p=cache[id]||{},change=Number.isFinite(p.change)?p.change:null,closed=p.marketState==='closed',stale=p.stale,pinned=ui.hasFavorite('symbols',id);
@@ -525,7 +525,7 @@ function renderWatchlist(){
   firstRow.before(header);
   if(collapsed)for(const id of group.items){const r=root.querySelector('[data-symbol="'+CSS.escape(id)+'"]');if(r)r.style.display='none'}
  }
- root.onclick=e=>{const gh=e.target.closest('[data-watch-group]');if(gh){collapsedGroups=toggleCollapsedGroup(collapsedGroups,gh.dataset.watchGroup);saveCollapsedGroups();renderWatchlist();return}const row=e.target.closest('.watch-row');if(!row)return;const star=e.target.closest('[data-watch-star]');if(star){ui.toggleFavorite('symbols',star.dataset.watchStar);return}updateSymbol(row.dataset.symbol);if(isMobileLayout())mobile.showChart()};
+ root.onclick=e=>{const gh=e.target.closest('[data-watch-group]:not([data-symbol])');if(gh){collapsedGroups=toggleCollapsedGroup(collapsedGroups,gh.dataset.watchGroup);saveCollapsedGroups();renderWatchlist();return}const row=e.target.closest('.watch-row');if(!row)return;const star=e.target.closest('[data-watch-star]');if(star){ui.toggleFavorite('symbols',star.dataset.watchStar);return}updateSymbol(row.dataset.symbol);if(isMobileLayout())mobile.showChart()};
  root.onkeydown=e=>{if(e.target.matches('.watch-row')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}};
  mobile.updateWatchCount();
 }

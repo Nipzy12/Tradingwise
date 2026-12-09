@@ -71,7 +71,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const rows=$('watchRows');if(!rows)return;let count=0;
   rows.querySelectorAll('[data-symbol]').forEach(row=>{const yes=marketFilter(watchFilter,row.dataset.provider,row.dataset.favorite==='true');row.classList.toggle('mobile-filter-hidden',!yes);if(yes)count++});
   // Tahap 5 — header grup disembunyikan bila semua baris grup itu terfilter.
-  rows.querySelectorAll('[data-watch-group]').forEach(h=>{const gid=h.dataset.watchGroup;const any=[...rows.querySelectorAll('[data-symbol][data-watch-group="'+gid+'"]')].some(r=>!r.classList.contains('mobile-filter-hidden'));h.classList.toggle('mobile-filter-hidden',!any)});
+  rows.querySelectorAll('[data-watch-group]:not([data-symbol])').forEach(h=>{const gid=h.dataset.watchGroup;const any=[...rows.querySelectorAll('[data-symbol][data-watch-group="'+gid+'"]')].some(r=>!r.classList.contains('mobile-filter-hidden'));h.classList.toggle('mobile-filter-hidden',!any)});
   $('mobileWatchCount').textContent=count+' / '+state.watchlist.length+' simbol';
  }
  function renderToolStrip(){
