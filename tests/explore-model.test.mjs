@@ -178,7 +178,7 @@ test('Jelajahi markup and wiring: shortcuts, tabs, Semua simbol, no third-party 
  assert.match(html,/href="\.\/src\/explore\.css"/);
  assert.match(ui,/mountExplore\(\{onOpenSymbol:id=>\{updateSymbol\(id\);showChart\(\)\}/);
  assert.match(ui,/onBroker:\(\)=>connectBroker/);
- assert.match(js,/target="_blank" rel="noopener noreferrer"/);
+ assert.match(js,/data-explore-news-idx/);assert.match(js,/onOpenNews/);assert.match(ui,/onOpenNews:\(items,index\)=>openNewsReader/);
  assert.ok(css.trim().startsWith('/*')&&/@media \(max-width:760px\)\{/.test(css),'explore css is mobile only');
  const page=html.slice(html.indexOf('id="mobileExplorePage"'),html.indexOf('</section>',html.indexOf('id="mobileExplorePage"')));
  assert.ok(page.length>200);

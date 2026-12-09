@@ -98,3 +98,23 @@
  .explore-skel-rows span{height:46px;border-radius:10px;background:linear-gradient(90deg,var(--ex-card) 25%,var(--mobile-selected) 50%,var(--ex-card) 75%);background-size:300% 100%;animation:exShimmer 1.3s linear infinite}
  .explore-foot{margin:8px 16px 0;font-size:11px;line-height:1.5;color:var(--mobile-sub)}
 }
+
+/* ---- Tahap 5: kartu kalender kompak 3 baris + filter bar + tab berita ---- */
+.explore-cal-row .ecal-row1{display:flex;align-items:center;gap:8px;min-width:0}
+.ecal-strip{width:3px;height:15px;border-radius:2px;background:#8a94a6;flex-shrink:0}
+.impact-high .ecal-strip{background:var(--ex-down)}
+.impact-medium .ecal-strip{background:#e8a33d}
+.ecal-badge{margin-left:auto;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;white-space:nowrap;max-width:62%;overflow:hidden;text-overflow:ellipsis}
+.ecal-badge-good{background:#0f3d33;color:#36d2ab}
+.ecal-badge-bad{background:#4a1f2b;color:#ff8ba0}
+.ecal-badge-neutral,.ecal-badge-estimate,.ecal-badge-scheduled{background:var(--mobile-selected);color:var(--mobile-sub)}
+.explore-cal-row .ecal-vals{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mobile-sub)}
+.explore-cal-row .ecal-vals span{display:inline}
+.explore-cal-row .ecal-vals b{color:var(--mobile-fg);font-weight:600}
+.explore-cal-filter{position:sticky;top:0;z-index:2;background:var(--mobile-bg);padding:10px 16px 8px;display:flex;flex-direction:column;gap:8px}
+.explore-cal-ranges,.explore-cal-pills,.explore-news-cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.explore-cal-ranges button,.explore-cal-pills button,.explore-news-cats button{flex:0 0 auto;height:30px;padding:0 12px;border-radius:15px;font-size:12px;font-weight:600;color:var(--mobile-fg);background:var(--ex-card);white-space:nowrap}
+.explore-cal-ranges button[aria-pressed="true"],.explore-cal-pills button[aria-pressed="true"],.explore-news-cats button[aria-pressed="true"]{background:var(--mobile-fg);color:var(--mobile-bg)}
+.explore-news-filter{position:sticky;top:0;z-index:2;background:var(--mobile-bg);padding:10px 16px 8px;display:flex;flex-direction:column;gap:8px}
+.explore-news-filter input[type="search"]{height:36px;border:1px solid var(--mobile-line);border-radius:18px;padding:0 14px;background:var(--ex-card);color:var(--mobile-fg);font-size:14px}
+.explore-news-item{text-align:left;width:100%;background:none}

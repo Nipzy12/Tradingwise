@@ -89,7 +89,7 @@ function normalizeLegacy(raw,favorites,settings,defaults,pick){
   },
   drawingFavoritesVersion:1,
   showDrawingFavorites:bool(raw.showDrawingFavorites,false),
-  watchlistSort:['manual','symbol','favorites','change'].includes(raw.watchlistSort)?raw.watchlistSort:'manual',
+  watchlistSort:['manual','symbol','favorites','change','price'].includes(raw.watchlistSort)?raw.watchlistSort:'manual',
   // v2: the floating favorites bar is hidden by default (user request 2026-12-05); it can be re-enabled in Chart Settings.
   favoritesBarVersion:2,
   showFavoritesBar:raw.favoritesBarVersion===2?bool(raw.showFavoritesBar,false):false,
@@ -136,12 +136,16 @@ export function toggleFavorite(pref,kind,value){
  }
  return normalized;
 }
-export function orderWatchlist(ids,mode='manual',favorites=[],changes={}){
+export function orderWatchlist(ids,mode='manual',favorites=[],changes={},prices={}){
  const unique=[...new Set(Array.isArray(ids)?ids:[])];
  if(mode==='symbol')return unique.sort((a,b)=>a.localeCompare(b));
  if(mode==='favorites')return unique.sort((a,b)=>Number(favorites.includes(b))-Number(favorites.includes(a)));
  if(mode==='change')return unique.sort((a,b)=>{
   const aa=Number(changes[a]),bb=Number(changes[b]);
+  return (Number.isFinite(bb)?bb:-Infinity)-(Number.isFinite(aa)?aa:-Infinity)
+ });
+ if(mode==='price')return unique.sort((a,b)=>{
+  const aa=Number(prices[a]),bb=Number(prices[b]);
   return (Number.isFinite(bb)?bb:-Infinity)-(Number.isFinite(aa)?aa:-Infinity)
  });
  return unique;
