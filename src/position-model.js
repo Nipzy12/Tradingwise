@@ -39,6 +39,11 @@ export function usdFactor(symbol,rate){const {base,quote}=quoteOf(symbol);if(quo
 export function currencyLabel(symbol){const {quote}=quoteOf(symbol);if(quote&&USD_LIKE.has(quote))return 'USD';return usdFactor(symbol,1)?'USD':quote?'≈ '+quote:'≈ quote'}
 // Minimum price step used by the Tick inputs.
 export function positionTick(symbol,price){const t=Number(symbolTickSize(symbol));if(t>0&&Number.isFinite(t))return {tick:t,source:'instrument'};const p=pricePrecision(symbol,{price});return {tick:Number((1/10**p).toFixed(p)),source:'precision'}}
+// One tick up (+1) or down (-1) from `price` (TP/SL stepper, Tahap 3). Rounded to the tick's decimals.
+export function stepLevel(price,symbol,dir){
+ const {tick}=positionTick(symbol,price);const d=tickDecimals(tick,symbol,price);
+ const n=Number(price)+(dir>=0?tick:-tick);return Number(n.toFixed(d));
+}
 const tickDecimals=(tick,symbol,price)=>Math.max(decimalsOf(tick)??0,pricePrecision(symbol,{price}));
 export function ticksBetween(from,to,tick){const t=Number(tick);if(!(t>0))return 0;return Number((Math.abs(Number(to)-Number(from))/t).toFixed(2))}
 // side 'tp' | 'sl'; direction long = 1, short = -1. Rounded to the tick's decimals (no 4000.0000000001 artefacts).

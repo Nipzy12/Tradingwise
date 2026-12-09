@@ -31,3 +31,32 @@
 /* Server indicator alert dialog */
 .alert-type-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 18px;color:var(--text);font-size:12px}.alert-type-options label{display:flex;align-items:center;gap:6px;cursor:pointer}.alert-type-options input{accent-color:#16c79d}
 @media(max-width:600px){.alert-type-options{grid-template-columns:1fr}}
+
+/* Tahap 3: Panel Trading (tab Trading / Jurnal & WR), stepper TP/SL, chip drag TP/SL */
+.trade-tabs{display:flex;gap:4px;width:100%;border-bottom:1px solid var(--border)}
+.trade-tab{padding:6px 12px;font-weight:600;color:#8e9aad}
+.trade-tab.active{color:#e0e6f2;border-bottom:2px solid #5d88ff}
+.trade-tab-pane{width:100%}
+.paper-box .stepper{display:inline-flex;align-items:center;gap:2px}
+.paper-box .stepper input{width:86px}
+.step-btn{width:26px;height:30px;border:1px solid #394257;border-radius:4px;background:#0e131c;color:#e2e9f5;font-weight:700}
+.step-btn:hover{background:#1a2230}
+.paper-est{width:100%;color:#9ca8bb;font-size:11px;min-height:14px}
+.paper-actions{width:100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.paper-toggle{display:flex;align-items:center;gap:6px;color:#9ca8bb;font-size:11px;cursor:pointer}
+.paper-pending{width:100%}
+.journal-controls{display:flex;gap:8px;padding:10px 0 4px}
+.journal-controls label{color:#9ca8bb;display:flex;flex-direction:column;gap:4px;font-size:11px}
+.journal-controls select{min-height:30px;border:1px solid #394257;border-radius:4px;padding:5px 8px;background:#0e131c;color:#e2e9f5}
+.journal-stats{margin:6px 0}
+.journal-list{display:flex;flex-direction:column}
+.journal-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--border2)}
+.journal-row>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.journal-row small{color:var(--muted)}
+.journal-pnl{font-weight:700;white-space:nowrap}
+.journal-pnl.up{color:var(--up)}
+.journal-pnl.down{color:var(--down)}
+.journal-note{flex:1;min-width:120px;min-height:28px;border:1px solid #394257;border-radius:4px;padding:4px 8px;background:#0e131c;color:#e2e9f5}
+.level-drag-chip{position:absolute;right:12px;z-index:25;display:flex;align-items:center;gap:6px;background:#202735;border:1px solid #45516c;border-radius:5px;padding:3px 6px;font-size:11px;font-weight:700;color:#e8ecf4;pointer-events:auto;box-shadow:0 4px 14px #0008}
+.level-drag-chip button{color:#919aad;font-size:14px;padding:0 3px}
+.level-drag-chip button:hover{color:#ff7188}

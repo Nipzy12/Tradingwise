@@ -7,6 +7,7 @@ import {marketFilter,mergeCatalogPage,shellRoute} from './mobile-shell-model.js'
 import {HUB_LAYOUT,HUB_BROKER,HUB_SECTIONS} from './analysis-hub-model.js';
 import {mountExplore} from './mobile-explore.js';
 import {PAPER_DEFAULT_BALANCE,PAPER_LEVERAGES,unrealizedPnl} from './paper-trading.js';
+import {stepLevel,ticksBetween,positionTick} from './position-model.js';
 const $=id=>document.getElementById(id);
 export const isMobileLayout=()=>window.matchMedia('(max-width: 760px)').matches;
 const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -48,7 +49,7 @@ function wheel(root,{items,selected,label,choose,open,onCenter,onSettle}){
   root.scrollTop=Math.max(0,values.indexOf(current))*rowHeight;
  }};
 }
-export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,connectBroker,symbolDetail,technical}){
+export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,updateTF,openModal,closeModal,setRight,setPanel,toast,renderDetails,renderWatchlist,refreshTickers,persist,searchSymbols,CATALOG,toggleIndicator,paper,setBuySellVisible,buySellVisible,connectBroker,symbolDetail,technical}){
  let pairWheel,tfWheel,display=null,quote=null,quoteRequest=0,quoteAbort=null,lastSymbol='',installed=false,queued=false,previousMobile=false,fxCache=new Map();
  const prefs=()=>ui.exportPrefs();
  let explore=null,page='chart',watchFilter='ALL',exploreProvider='BIQUOTE',exploreItems=[],exploreOffset=0,exploreTotal=0,exploreController=null,exploreSeq=0,exploreTimer=null,exploreLoading=false;
@@ -66,7 +67,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(bar.dataset.markup!==mark){bar.dataset.markup=mark;bar.innerHTML=mark}
   bar.querySelectorAll('[data-mobile-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.mobileTool===drawingLayer.tool);b.setAttribute('aria-pressed',String(b.dataset.mobileTool===drawingLayer.tool))});
  }
- function refreshMenu(){const el=$('mobileThemeLabel');if(el)el.textContent=state.theme==='light'?'Terang':'Gelap'}
+ function refreshMenu(){const el=$('mobileThemeLabel');if(el)el.textContent=state.theme==='light'?'Terang':'Gelap';const bs=$('mobileBuySellLabel');if(bs)bs.textContent=buySellVisible?.()?'Aktif':'Mati'}
  function fillExplore(){
   const list=$('mobileExploreResults'),status=$('mobileExploreStatus');list.innerHTML=exploreItems.map(m=>'<div class="mobile-explore-row"><button type="button" data-explore-open="'+esc(m.id)+'"><span class="mobile-explore-icon">'+esc(m.icon||marketInfo(m.id).icon||'•')+'</span><span class="mobile-explore-symbol"><strong>'+esc(m.symbol||m.id)+'</strong><small>'+esc(m.name||m.symbol)+' · '+esc(m.provider)+'</small></span><span class="mobile-provider-label">'+esc(m.provider)+'</span></button><button type="button" data-explore-save="'+esc(m.id)+'" class="mobile-watch-add'+(state.watchlist.includes(m.id)?' added':'')+'" aria-label="'+(state.watchlist.includes(m.id)?'Sudah di daftar pantau':'Tambah ke daftar pantau')+'">'+(state.watchlist.includes(m.id)?'✓':'+')+'</button></div>').join('');
   $('mobileExploreMore').classList.toggle('hidden',exploreLoading||exploreOffset>=exploreTotal||exploreProvider==='FAVORITES');
@@ -137,6 +138,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  function menuAction(id){
   if(['watchlist','alerts','objects'].includes(id)){showSidebar(id);return}
   if(id==='favorites'){ui.favoritesModal();return}
+  if(id==='buySell'){setBuySellVisible?.(!buySellVisible?.());refreshMenu();return}
   if(['pine','tester','trade'].includes(id)){showChart();setPanel(id);return}
   if(id==='import'){$('workspaceFile').click();return}
   click(id);refreshMenu()
@@ -156,15 +158,17 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   const tile=(it,cls='')=>'<button type="button" class="hub-tile'+cls+'" data-hub-action="'+esc(it.id)+'">'+svg(it.icon)+'<span>'+esc(it.id==='toolstrip'?it.label+(favoritesOpen()?' · aktif':''):it.label)+'</span></button>';
   const layout='<div class="hub-grid hub-grid-3">'+HUB_LAYOUT.map(it=>tile(it,' hub-tile-compact')).join('')+'</div>';
   const broker='<button type="button" class="hub-broker" data-hub-action="'+HUB_BROKER.id+'">'+svg(HUB_BROKER.icon)+'<span><strong>'+esc(HUB_BROKER.label)+'</strong><small>'+esc(HUB_BROKER.sub)+'</small></span></button>';
+  const buySell='<label class="hub-toggle"><input type="checkbox" id="hubBuySellToggle" data-buysell-toggle> <span>Tampilkan Tombol Beli/Jual</span><small>Widget SELL / Lot / BUY di chart</small></label>';
   const sections=HUB_SECTIONS.map(sec=>'<div class="hub-heading">'+esc(sec.title)+'</div><div class="hub-grid">'+sec.items.map(it=>tile(it)).join('')+'</div>').join('');
   const favorites=prefs().favorites.indicators.map(id=>CATALOG.find(c=>c.id===id)).filter(Boolean);
   const favHtml='<div class="hub-heading">Indikator favorit</div>'+(favorites.length?favorites.map(c=>'<button type="button" class="mobile-hub-indicator" data-hub-indicator="'+esc(c.id)+'"><span>'+esc(c.name)+'</span><strong>'+((state.enabled.includes(c.id))?'Aktif ✓':'+ Tambah')+'</strong></button>').join(''):'<p class="settings-note">Beri bintang indikator untuk akses cepat.</p>');
-  openModal('Pusat analisa','<div id="analysisHub">'+layout+broker+sections+favHtml+'</div>',root=>{
+  openModal('Pusat analisa','<div id="analysisHub">'+layout+broker+buySell+sections+favHtml+'</div>',root=>{
    root.onclick=e=>{const indicator=e.target.closest('[data-hub-indicator]');if(indicator){toggleIndicator(indicator.dataset.hubIndicator);analysis();return}const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;closeModal();hubAction(id)};
+   const t=root.querySelector('#hubBuySellToggle');if(t){t.checked=buySellVisible?.()===true;t.onchange=e=>{setBuySellVisible?.(e.target.checked);analysis()}}
   })
  }
  // Paper trading sheet. Prices come only from the live chart feed / watchlist tickers.
- let paperForm={side:'buy',qty:'0.01',leverage:1,sl:'',tp:''};
+ let paperForm={side:'buy',type:'market',price:'',qty:'0.01',leverage:1,sl:'',tp:''};
  const money=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  const signed=n=>(n>=0?'+':'−')+money(Math.abs(n));
  function paperOpenSheet(){return !$('modalBackdrop').classList.contains('hidden')&&$('paperSheet')}
@@ -175,20 +179,52 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   root.querySelector('#paperQuote').innerHTML='<strong>'+esc(name)+'</strong><span>'+(price?esc(paper.format(price,state.symbol)):'Harga live belum tersedia')+'</span>';
   for(const b of root.querySelectorAll('[data-paper-side]')){b.disabled=!price;b.querySelector('small').textContent=price?paper.format(price,state.symbol):'–'}
   root.querySelector('#paperOpenCount').textContent=String(acc.positions.length);
-  root.querySelector('#paperOpenList').innerHTML=acc.positions.map(p=>{const mark=paper.priceOf(p.symbol),pnl=mark?unrealizedPnl(p,mark):null,sym=marketInfo(p.symbol).symbol||p.symbol.split(':').at(-1);return '<div class="paper-row"><div><strong>'+esc(sym)+' <em class="'+(p.side==='buy'?'up':'down')+'">'+(p.side==='buy'?'LONG':'SHORT')+'</em> '+esc(p.qty)+(p.leverage>1?' · '+p.leverage+'x':'')+'</strong><small>Entry '+esc(paper.format(p.entry,p.symbol))+' → '+(mark?esc(paper.format(mark,p.symbol)):'–')+(p.sl!==null?' · SL '+esc(paper.format(p.sl,p.symbol)):'')+(p.tp!==null?' · TP '+esc(paper.format(p.tp,p.symbol)):'')+'</small></div><b class="'+(pnl===null?'':pnl>=0?'up':'down')+'">'+(pnl===null?'–':signed(pnl))+'</b><button type="button" data-paper-close="'+esc(p.id)+'">Tutup</button></div>'}).join('')||'<p class="settings-note">Belum ada posisi terbuka.</p>';
+  root.querySelector('#paperOpenList').innerHTML=acc.positions.map(p=>{const mark=paper.priceOf(p.symbol),pnl=mark?unrealizedPnl(p,mark):null,sym=marketInfo(p.symbol).symbol||p.symbol.split(':').at(-1);return '<div class="paper-row"><div><strong>'+esc(sym)+' <em class="'+(p.side==='buy'?'up':'down')+'">'+(p.side==='buy'?'LONG':'SHORT')+'</em> '+esc(p.qty)+(p.leverage>1?' · '+p.leverage+'x':'')+'</strong><small>Entry '+esc(paper.format(p.entry,p.symbol))+' → '+(mark?esc(paper.format(mark,p.symbol)):'–')+(p.sl!==null?' · SL '+esc(paper.format(p.sl,p.symbol)):'')+(p.tp!==null?' · TP '+esc(paper.format(p.tp,p.symbol)):'')+'</small></div><b class="'+(pnl===null?'':pnl>=0?'up':'down')+'">'+(pnl===null?'–':signed(pnl))+'</b>'+(p.tp!==null?'<button type="button" class="mini-btn" data-paper-clear-level="'+esc(p.id)+':tp" title="Hapus TP">TP ×</button>':'')+(p.sl!==null?'<button type="button" class="mini-btn" data-paper-clear-level="'+esc(p.id)+':sl" title="Hapus SL">SL ×</button>':'')+'<button type="button" data-paper-close="'+esc(p.id)+'">Tutup</button></div>'}).join('')||'<p class="settings-note">Belum ada posisi terbuka.</p>';
+  const pendEl=root.querySelector('#paperPendingList');
+  if(pendEl)pendEl.innerHTML=(paper.orders?paper.orders():[]).map(o=>{const sym=marketInfo(o.symbol).symbol||o.symbol.split(':').at(-1);return '<div class="paper-row"><div><strong>'+esc(sym)+' '+esc(o.type.replace('_',' ').toUpperCase())+' '+esc(o.qty)+'</strong><small>Harga '+esc(paper.format(o.price,o.symbol))+(o.sl!==null?' · SL '+esc(paper.format(o.sl,o.symbol)):'')+(o.tp!==null?' · TP '+esc(paper.format(o.tp,o.symbol)):'')+' · menunggu</small></div><button type="button" data-paper-cancel-order="'+esc(o.id)+'">Batal</button></div>'}).join('')||'<p class="settings-note">Belum ada order tertunda.</p>';
   const hist=acc.history.slice(-20).reverse();
   root.querySelector('#paperHistory').innerHTML=hist.map(h=>{const sym=marketInfo(h.symbol).symbol||h.symbol.split(':').at(-1);return '<div class="paper-row paper-row-history"><div><strong>'+esc(sym)+' <em class="'+(h.side==='buy'?'up':'down')+'">'+(h.side==='buy'?'LONG':'SHORT')+'</em> '+esc(h.qty)+'</strong><small>'+esc(paper.format(h.entry,h.symbol))+' → '+esc(paper.format(h.exit,h.symbol))+' · '+({sl:'Stop loss',tp:'Take profit',manual:'Manual'}[h.reason]||esc(h.reason))+'</small></div><b class="'+(h.pnl>=0?'up':'down')+'">'+signed(h.pnl)+'</b></div>'}).join('')||'<p class="settings-note">Belum ada riwayat.</p>';
+  // Estimasi jarak poin + $ untuk TP/SL yang sedang diisi.
+  const estEl=root.querySelector('#paperFormEst');
+  if(estEl){const qty=Number(paperForm.qty)||0,tp=Number(paperForm.tp),sl=Number(paperForm.sl);
+   if(!Number.isFinite(price)||!(qty>0)){estEl.textContent=''}
+   else{const {tick}=positionTick(state.symbol,price),side=paperForm.side,parts=[];
+    if(Number.isFinite(tp)){const pts=ticksBetween(price,tp,tick),pnl=unrealizedPnl({side,qty,entry:price,leverage:1},tp);parts.push('TP '+(side==='buy'?'+':'−')+pts+' poin · '+(pnl>=0?'+':'')+'$'+money(pnl))}
+    if(Number.isFinite(sl)){const pts=ticksBetween(price,sl,tick),pnl=unrealizedPnl({side,qty,entry:price,leverage:1},sl);parts.push('SL '+(side==='buy'?'−':'+')+pts+' poin · '+(pnl>=0?'+':'')+'$'+money(pnl))}
+    estEl.textContent=parts.join('  ·  ')||'Isi TP/SL untuk melihat jarak poin & estimasi $'}}
+  const bs=root.querySelector('#paperSheetBuySell');if(bs)bs.checked=buySellVisible?.()===true;
+ }
+ // Tab Jurnal & WR (mobile): statistik dari jurnal tersimpan, kosong → 0 / '–' jujur.
+ async function renderPaperJournal(){
+  const root=paperOpenSheet();if(!root)return;
+  const filter=root.querySelector('#paperJournalFilter')?.value||'all';
+  const {stats,entries}=await paper.journal(filter);
+  const stEl=root.querySelector('#paperJournalStats'),listEl=root.querySelector('#paperJournalList');
+  if(!stEl||!listEl)return;
+  stEl.innerHTML=[['Win Rate',stats.total?stats.winRate.toFixed(1)+'%':'–'],['Net PnL','$'+money(stats.net)],['Profit Factor',stats.profitFactor===Infinity?'∞':stats.total?stats.profitFactor.toFixed(2):'–'],['Total Trade',String(stats.total)],['Rata-rata RR',stats.avgRR===null?'–':stats.avgRR.toFixed(2)]].map(([k,v])=>'<div class="result-stat"><span>'+k+'</span><b>'+v+'</b></div>').join('');
+  listEl.innerHTML=entries.slice().reverse().map(e=>'<div class="journal-row"><div><strong>'+esc(marketInfo(e.symbol).symbol||e.symbol)+' '+(e.side==='buy'?'LONG':'SHORT')+'</strong><small>Entry '+esc(paper.format(e.entry,e.symbol))+' → Exit '+esc(paper.format(e.exit,e.symbol))+' · '+esc(e.reasonLabel||e.reason)+' · '+(e.session==='replay'?'Bar Replay':'Live/Paper')+'</small></div><b class="'+(e.pnl>=0?'up':'down')+'">'+signed(e.pnl)+'</b><input type="text" class="journal-note" data-journal-note="'+esc(e.id)+'" placeholder="Catatan setup..." value="'+esc(e.note||'')+'"></div>').join('')||'Belum ada trade.';
  }
  function paperSheet(){
   showChart();
   const levers=PAPER_LEVERAGES.map(l=>'<option value="'+l+'"'+(Number(paperForm.leverage)===l?' selected':'')+'>'+l+'x</option>').join('');
-  openModal('Trading simulasi','<div id="paperSheet"><div class="paper-banner">Simulasi — bukan uang sungguhan. Tanpa spread, biaya, swap atau slippage.</div><div class="paper-stats" id="paperStats"></div><div class="paper-quote" id="paperQuote"></div><div class="paper-form"><label>Qty (unit)<input id="paperFormQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0.01" value="'+esc(paperForm.qty)+'"></label><label>Leverage<select id="paperFormLev">'+levers+'</select></label><label>Stop loss<input id="paperFormSl" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.sl)+'"></label><label>Take profit<input id="paperFormTp" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.tp)+'"></label></div><div class="paper-actions"><button type="button" class="paper-sell" data-paper-side="sell">Jual / Short<small>–</small></button><button type="button" class="paper-buy" data-paper-side="buy">Beli / Long<small>–</small></button></div><div class="hub-heading">Posisi terbuka (<span id="paperOpenCount">0</span>)</div><div id="paperOpenList"></div><div class="hub-heading">Riwayat</div><div id="paperHistory"></div><button type="button" class="paper-reset" id="paperResetBtn">Reset akun ke '+money(PAPER_DEFAULT_BALANCE)+'</button><p class="settings-note">Akun simulasi disimpan di browser ini saja. Harga dari feed chart yang aktif; P&amp;L dalam mata uang quote simbol tanpa konversi.</p></div>',root=>{
-   const read=()=>{paperForm={side:paperForm.side,qty:root.querySelector('#paperFormQty').value,leverage:Number(root.querySelector('#paperFormLev').value)||1,sl:root.querySelector('#paperFormSl').value,tp:root.querySelector('#paperFormTp').value}};
-   root.oninput=read;root.onchange=read;
+  const types=[['market','Market'],['buy_limit','Buy Limit'],['sell_limit','Sell Limit'],['buy_stop','Buy Stop'],['sell_stop','Sell Stop']].map(([v,l])=>'<option value="'+v+'"'+(paperForm.type===v?' selected':'')+'>'+l+'</option>').join('');
+  openModal('Trading simulasi','<div id="paperSheet"><div class="paper-banner">Simulasi — bukan uang sungguhan. Tanpa spread, biaya, swap atau slippage.</div><div class="paper-stats" id="paperStats"></div><div class="paper-quote" id="paperQuote"></div><div class="trade-tabs" role="tablist"><button type="button" class="trade-tab active" data-paper-tab="trade" role="tab">Trading</button><button type="button" class="trade-tab" data-paper-tab="journal" role="tab">Jurnal &amp; WR</button></div><div id="paperTabTrade"><div class="paper-form"><label>Tipe order<select id="paperFormType">'+types+'</select></label><label id="paperFormPriceWrap" class="'+(paperForm.type&&paperForm.type!=='market'?'':'hidden')+'">Harga order<input id="paperFormPrice" type="number" inputmode="decimal" step="any" placeholder="Harga" value="'+esc(paperForm.price||'')+'"></label><label>Qty (unit)<input id="paperFormQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0.01" value="'+esc(paperForm.qty)+'"></label><label>Leverage<select id="paperFormLev">'+levers+'</select></label><label>Stop loss<span class="stepper"><button type="button" class="step-btn" data-step-sl="-1" title="Turun 1 tick">−</button><input id="paperFormSl" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.sl)+'"><button type="button" class="step-btn" data-step-sl="1" title="Naik 1 tick">+</button></span></label><label>Take profit<span class="stepper"><button type="button" class="step-btn" data-step-tp="-1" title="Turun 1 tick">−</button><input id="paperFormTp" type="number" inputmode="decimal" step="any" placeholder="Opsional" value="'+esc(paperForm.tp)+'"><button type="button" class="step-btn" data-step-tp="1" title="Naik 1 tick">+</button></span></label></div><div class="paper-est" id="paperFormEst"></div><div class="paper-actions"><button type="button" class="paper-sell" data-paper-side="sell">Jual / Short<small>–</small></button><button type="button" class="paper-buy" data-paper-side="buy">Beli / Long<small>–</small></button></div><div class="paper-actions"><label class="paper-toggle"><input type="checkbox" id="paperSheetBuySell" data-buysell-toggle> Tampilkan Tombol Beli/Jual</label><button type="button" class="mini-btn" id="paperCloseAllBtn">Tutup semua</button></div><div class="hub-heading">Posisi terbuka (<span id="paperOpenCount">0</span>)</div><div id="paperOpenList"></div><div class="hub-heading">Order tertunda</div><div id="paperPendingList"></div><div class="hub-heading">Riwayat</div><div id="paperHistory"></div><button type="button" class="paper-reset" id="paperResetBtn">Reset akun ke '+money(PAPER_DEFAULT_BALANCE)+'</button><p class="settings-note">Akun simulasi disimpan di browser ini saja. Harga dari feed chart yang aktif; P&amp;L dalam mata uang quote simbol tanpa konversi.</p></div><div id="paperTabJournal" class="hidden"><div class="journal-controls"><label>Sesi <select id="paperJournalFilter"><option value="all">Semua</option><option value="live">Live/Paper</option><option value="replay">Bar Replay</option></select></label></div><div class="results-grid journal-stats" id="paperJournalStats"></div><div class="journal-list" id="paperJournalList">Belum ada trade.</div></div></div>',root=>{
+   const read=()=>{paperForm={side:paperForm.side,type:root.querySelector('#paperFormType').value,price:root.querySelector('#paperFormPrice').value,qty:root.querySelector('#paperFormQty').value,leverage:Number(root.querySelector('#paperFormLev').value)||1,sl:root.querySelector('#paperFormSl').value,tp:root.querySelector('#paperFormTp').value}};
+   root.oninput=read;root.onchange=e=>{read();if(e.target.id==='paperFormType'){root.querySelector('#paperFormPriceWrap').classList.toggle('hidden',paperForm.type==='market');if(paperForm.type!=='market'&&!paperForm.price){const last=paper.priceOf(state.symbol);if(last){paperForm.price=String(last);root.querySelector('#paperFormPrice').value=paperForm.price}}}if(e.target.id==='paperJournalFilter')renderPaperJournal();if(e.target.id==='paperSheetBuySell')setBuySellVisible?.(e.target.checked);const note=e.target.closest('[data-journal-note]');if(note)paper.saveJournalNote?.(note.dataset.journalNote,note.value);paperRefresh()};
    root.onclick=e=>{
-    const side=e.target.closest('[data-paper-side]'),close=e.target.closest('[data-paper-close]');
-    if(side){read();try{paper.open({side:side.dataset.paperSide,qty:Number(paperForm.qty),leverage:paperForm.leverage,sl:paperForm.sl,tp:paperForm.tp});paperForm.sl='';paperForm.tp='';root.querySelector('#paperFormSl').value='';root.querySelector('#paperFormTp').value=''}catch(err){toast(err.message,'error')}paperRefresh();return}
+    const tab=e.target.closest('[data-paper-tab]');
+    if(tab){root.querySelectorAll('[data-paper-tab]').forEach(x=>x.classList.toggle('active',x===tab));root.querySelector('#paperTabTrade').classList.toggle('hidden',tab.dataset.paperTab!=='trade');root.querySelector('#paperTabJournal').classList.toggle('hidden',tab.dataset.paperTab!=='journal');if(tab.dataset.paperTab==='journal')renderPaperJournal();return}
+    const step=e.target.closest('[data-step-sl],[data-step-tp]');
+    if(step){read();const kind=step.dataset.stepSl!==undefined?'sl':'tp',dir=Number(step.dataset.stepSl??step.dataset.stepTp),input=root.querySelector(kind==='sl'?'#paperFormSl':'#paperFormTp'),base=Number(input.value)||paper.priceOf(state.symbol);if(!Number.isFinite(base))return;input.value=stepLevel(base,state.symbol,dir);read();paperRefresh();return}
+    const side=e.target.closest('[data-paper-side]'),close=e.target.closest('[data-paper-close]'),clear=e.target.closest('[data-paper-clear-level]'),cancel=e.target.closest('[data-paper-cancel-order]');
+    if(side){read();paperForm.side=side.dataset.paperSide;try{
+     if(paperForm.type&&paperForm.type!=='market'){const price=Number(paperForm.price);if(!Number.isFinite(price))throw Error('Isi harga order tertunda');paper.placePending({symbol:state.symbol,type:paperForm.type,qty:Number(paperForm.qty),price,sl:paperForm.sl,tp:paperForm.tp,leverage:paperForm.leverage});toast('Order '+paperForm.type.replace('_',' ')+' dibuat','success')}
+     else{paper.open({side:side.dataset.paperSide,qty:Number(paperForm.qty),leverage:paperForm.leverage,sl:paperForm.sl,tp:paperForm.tp});paperForm.sl='';paperForm.tp='';root.querySelector('#paperFormSl').value='';root.querySelector('#paperFormTp').value=''}
+    }catch(err){toast(err.message,'error')}paperRefresh();return}
     if(close){paper.close(close.dataset.paperClose);paperRefresh();return}
+    if(clear){const [id,kind]=clear.dataset.paperClearLevel.split(':');try{paper.modifyLevels(id,{[kind]:null})}catch(err){toast(err.message,'error')}paperRefresh();return}
+    if(cancel){paper.cancelOrder(cancel.dataset.paperCancelOrder);paperRefresh();return}
+    if(e.target.closest('#paperCloseAllBtn')){const closed=paper.closeAll();toast(closed.length?('Tutup semua: '+closed.length+' posisi ditutup'):'Tidak ada posisi','success');paperRefresh();return}
     if(e.target.closest('#paperResetBtn')){if(confirm('Reset akun simulasi? Semua posisi dan riwayat simulasi dihapus.')){paper.reset();paperRefresh()}}
    };
    paperRefresh();

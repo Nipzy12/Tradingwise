@@ -218,6 +218,10 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   orderWatchlist:order,favoriteCatalog,drawingToolsModal,timeframesModal,chartSettingsModal,watchlistSettings,favoritesModal,
   setLayout,importPrefs,exportPrefs:()=>normalizeUiPreferences(prefs),
   setDrawingFavoritesVisible(value){prefs.showDrawingFavorites=Boolean(value);save();render()},
+  // Trading → Kontrol trading: satu preferensi untuk saklar "Tampilkan Tombol Beli/Jual"
+  // di Chart Settings, Panel Trading, dan menu ••• (Pusat Analisa).
+  setTradingControls(value){prefs.chartSettings=normalizeChartSettings({...prefs.chartSettings,trading:{...prefs.chartSettings.trading,controls:value==='buysell'?'buysell':'hidden'}});save();apply()},
+  isBuySellVisible(){return prefs.chartSettings?.trading?.controls==='buysell'},
   // Old flat keys (grid, priceScale …) still work, e.g. the mobile A/L scale buttons.
   setChartPreference(key,value){if(key in prefs.settings){prefs.chartSettings=applyLegacyKey(prefs.chartSettings,key,value);save();apply()}},
   get chartSettings(){return prefs.chartSettings},

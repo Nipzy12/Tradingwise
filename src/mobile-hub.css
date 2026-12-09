@@ -51,3 +51,8 @@
  .paper-row button{border:1px solid var(--mobile-line);border-radius:7px;padding:7px 10px;font-size:12px;min-height:36px}
  .paper-reset{width:100%;margin:16px 0 4px;min-height:42px;border:1px solid var(--mobile-line);border-radius:9px;color:var(--mobile-sub);font-size:13px}
 }
+
+/* Tahap 3: saklar widget Beli/Jual di Pusat Analisa */
+.hub-toggle{display:flex;align-items:center;gap:8px;padding:10px 4px;color:var(--tw-text,#d1d4dc);font-size:13px;cursor:pointer}
+.hub-toggle input{width:16px;height:16px}
+.hub-toggle small{color:var(--tw-muted,#787b86);font-size:11px;margin-left:auto}

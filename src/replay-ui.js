@@ -3,7 +3,8 @@
 // State that matters across timeframes is ONE cursor in UTC seconds (session.cursor = exclusive end of the revealed
 // period, see src/replay-model.js). The live data socket stays open during replay; app.js only routes live bars to
 // the live paper account / alerts while state.replay is on.
-import {REPLAY_SPEEDS,normalizeSpeed,stepDelay,sliceAt,nextCursor,cursorForIndex,cursorForTime,randomIndex,segmentsBetween,intrabarTf,mergeByTime,revealCount} from './replay-model.js';
+import {REPLAY_SPEEDS,normalizeSpeed,stepDelay,sliceAt,nextCursor,cursorForIndex,cursorForTime,randomIndex,segmentsBetween,intrabarTf,mergeByTime,revealCount,cursorAfterStep,stepSecondsFor,normalizeStepInterval,STEP_INTERVALS} from './replay-model.js';
+import {journalEntryFromTrade} from './trading-journal.js';
 import {contractSpec,pnlUsd,createReplayAccount,normalizeReplayAccount,placeMarket,placePending,cancelOrder,closeAt,modifyLevels,processSegments,flatten,floatingPnl,replayStats,resetReplayAccount,bidAsk,pendingTypeFor,replayPnlText,replayToastAllowed,ORDER_LABELS,REPLAY_DEFAULT_BALANCE} from './replay-trading.js';
 import {isStreamTf,isSyntheticTf,tfSeconds,shortLabel} from './timeframes.js';
 import {currentChartSettings,getChartTimezone,getTradingDisplayPrefs} from './chart-settings-store.js';
@@ -19,7 +20,7 @@ const signed=v=>(v>0?'+':'')+money(v);
 const icon=id=>'<svg aria-hidden="true"><use href="#i-'+id+'"/></svg>';
 const narrow=()=>matchMedia('(max-width:760px)').matches;
 
-function loadStore(){try{const raw=JSON.parse(localStorage.getItem(STORE)||'null')||{};return {account:normalizeReplayAccount(raw.account),ui:{showTrading:raw.ui?.showTrading!==false,speed:normalizeSpeed(raw.ui?.speed),pos:raw.ui?.pos||null,collapsed:!!raw.ui?.collapsed,pendingOpen:!!raw.ui?.pendingOpen}}}catch{return {account:createReplayAccount(),ui:{showTrading:true,speed:1,pos:null,collapsed:false,pendingOpen:false}}}}
+function loadStore(){try{const raw=JSON.parse(localStorage.getItem(STORE)||'null')||{};return {account:normalizeReplayAccount(raw.account),ui:{showTrading:raw.ui?.showTrading!==false,speed:normalizeSpeed(raw.ui?.speed),pos:raw.ui?.pos||null,collapsed:!!raw.ui?.collapsed,pendingOpen:!!raw.ui?.pendingOpen,stepInterval:normalizeStepInterval(raw.ui?.stepInterval,'1m'),stepChosen:!!raw.ui?.stepInterval,lastStartMode:['bar','date','first','random'].includes(raw.ui?.lastStartMode)?raw.ui?.lastStartMode:'bar'}}}catch{return {account:createReplayAccount(),ui:{showTrading:true,speed:1,pos:null,collapsed:false,pendingOpen:false,stepInterval:'1m',stepChosen:false,lastStartMode:'bar'}}}}
 
 export function mountReplay(d){
  // d: {state, chart, stage, area, button, toast, setPanel, applyIndicators, renderDetails, renderHeader, loadMarket,
@@ -40,11 +41,11 @@ export function mountReplay(d){
  // ---------- DOM ----------
  const menu=document.createElement('div');menu.id='replayMenu';menu.className='replay-menu hidden';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Mulai Bar Replay');
  menu.innerHTML='<div class="replay-menu-head"><b>Bar Replay</b><button type="button" class="replay-x" data-replay-menu-close aria-label="Tutup">'+icon('close')+'</button></div>'+
-  '<button type="button" role="menuitem" data-replay-start="bar">'+icon('vertical')+'<span>Pilih bar</span></button>'+
-  '<button type="button" role="menuitem" data-replay-start="date">'+icon('calendar')+'<span>Pilih tanggal...</span></button>'+
+  '<button type="button" role="menuitemradio" aria-checked="false" data-replay-start="bar">'+icon('vertical')+'<span>Pilih bar</span></button>'+
+  '<button type="button" role="menuitemradio" aria-checked="false" data-replay-start="date">'+icon('calendar')+'<span>Pilih tanggal...</span></button>'+
   '<div class="replay-date hidden" id="replayDateRow"><input type="datetime-local" id="replayDate" aria-label="Tanggal dan jam mulai (zona waktu chart)"><button type="button" class="replay-go" id="replayDateGo">Mulai</button><small id="replayDateTz">Zona waktu chart</small></div>'+
-  '<button type="button" role="menuitem" data-replay-start="first">'+icon('undo')+'<span>Pilih tanggal pertama yang tersedia</span></button>'+
-  '<button type="button" role="menuitem" data-replay-start="random">'+icon('sparkle')+'<span>Bar acak</span></button>'+
+  '<button type="button" role="menuitemradio" aria-checked="false" data-replay-start="first">'+icon('undo')+'<span>Pilih tanggal pertama yang tersedia</span></button>'+
+  '<button type="button" role="menuitemradio" aria-checked="false" data-replay-start="random">'+icon('sparkle')+'<span>Bar acak</span></button>'+
   '<label class="replay-check"><input type="checkbox" id="replayShowTrading"> <span>Tampilkan tombol trading</span></label>'+
   '<button type="button" class="replay-exit-item hidden" data-replay-start="exit">'+icon('close')+'<span>Keluar dari replay</span></button>';
  document.body.appendChild(menu);
@@ -59,18 +60,23 @@ export function mountReplay(d){
  const bar=document.createElement('div');bar.id='replayBar';bar.className='replay-bar hidden';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Kontrol Bar Replay');
  bar.innerHTML='<button type="button" id="replayReselect" class="rb-btn rb-wide" title="Pilih Bar Ulang">'+icon('vertical')+'<span class="rb-txt">Pilih Bar Ulang</span></button>'+
   '<button type="button" id="replayPlay" class="rb-btn" title="Play" aria-label="Play">'+icon('play')+'</button>'+
-  '<button type="button" id="replayForward" class="rb-btn" title="Maju 1 Bar (Shift+→)" aria-label="Maju 1 Bar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l7 5-7 5z" fill="currentColor"/><rect x="11" y="3" width="2" height="10" fill="currentColor"/></svg></button>'+
+  '<button type="button" id="replayForward" class="rb-btn" title="Maju (Shift+→)" aria-label="Maju 1 langkah"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l7 5-7 5z" fill="currentColor"/><rect x="11" y="3" width="2" height="10" fill="currentColor"/></svg></button>'+
   '<select id="replaySpeed" class="rb-speed" title="Kecepatan (1x = 1 bar/detik)" aria-label="Kecepatan replay">'+REPLAY_SPEEDS.map(s=>'<option value="'+s+'">'+s+'x</option>').join('')+'</select>'+
+  '<select id="replayStepInterval" class="rb-speed" title="Interval langkah: seberapa jauh 1 kali Maju" aria-label="Interval langkah">'+STEP_INTERVALS.map(s=>'<option value="'+s+'">'+s+'</option>').join('')+'</select>'+
   '<span id="replayTf" class="rb-tf" title="Timeframe aktif"></span><span id="replayClock" class="rb-clock" title="Posisi replay (akhir bar terakhir yang terbuka)"></span>'+
+  '<button type="button" id="replayJump" class="rb-btn" title="Lompat ke Real-Time (ujung data)" aria-label="Lompat ke Real-Time">⏭</button>'+
+  '<button type="button" id="replayGear" class="rb-btn" title="Pengaturan Bar Replay" aria-label="Pengaturan Bar Replay">'+icon('settings')+'</button>'+
   '<button type="button" id="replayTradeToggle" class="rb-btn" title="Panel trading replay" aria-label="Panel trading replay">$</button>'+
   '<button type="button" id="replayExit" class="rb-btn rb-exit" title="Keluar dari replay" aria-label="Keluar dari replay">'+icon('close')+'</button>';
  (d.area||stage).appendChild(bar);
  const speedSel=bar.querySelector('#replaySpeed');speedSel.value=String(ui.speed);
+ const stepSel=bar.querySelector('#replayStepInterval');stepSel.value=ui.stepInterval;
 
  const panel=document.createElement('div');panel.id='replayTrade';panel.className='replay-trade hidden';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Replay trading');
  panel.innerHTML='<div class="rt-head" id="replayTradeHead">'+icon('grip')+'<b>Replay Trading</b><span class="rt-bal" id="replayBal"></span><button type="button" class="replay-x" id="replayTradeMin" aria-label="Ciutkan">'+icon('chevron')+'</button><button type="button" class="replay-x" id="replayTradeClose" aria-label="Sembunyikan panel">'+icon('close')+'</button></div>'+
   '<div class="rt-body"><div class="rt-row rt-main"><button type="button" class="rt-sell" id="replaySell"><span>SELL</span><b id="replayBid">–</b></button><label class="rt-lot"><span>Lot</span><input type="number" id="replayLot" min="0.01" max="1000" step="0.01" value="0.01" inputmode="decimal"></label><button type="button" class="rt-buy" id="replayBuy"><span>BUY</span><b id="replayAsk">–</b></button></div>'+
   '<div class="rt-row rt-levels"><label>TP <input type="number" id="replayTp" step="any" placeholder="opsional" inputmode="decimal"></label><label>SL <input type="number" id="replaySl" step="any" placeholder="opsional" inputmode="decimal"></label></div>'+
+  '<button type="button" class="rt-flatten" id="replayFlatten" title="Tutup semua posisi replay di simbol ini (dan batalkan order tertundanya)">Ratakan</button>'+
   '<button type="button" class="rt-toggle" id="replayPendingToggle" aria-expanded="false">Order tertunda '+icon('chevron')+'</button>'+
   '<div class="rt-pending hidden" id="replayPendingBox"><div class="rt-row"><select id="replayOrderType" aria-label="Tipe order">'+Object.entries(ORDER_LABELS).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><input type="number" id="replayOrderPrice" step="any" placeholder="Harga" aria-label="Harga order" inputmode="decimal"></div>'+
   '<div class="rt-row"><button type="button" class="rt-place" id="replayPlace">Pasang order</button><button type="button" class="rt-click" id="replayClickBuy" title="Klik di chart untuk menaruh order Buy (Limit di bawah harga, Stop di atas)">Klik chart: Buy</button><button type="button" class="rt-click" id="replayClickSell" title="Klik di chart untuk menaruh order Sell (Limit di atas harga, Stop di bawah)">Sell</button></div></div>'+
@@ -85,6 +91,9 @@ export function mountReplay(d){
  const toast=(m,t,ms)=>d.toast(m,t,ms);
  // Trading notifications honour Chart Settings → Trading → "Hanya tampilkan notifikasi penolakan".
  const tradeToast=(m,t,ms)=>{if(replayToastAllowed(getTradingDisplayPrefs(),t))d.toast(m,t,ms)};
+ // Setiap trade replay yang selesai dicatat ke Jurnal (IndexedDB, sesi 'replay').
+ // id entri deterministik (sesi:id posisi:waktu tutup) sehingga penulisan ulang tidak menduplikasi.
+ function journalTrades(trades){for(const t of trades||[]){try{const e=journalEntryFromTrade(t,'replay');if(e)void hybridStorage().saveJournal(e)}catch{}}}
  // One-tap trading off → confirm each order (same rule as live paper trading).
  const confirmOrder=text=>getTradingDisplayPrefs().oneTap||window.confirm('Konfirmasi order replay '+text+'?');
  const spec=()=>contractSpec(state.symbol,d.sym());
@@ -118,6 +127,7 @@ export function mountReplay(d){
   menu.querySelector('#replayDateRow').classList.add('hidden');
   menu.querySelector('.replay-exit-item').classList.toggle('hidden',!session);
   menu.querySelector('[data-replay-start="bar"]').disabled=!chart.isLW||!chart.timeBased;
+  for(const b of menu.querySelectorAll('[data-replay-start]')){if(b.dataset.replayStart!=='exit')b.setAttribute('aria-checked',String(b.dataset.replayStart===ui.lastStartMode))}
   menu.classList.remove('hidden');placeMenu();
  }
  const closeMenu=()=>menu.classList.add('hidden');
@@ -127,7 +137,7 @@ export function mountReplay(d){
   const b=e.target.closest('[data-replay-start]');if(!b)return;const kind=b.dataset.replayStart;
   if(kind==='exit'){closeMenu();return exit()}
   if(kind==='date'){const row=menu.querySelector('#replayDateRow');row.classList.remove('hidden');menu.querySelector('#replayDateTz').textContent='Zona waktu chart: '+getChartTimezone();const inp=menu.querySelector('#replayDate');const full=fullData();if(!inp.value&&full.length)inp.value=toLocalInput(session?session.cursor:full[Math.max(0,full.length-100)].time);inp.focus();return}
-  closeMenu();
+  ui.lastStartMode=kind;save();closeMenu();
   if(kind==='bar')return startSelect();
   const full=fullData();
   if(kind==='first')return begin(cursorForIndex(full,state.tf,0),{note:'Mulai dari bar pertama yang dimuat ('+fmtTime(full[0].time)+'). Geser chart ke kiri sebelum replay untuk memuat riwayat lebih lama.'});
@@ -216,6 +226,9 @@ export function mountReplay(d){
  }
  function updateBar(){
   if(!session)return;bar.dataset.cursor=String(session.cursor);bar.dataset.tf=state.tf;bar.querySelector('#replayTf').textContent=shortLabel(state.tf);
+  // Interval langkah mengikuti timeframe bila pengguna belum memilih sendiri.
+  if(!ui.stepChosen){const d=normalizeStepInterval(state.tf,'1m');if(d!==ui.stepInterval){ui.stepInterval=d;save()}}
+  stepSel.value=ui.stepInterval;
   bar.querySelector('#replayClock').textContent=fmtTime(session.cursor,narrow());
   bar.querySelector('#replayClock').title='Posisi replay: '+new Date(session.cursor*1000).toISOString().replace('T',' ').slice(0,16)+' UTC (akhir bar terakhir yang terbuka)';
   const playBtn=bar.querySelector('#replayPlay');playBtn.innerHTML=icon(timer?'pause':'play');playBtn.title=playBtn.ariaLabel=timer?'Pause':'Play';
@@ -224,7 +237,9 @@ export function mountReplay(d){
  }
  function step(){
   if(!session||busy)return false;const tf=state.tf,full=session.full[tf]||[];
-  const next=nextCursor(full,tf,session.cursor);
+  // Satu langkah = interval langkah yang dipilih (1m/5m/15m/1h) pada cursor epoch global;
+  // cursorAfterStep jatuh kembali ke 1 bar bila interval lebih kecil dari lebar bar.
+  const next=cursorAfterStep(full,tf,session.cursor,stepSecondsFor(ui.stepInterval));
   if(next===null){pause();toast('Akhir data replay · tekan X untuk kembali ke chart live');return false}
   const prev=session.cursor;session.cursor=next;session.blind=false;
   render();
@@ -234,7 +249,15 @@ export function mountReplay(d){
  }
  function play(){if(!session)return;if(timer)return pause();const tick=()=>{timer=0;if(step()){timer=setTimeout(tick,stepDelay(ui.speed))}updateBar()};timer=setTimeout(tick,0);updateBar()}
  function pause(){if(timer){clearTimeout(timer);timer=0}updateBar()}
- function finishTrades(reason){const m=mid();if(!session||!Number.isFinite(m))return;const r=flatten(acc,session.symbol,m,{reason,time:session.cursor});if(r.closed.length||r.cancelled.length){save();toast('Replay: '+r.closed.length+' posisi ditutup, '+r.cancelled.length+' order dibatalkan','',4000)}renderStats()}
+ // ⏭ Lompat ke Real-Time: kursor ke ujung data yang dimuat (tetap di mode replay, dijeda).
+ // Berbeda dengan ✕ Keluar yang mengakhiri replay dan kembali ke chart live.
+ function jumpToLive(){
+  if(!session)return;pause();const full=session.full[state.tf]||[];if(!full.length)return;
+  const last=cursorForIndex(full,state.tf,full.length-1);
+  if(last!==null&&last!==session.cursor){session.cursor=last;render()}
+  toast('Sudah di ujung data (real-time) · tekan ✕ untuk keluar dari replay','',3500);
+ }
+ function finishTrades(reason){const m=mid();if(!session||!Number.isFinite(m))return;const r=flatten(acc,session.symbol,m,{reason,time:session.cursor});if(r.closed.length||r.cancelled.length){journalTrades(r.closed);save();toast('Replay: '+r.closed.length+' posisi ditutup, '+r.cancelled.length+' order dibatalkan','',4000)}renderStats()}
  function endSession(reason='exit'){
   pause();cancelSelect();stopPlacing();finishTrades(reason);session=null;state.replay=false;
   document.body.classList.remove('replay-on');bar.classList.add('hidden');panel.classList.add('hidden');lines.innerHTML='';d.button?.classList.remove('active');renderStats();
@@ -267,7 +290,7 @@ export function mountReplay(d){
  function runTrading(segments){
   if(!segments.length)return;const ev=processSegments(acc,session.symbol,segments);
   for(const e of ev){if(e.kind==='fill')tradeToast(ORDER_LABELS[e.order.type]+' terisi @ '+fp(e.position.entry),'success',2500);else tradeToast((e.kind==='tp'?'TP':'SL')+' tercapai · '+signed(e.trade.pnl),e.trade.pnl>=0?'success':'error',3000)}
-  if(ev.length){save();renderStats()}renderPanel();renderLines();
+  if(ev.length){journalTrades(ev.filter(e=>e.trade).map(e=>e.trade));save();renderStats()}renderPanel();renderLines();
  }
  const num=id=>{const v=panel.querySelector(id).value.trim();return v===''?null:Number(v)};
  function market(side){
@@ -317,6 +340,12 @@ export function mountReplay(d){
  panel.querySelector('#replayBuy').addEventListener('click',()=>market('buy'));
  panel.querySelector('#replayTradeMin').addEventListener('click',()=>{ui.collapsed=!ui.collapsed;panel.classList.toggle('collapsed',ui.collapsed);save();positionPanel()});
  panel.querySelector('#replayTradeClose').addEventListener('click',()=>{ui.showTrading=false;save();syncPanel()});
+ panel.querySelector('#replayFlatten').addEventListener('click',()=>{
+  if(!session)return;const m=mid();if(!Number.isFinite(m))return toast('Harga replay belum tersedia','error');
+  const r=flatten(acc,session.symbol,m,{reason:'manual',time:session.cursor});
+  if(!r.closed.length&&!r.cancelled.length)return toast('Tidak ada posisi/order replay di simbol ini','');
+  journalTrades(r.closed);save();tradeToast('Ratakan: '+r.closed.length+' posisi ditutup'+(r.cancelled.length?' · '+r.cancelled.length+' order dibatalkan':''),'success',3000);renderAll();
+ });
  const pendBox=panel.querySelector('#replayPendingBox'),pendToggle=panel.querySelector('#replayPendingToggle');
  const setPend=open=>{ui.pendingOpen=open;pendBox.classList.toggle('hidden',!open);pendToggle.setAttribute('aria-expanded',String(open));pendToggle.classList.toggle('open',open)};setPend(ui.pendingOpen);
  pendToggle.addEventListener('click',()=>{setPend(!ui.pendingOpen);save();positionPanel()});
@@ -366,10 +395,10 @@ export function mountReplay(d){
   // Trading → "Tombol balikkan posisi": close at the current price and open the opposite side with the same lots / no TP-SL.
   if(rev){const it=items[Number(rev.dataset.rlRev)];const p=it&&acc.positions.find(q=>q.id===it.id);if(!p)return;const side=p.side==='buy'?'sell':'buy';
    if(!confirmOrder('balikkan '+(p.side==='buy'?'BUY':'SELL')+' '+p.lots+' lot → '+side.toUpperCase()))return;
-   const h=closeAt(acc,p.id,mid(),{time:session.cursor});try{placeMarket(acc,{symbol:session.symbol,spec:p.spec,side,lots:p.lots,mid:mid(),tp:null,sl:null,time:session.cursor});tradeToast('Posisi dibalik'+(h?' · '+signed(h.pnl):''),'success',2500)}catch(err){toast(err.message,'error')}
+   const h=closeAt(acc,p.id,mid(),{time:session.cursor});if(h)journalTrades([h]);try{placeMarket(acc,{symbol:session.symbol,spec:p.spec,side,lots:p.lots,mid:mid(),tp:null,sl:null,time:session.cursor});tradeToast('Posisi dibalik'+(h?' · '+signed(h.pnl):''),'success',2500)}catch(err){toast(err.message,'error')}
    save();renderAll();return}
   if(x){const it=items[Number(x.dataset.rlX)];if(!it)return;
-   if(it.kind==='entry'){const h=closeAt(acc,it.id,mid(),{time:session.cursor});if(h)tradeToast('Posisi ditutup · '+signed(h.pnl),h.pnl>=0?'success':'info',2500)}
+   if(it.kind==='entry'){const h=closeAt(acc,it.id,mid(),{time:session.cursor});if(h){journalTrades([h]);tradeToast('Posisi ditutup · '+signed(h.pnl),h.pnl>=0?'success':'info',2500)}}
    else if(it.kind==='pending'){cancelOrder(acc,it.id);tradeToast('Order dibatalkan','',2000)}
    else {try{modifyLevels(acc,it.id,{[it.kind]:null},mid())}catch(err){toast(err.message,'error')}}
    save();renderAll();return}
@@ -412,6 +441,9 @@ export function mountReplay(d){
  bar.querySelector('#replayPlay').addEventListener('click',play);
  bar.querySelector('#replayForward').addEventListener('click',()=>{pause();step()});
  speedSel.addEventListener('change',()=>{ui.speed=normalizeSpeed(speedSel.value);save();if(timer){pause();play()}});
+ stepSel.addEventListener('change',()=>{ui.stepInterval=normalizeStepInterval(stepSel.value,'1m');ui.stepChosen=true;save();updateBar()});
+ bar.querySelector('#replayJump').addEventListener('click',jumpToLive);
+ bar.querySelector('#replayGear').addEventListener('click',toggleMenu);
  bar.querySelector('#replayTradeToggle').addEventListener('click',()=>{ui.showTrading=!ui.showTrading;save();syncPanel()});
  bar.querySelector('#replayExit').addEventListener('click',exit);
  addEventListener('resize',()=>{if(!panel.classList.contains('hidden'))positionPanel();if(!menu.classList.contains('hidden'))placeMenu()});
