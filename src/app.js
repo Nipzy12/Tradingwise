@@ -5,7 +5,7 @@ import {mountMobileUI, isMobileLayout} from './mobile-ui.js';
 await window.lwcReady;
 import {MARKETS,marketInfo,defaultWatchlist,displayNum,getCandles,subscribeMarket,fetchTickers,searchSymbols,storeMarketInfo,hydrateMarketInfo,legacyId,tickToCandle} from './market.js';
 import {ema as emaSeries} from './indicators.js';
-import {migrateIndicatorState,catalogList,getDefinition,newInstance,instanceFromLegacy,enabledIds,findByAnyId,applyLegendAction,runInstance,chartModel,scriptSchema,legendLabel,substituteDefaults,makeCustomScript,LEGACY_IDS,MAX_INSTANCES,MAX_CUSTOM} from './indicator-registry.js';
+import {sndOptionsFromIndicators,migrateIndicatorState,catalogList,getDefinition,newInstance,instanceFromLegacy,enabledIds,findByAnyId,applyLegendAction,runInstance,chartModel,scriptSchema,legendLabel,substituteDefaults,makeCustomScript,LEGACY_IDS,MAX_INSTANCES,MAX_CUSTOM} from './indicator-registry.js';
 import {runScript} from './script-engine.js';
 import {mountIndicatorUI} from './indicator-ui.js';
 import {ChartEngine} from './chart.js';
@@ -128,7 +128,7 @@ const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,
   updateSettings(patch){signalSettings=normalizeSignalSettings({...signalSettings,...patch});saveSignalSettings();lastEngineBarTime=0;applyIndicators();void seedSignalsNow();return signalSettings},
   seed:()=>seedSignalsNow({force:true}),
   history:()=>refreshSignalHistory(),
-  backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});return {...r,badge:wrBadge(r)}},
+  backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()});return {...r,badge:wrBadge(r)}},
   // Riwayat: tap = focus the chart on that signal; "Tampilkan Snapshot" = pin it on the active chart overlay.
   focus:row=>focusSignal(row,{pin:false}),
   enterSnapshot:row=>focusSignal(row,{pin:true}),
@@ -175,7 +175,7 @@ let signalSettings=loadSignalSettings();
 function saveSignalSettings(){try{localStorage.setItem(SIGNAL_SETTINGS_KEY,JSON.stringify(signalSettings))}catch{}}
 const layoutStore=createLayoutStore(localStorage);
 const SIGNAL_LABEL=Object.fromEntries(SIGNAL_METHODS.map(m=>[m.id,m.label]));
-const signalOverlay=new SignalOverlay(chart,$('signalOverlay'),{format:v=>displayNum(v,state.symbol),methodLabel:id=>SIGNAL_LABEL[id]||id,isVisible:()=>signalOverlayAllowed()});
+const signalOverlay=new SignalOverlay(chart,$('signalOverlay'),{format:v=>displayNum(v,state.symbol),methodLabel:id=>SIGNAL_LABEL[id]||id,isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 let signalHistory=[];
 let signalSeen=new Set();
 let lastEngineBarTime=0;
@@ -201,7 +201,9 @@ async function updateSignalOutcomes(closed){
   const out=evaluateOutcome(row,closed);
   if(out.status==='open')continue;
   try{await hybrid.saveSignal({...row,status:out.status,outcomeAt:Date.now(),outcomeBar:out.bar,outcomeTime:out.time})}catch{}
-  if(signalOverlay.signal?.id===row.id)signalOverlay.setSignal({...signalOverlay.signal,status:out.status,outcomeTime:out.time});
+  // Auto-drawn signal that just hit TP/SL/Invalid → off the chart (only Aktif signals are auto-drawn);
+  // a signal the user tapped in Riwayat / pinned stays and shows its outcome.
+  if(signalOverlay.signal?.id===row.id){if(overlayUserChosen||pinnedSignal?.id===row.id)signalOverlay.setSignal({...signalOverlay.signal,status:out.status,outcomeTime:out.time});else signalOverlay.clear()}
  }
  await refreshSignalHistory();
 }
@@ -211,7 +213,7 @@ async function runSignalEngineNow(){
  if(lastClosed.time===lastEngineBarTime){signalOverlay.render();return}
  lastEngineBarTime=lastClosed.time;
  await updateSignalOutcomes(closed);
- const ctx={symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings};
+ const ctx={symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()};
  const result=runSignalEngine(state.candles,{...signalSettings,...ctx},ctx);
  // runSignalEngine mengembalikan array (dulu dibaca sebagai result.signals → crash). Hanya sinyal pada
  // 2 candle tertutup terakhir yang dianggap baru (popup + simpan); sinyal historis cukup ditandai terlihat.
@@ -221,34 +223,37 @@ async function runSignalEngineNow(){
   if(signalSeen.has(sig.id))continue;signalSeen.add(sig.id);
   if(!(sig.bar>=freshFrom))continue;
   sig.symbol=sig.symbol||state.symbol;sig.tf=sig.tf||state.tf;
-  const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings});
+  const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()});
   sig.backtest={wr:back.winRate,total:back.total,wins:back.wins,rr:signalSettings.rr,lowSample:back.total<10};
   try{await hybrid.saveSignal({id:sig.id,symbol:sig.symbol,tf:sig.tf,time:sig.time,engine:'signal',side:sig.side,method:sig.method,entry:sig.entry,sl:sig.sl,tp:sig.tp,invalid:sig.invalid,bar:sig.bar,reason:sig.reason,backtest:sig.backtest,status:'open',snapshot:false})}catch{}
   refreshSignalHistory();showSignalPopup(sig);
-  if(!pinnedSignal&&anySignalMethodOn())signalOverlay.setSignal({...sig,status:'open'});
+  if(!pinnedSignal&&anySignalMethodOn()){overlayUserChosen=false;signalOverlay.setSignal({...sig,status:'open'})}
  }
  signalOverlay.render();
 }
 // ---- signalOverlayLayer: signals drawn straight on the active chart (no separate layout) ----
+// S&D zones for the Signal Engine come from the S&D indicator's own options (single source of truth).
+function sndOpts(){return sndOptionsFromIndicators(state.indicators,state.customScripts)}
+let overlayUserChosen=false; // true when the overlay shows a signal the user tapped/pinned (may be Hit TP/SL)
 function anySignalMethodOn(){return Object.values(signalSettings.methods).some(Boolean)}
 function signalOverlayAllowed(){return isTimeBased(state.type)&&!isSyntheticTf(state.tf)}
 // Seed RIWAYAT SINYAL from the loaded candles when a method turns ON or the symbol/TF changes while ON.
 async function seedSignalsNow({force=false}={}){
  if(!anySignalMethodOn()){signalOverlay.clear();lastSeedKey='';return []}
  if(state.loading||!state.candles.length||!signalOverlayAllowed())return [];
- const key=seedKey({symbol:state.symbol,tf:state.tf,settings:signalSettings});
+ const key=seedKey({symbol:state.symbol,tf:state.tf,settings:signalSettings,snd:sndOpts()});
  if(!force&&key===lastSeedKey)return [];
  lastSeedKey=key;const run=++seedRun,symbol=state.symbol,tf=state.tf;
  await new Promise(r=>setTimeout(r,0)); // let the UI paint first
  if(run!==seedRun||symbol!==state.symbol||tf!==state.tf)return [];
- const ctx={symbol,tf,smcSettings:state.smcSettings};
+ const ctx={symbol,tf,smcSettings:state.smcSettings,snd:sndOpts()};
  let seeded=[];try{seeded=seedRecentSignals(state.candles,signalSettings,ctx)}catch(e){console.warn('Signal seed:',e.message);return []}
  const stored=await refreshSignalHistory();
  for(const row of seedWrites(seeded.map(s=>({id:s.id,symbol,tf,time:s.time,engine:'signal',side:s.side,method:s.method,methods:s.methods,entry:s.entry,sl:s.sl,tp:s.tp,invalid:s.invalid,bar:s.bar,reason:s.reason,status:s.status,outcomeBar:s.outcomeBar,outcomeTime:s.outcomeTime,seeded:true,snapshot:false})),stored)){try{await hybrid.saveSignal(row)}catch{}}
  for(const s of seeded)signalSeen.add(s.id);
  await refreshSignalHistory();
  if(run!==seedRun)return seeded;
- if(!pinnedSignal||pinnedSignal.symbol!==symbol||pinnedSignal.tf!==tf){const pick=pickOverlaySignal(seeded);signalOverlay.setSignal(pick?{...pick,symbol,tf}:null)}
+ if(!pinnedSignal||pinnedSignal.symbol!==symbol||pinnedSignal.tf!==tf){const pick=pickOverlaySignal(seeded);overlayUserChosen=false;signalOverlay.setSignal(pick?{...pick,symbol,tf}:null)}
  window.dispatchEvent(new CustomEvent('tw:signals-seeded',{detail:{count:seeded.length}}));
  return seeded;
 }
@@ -257,6 +262,7 @@ async function seedSignalsNow({force=false}={}){
 function focusSignal(row,{pin=false}={}){
  if(!row)return;
  if(pin)pinnedSignal=row;
+ overlayUserChosen=true;
  const sameSymbol=!row.symbol||row.symbol===state.symbol,sameTf=!row.tf||row.tf===state.tf;
  signalOverlay.setSignal(row);
  if(!sameSymbol||!sameTf){pendingSnapshotScroll={time:row.time};if(!sameSymbol)updateSymbol(row.symbol);if(!sameTf)updateTF(row.tf);return}

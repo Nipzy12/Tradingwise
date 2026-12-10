@@ -2,6 +2,7 @@
 // zones, auto trendlines, standard pivot points and a compact Smart Money Concepts pass (BOS / CHoCH / order block / FVG).
 // Inputs are candle arrays; outputs are plain objects drawn by plotzigzag / plotlevels / plotzones / plottrend / plotsmc.
 import {atr,pivotIndexes} from './ta.js';
+import {detectSnDZones} from './snd-zones.js';
 const ok=Number.isFinite;
 const col=(cs,k)=>Float64Array.from(cs,c=>c[k]);
 // ZigZag: a new swing needs a reversal of at least `deviation` % and `depth` bars since the previous pivot.
@@ -36,25 +37,10 @@ export function srlevels(cs,left=5,right=5,tol=.5,minTouches=2,maxLevels=6,lookb
  for(const l of [...above.slice(half),...below.slice(half)].sort((x,y)=>dist(x)-dist(y)))if(pick.length<max)pick.push(l);
  out.levels=pick.slice(0,max).sort((x,y)=>y.price-x.price);return out;
 }
-// Supply & demand: a base of 1..maxBase small-body candles (body < baseAtr × ATR) between a strong leg-in and a strong
-// leg-out (body > legAtr × ATR). Rally-Base-Drop / Drop-Base-Drop = supply; Drop-Base-Rally / Rally-Base-Rally = demand.
-// A zone is mitigated once price closes through it (low below demand bottom / high above supply top).
+// Supply & demand zones: thin wrapper over the shared single-source-of-truth detector in snd-zones.js
+// (the Signal Engine's "Supply & Demand Retest" uses the very same function, so zones never differ).
 export function sdzones(cs,maxBase=3,baseAtr=.5,legAtr=1,showContinuation=true,maxZones=8){
- const n=cs.length,out={kind:'zones',zones:[]};if(n<20)return out;
- const a=atr(col(cs,'high'),col(cs,'low'),col(cs,'close'),14),body=c=>Math.abs(c.close-c.open),dirOf=c=>c.close>c.open?1:c.close<c.open?-1:0;
- const zones=[];
- for(let e=2;e<n;e++){const leg=cs[e];if(!ok(a[e])||body(leg)<legAtr*a[e])continue;
-  for(let b=1;b<=maxBase;b++){const s=e-b;if(s-1<0)break;let small=true;for(let k=s;k<e;k++)if(!ok(a[k])||body(cs[k])>=baseAtr*a[k]){small=false;break}
-   if(!small)break;const legIn=cs[s-1];if(!ok(a[s-1])||body(legIn)<legAtr*a[s-1]*.8)continue;
-   const inDir=dirOf(legIn),outDir=dirOf(leg);if(!inDir||!outDir)continue;
-   const isSupply=outDir===-1,pattern=(inDir===1?'R':'D')+'B'+(outDir===1?'R':'D');if(!showContinuation&&inDir===outDir)continue;
-   let top=-Infinity,bottom=Infinity;for(let k=s;k<e;k++){top=Math.max(top,cs[k].high);bottom=Math.min(bottom,cs[k].low)}
-   zones.push({left:s,top,bottom,type:isSupply?'supply':'demand',pattern,mitigated:false,end:null});break}
- }
- for(const z of zones){for(let k=z.left+3;k<n;k++){const c=cs[k];if(z.type==='demand'?c.close<z.bottom:c.close>z.top){z.mitigated=true;z.end=k;break}}}
- // De-duplicate overlapping zones of the same type, keeping the newest.
- const keep=[];for(const z of zones.reverse()){if(keep.some(k=>k.type===z.type&&k.mitigated===z.mitigated&&Math.min(k.top,z.top)>Math.max(k.bottom,z.bottom)))continue;keep.push(z)}
- out.zones=keep.slice(0,Math.max(1,maxZones*3));return out;
+ return detectSnDZones(cs,{maxBase,baseAtr,legAtr,continuation:showContinuation,maxZones});
 }
 // Auto trendline: last two confirmed pivot highs (resistance) and lows (support), extended right; breakout = close crossing.
 export function autotrend(cs,left=5,right=5){

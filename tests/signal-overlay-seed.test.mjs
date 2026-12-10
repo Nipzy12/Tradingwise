@@ -45,7 +45,7 @@ test('no methods ON → no seeding; key changes with symbol/tf/methods',()=>{
 test('pickOverlaySignal prefers the newest still-active signal',()=>{
  const l=[{id:'a',time:3,status:'Hit TP'},{id:'b',time:2,status:'open'},{id:'c',time:1,status:'open'}];
  assert.equal(pickOverlaySignal(l).id,'b');
- assert.equal(pickOverlaySignal([{id:'x',time:1,status:'Hit SL'},{id:'y',time:5,status:'Invalid'}]).id,'y');
+ assert.equal(pickOverlaySignal([{id:'x',time:1,status:'Hit SL'},{id:'y',time:5,status:'Invalid'}]),null,'no Aktif signal → nothing auto-drawn');
  assert.equal(pickOverlaySignal([]),null);
 });
 function fakeRoot(){const attrs={};return {innerHTML:'',dataset:{},classList:{add(){}},setAttribute(k,v){attrs[k]=v},parentElement:{clientWidth:360,clientHeight:500},attrs}}
@@ -53,16 +53,16 @@ const fakeChart=candles=>({candles,logicalToCoordinate:i=>i*4,priceToCoordinate:
 test('overlay draws zone + R:R box with Entry/TP/SL labels in signalOverlayLayer',()=>{
  const cs=walk(120);const root=fakeRoot();const ov=new SignalOverlay(fakeChart(cs),root,{format:v=>v.toFixed(2)});
  assert.equal(root.dataset.layer,'signalOverlayLayer');
- const sig={id:'supply-demand:X:1h:'+cs[80].time,method:'supply-demand',side:1,time:cs[80].time,entry:3700,sl:3690,tp:3720,reason:{zoneTop:3702,zoneBottom:3695,pattern:'RBR'}};
+ const sig={id:'supply-demand:X:1h:'+cs[50].time,method:'supply-demand',side:1,time:cs[50].time,entry:3700,sl:3690,tp:3720,reason:{zoneTop:3702,zoneBottom:3695,pattern:'RBR'}};
  ov.setSignal(sig);
- assert.equal((root.innerHTML.match(/<rect/g)||[]).length,3,'zone + TP box + SL box');
+ assert.equal((root.innerHTML.match(/<rect[^>]*fill-opacity/g)||[]).length,3,'zone + TP box + SL box');
  assert.match(root.innerHTML,/Long Entry 3700\.00 · Aktif/);assert.match(root.innerHTML,/TP 3720\.00/);assert.match(root.innerHTML,/SL 3690\.00/);assert.match(root.innerHTML,/Demand RBR/);
  assert.equal(root.dataset.signalId,sig.id);
  ov.clear();assert.equal(root.innerHTML,'');assert.equal(root.dataset.signalId,'');
  // replay: signal candle not revealed yet → nothing drawn
  ov.setSignal({...sig,time:cs.at(-1).time+3600});assert.equal(root.innerHTML,'');
  assert.equal(barIndexByTime(cs,cs[7].time),7);assert.equal(barIndexByTime(cs,1),-1);
- assert.deepEqual(rrBoxSpan({...sig,outcomeTime:cs[90].time},cs),{from:80,to:90});
+ assert.deepEqual(rrBoxSpan({...sig,outcomeTime:cs[90].time},cs),{from:50,to:90});
 });
 test('overlay is isolated from user drawings (never reads/writes drawing storage)',async()=>{
  const drawings=[{id:'d1',type:'trend',points:[]}];const snapshot=JSON.stringify(drawings);

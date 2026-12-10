@@ -129,3 +129,15 @@ export function substituteDefaults(source,schema,values={}){
 }
 // Custom indicator record from editor code (validated by the caller with runScript first).
 export function makeCustomScript(source,{name,from=''}={}){let title=name;if(!title){try{title=inspectScript(source).title}catch{title='Indikator kustom'}}return {id:makeId('custom'),name:String(title||'Indikator kustom').slice(0,80),source:String(source).slice(0,100000),created:Date.now(),from}}
+// Supply & Demand single source of truth: the Signal Engine's "Supply & Demand Retest" reads the zone
+// options (maxBase/baseAtr/legAtr/continuation/maxZones) from the S&D indicator instance on the chart
+// (visible one first), so a user who tunes the indicator gets signals on exactly the zones they see.
+// No S&D instance → the indicator's defaults.
+export function sndOptionsFromIndicators(indicators,customScripts=[]){
+ const list=Array.isArray(indicators)?indicators:[];
+ const inst=list.find(x=>x?.indicatorId==='supply-demand'&&!x.hidden)||list.find(x=>x?.indicatorId==='supply-demand');
+ const def=getDefinition('supply-demand',customScripts);
+ if(!def?.source)return {};
+ let v={};try{v=effectiveInputs(scriptSchema(def.source),inst?.inputs||{})}catch{return {}}
+ return {maxBase:v.maxBase,baseAtr:v.baseAtr,legAtr:v.legAtr,continuation:v.continuation,maxZones:v.maxZones};
+}
