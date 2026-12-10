@@ -3,13 +3,14 @@
 // dengan isOpen=true dan bar di masa depan; semua metode menerima array candle tertutup.
 // Metode yang logikanya sudah ada dipakai ulang (bukan ditulis ulang):
 //   SMC sweep/CHoCH/BOS/FVG/OB -> src/smc.js computeSMC (sudah on-bar-close)
-//   Supply & Demand + FVG      -> src/ta-structure.js sdzones() / smc()
+//   Supply & Demand + FVG      -> src/snd-zones.js detectSnDZones() (sama dengan indikator S&D)
 //   S/R + ATR                  -> src/ta-structure.js srlevels() + src/ta.js atr()
 //   EMA / RSI / MACD / Stoch   -> src/ta.js
 // Satu sinyal: {id, method, symbol, tf, side (1 long / -1 short), entry, sl, tp, invalid,
 //   bar, time, rr, reason:{...koordinat ringan}} — reason ~1 KB, cocok disimpan di IDB.
 import {computeSMC} from './smc.js';
-import {smc as taSmc,sdzones,srlevels} from './ta-structure.js';
+import {srlevels} from './ta-structure.js';
+import {detectSnDZones,firstRetest} from './snd-zones.js';
 import {ema,rsi,macd,stoch,atr} from './ta.js';
 
 export const SIGNAL_METHODS=Object.freeze([
@@ -76,32 +77,27 @@ export function smcBacktestTrades(candles,{tf='1h',settings={}}={}){
 }
 
 // --- Metode 2: Supply & Demand Retest (+ FVG) ---
-export function detectSupplyDemand(candles,{symbol='?',tf='1h',rr=2}={}){
+// Zona diambil dari detectSnDZones() — fungsi yang SAMA dengan indikator "Supply & Demand Zones"
+// (single source of truth). Hanya zona aktif yang juga digambar indikator (belum termitigasi, maksimal
+// maxZones terbaru) yang boleh memberi sinyal; retest = close pertama kembali di dalam zona SETELAH
+// candle leg-out. `snd` = opsi indikator (maxBase/baseAtr/legAtr/continuation/maxZones), default sama.
+export function detectSupplyDemand(candles,{symbol='?',tf='1h',rr=2,snd}={}){
  const cs=closedCandles(candles);if(cs.length<30)return [];
- const {zones}=sdzones(cs);const {fvgs}=taSmc(cs);
+ const {active}=detectSnDZones(cs,snd||{});
  const out=[];
- for(const z of zones){
-  if(z.mitigated)continue;
+ for(const z of active){
   const height=z.top-z.bottom;if(!(height>0))continue;
-  // Retest pertama setelah zona terbentuk: close pertama di dalam zona.
-  for(let i=Math.max(z.left+2,1);i<cs.length;i++){
-   const c=cs[i];
-   if(c.close>=z.bottom&&c.close<=z.top){
-    const side=z.type==='demand'?1:-1;
-    const entry=c.close;
-    const sl=side===1?z.bottom-height*0.1:z.top+height*0.1;
-    const risk=Math.abs(entry-sl);if(!(risk>0))continue;
-    const fvg=fvgs.find(f=>f.dir===side&&Math.min(f.top,z.top)>Math.max(f.bottom,z.bottom));
-    out.push(mkSignal('supply-demand',symbol,tf,side,entry,sl,entry+side*risk*rr,
-     side===1?z.bottom:z.top,i,cs[i].time,rr,{kind:'zone',pattern:z.pattern,
-     zoneTop:z.top,zoneBottom:z.bottom,fvgTop:fvg?.top??null,fvgBottom:fvg?.bottom??null}));
-    break;
-   }
-   // Zona tertembus sebelum retest -> bukan sinyal.
-   if(z.type==='demand'?c.close<z.bottom:c.close>z.top)break;
-  }
+  const i=firstRetest(cs,z);if(i<0)continue;
+  const side=z.type==='demand'?1:-1;
+  const entry=cs[i].close;
+  const sl=side===1?z.bottom-height*0.1:z.top+height*0.1;
+  const risk=Math.abs(entry-sl);if(!(risk>0))continue;
+  out.push(mkSignal('supply-demand',symbol,tf,side,entry,sl,entry+side*risk*rr,
+   side===1?z.bottom:z.top,i,cs[i].time,rr,{kind:'zone',pattern:z.pattern,
+   zoneTop:z.top,zoneBottom:z.bottom,zoneTime:cs[z.left].time,
+   fvgTop:z.fvg?.top??null,fvgBottom:z.fvg?.bottom??null,fvgTime:z.fvg?cs[z.fvg.left].time:null}));
  }
- return out;
+ return out.sort((x,y)=>x.bar-y.bar);
 }
 
 // --- Metode 3: Breakout & Retest (S/R + filter ATR(14)) ---

@@ -3,6 +3,7 @@
 // collect the signals each method would have produced at that moment — no look-ahead: at bar i a
 // detector only sees candles[0..i]. Outcome (Aktif / Hit TP / Hit SL / Invalid) comes from the
 // candles after the signal. Pure ESM, no DOM.
+import {normalizeSnDOptions} from './snd-zones.js';
 import {DETECTORS,closedCandles,normalizeSignalSettings,rrValue,evaluateOutcome,confluenceMerge,METHOD_IDS} from './signal-engine.js';
 
 export const SEED_WINDOW=100;
@@ -32,11 +33,13 @@ export function seedRecentSignals(candles,settingsInput={},ctx={},{window=SEED_W
  return all.map(s=>{const o=evaluateOutcome(s,cs);return {...s,status:o.status,outcomeBar:o.bar,outcomeTime:o.time}})
   .sort((a,b)=>b.time-a.time||b.bar-a.bar);
 }
-// The signal to draw on the chart: newest still-active (not yet hit TP/SL/Invalid), else the newest.
+// The signal to AUTO-draw on the chart: the newest one that is still Aktif (TP/SL not touched, not
+// Invalid). No fallback: when every signal already hit TP/SL, nothing is auto-drawn — those stay in
+// Riwayat Sinyal and appear on the chart only when the user taps them (or pins a Snapshot).
 export function pickOverlaySignal(list){
  if(!Array.isArray(list)||!list.length)return null;
  const sorted=[...list].sort((a,b)=>(b.time??0)-(a.time??0));
- return sorted.find(s=>!s.status||s.status==='open')||sorted[0];
+ return sorted.find(s=>!s.status||s.status==='open')||null;
 }
 // Merge seeded rows into stored history rows: never downgrade a stored outcome, never duplicate ids.
 // Returns only rows that need to be written.
@@ -51,7 +54,8 @@ export function seedWrites(seeded,stored){
  return out;
 }
 // Stable key: re-seed only when something that changes the result changed.
-export function seedKey({symbol,tf,settings}){
+export function seedKey({symbol,tf,settings,snd}){
  const s=normalizeSignalSettings(settings);
- return [symbol,tf,METHOD_IDS.filter(id=>s.methods[id]).join('+'),s.rr,s.confluence].join('|');
+ const z=s.methods['supply-demand']&&snd?JSON.stringify(normalizeSnDOptions(snd)):'';
+ return [symbol,tf,METHOD_IDS.filter(id=>s.methods[id]).join('+'),s.rr,s.confluence,z].join('|');
 }
