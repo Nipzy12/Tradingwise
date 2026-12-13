@@ -11,7 +11,7 @@ import {parseTf,planBase,bucketStart} from './timeframes.js';
 import {resampleCandles,BucketAggregator,createTickBuilder,buildFromTicks} from './tf-aggregate.js';
 
 export const SOURCE_MODES=Object.freeze(['auto','binance','deriv','biquote']);
-export const MODE_LABELS=Object.freeze({auto:'Auto (Real-Time)',binance:'Binance',deriv:'Deriv',biquote:'Biquote'});
+export const MODE_LABELS=Object.freeze({auto:'Auto (Real-Time)',binance:'Feed Crypto',deriv:'Feed Forex & Logam',biquote:'Feed Multi-Pasar'});
 // Binance native kline intervals (canonical ids; '1mo' is Binance '1M'). Binance 3d buckets are not epoch-aligned,
 // so 3d is only used natively, never as a resampling base.
 export const BINANCE_INTERVALS=new Set(['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1mo']);
@@ -74,14 +74,14 @@ export function biquoteIdFor(id){const {provider,symbol}=splitId(id);if(!/^[A-Z0
 // Can `source` serve this symbol at this timeframe? Reasons are user-facing (Indonesian).
 const tfName=tf=>parseTf(tf)?.short||String(tf||'').toUpperCase();
 function tfReason(source,tf){
- const p=parseTf(tf),name={BINANCE:'Binance',DERIV:'Deriv',BIQUOTE:'Biquote',CTRADER:'cTrader'}[source]||source;
+ const p=parseTf(tf);
  if(!p)return 'timeframe tidak valid';
- if(p.kind==='tick'||p.kind==='range'||p.kind==='second')return name+' tidak punya data tick/detik';
- return name+' tidak punya timeframe '+tfName(tf);
+ if(p.kind==='tick'||p.kind==='range'||p.kind==='second')return 'feed ini tidak punya data tick/detik';
+ return 'feed ini tidak punya timeframe '+tfName(tf);
 }
 export function sourceSupport(source,id,tf,info={}){
- if(source==='BINANCE'){if(!binanceSymbolFor(id,info))return {ok:false,reason:'simbol tidak ada di Binance'};if(!routeFor('BINANCE',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
- if(source==='DERIV'){if(!derivSymbolFor(id))return {ok:false,reason:'Deriv hanya untuk forex & logam'};if(!routeFor('DERIV',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
+ if(source==='BINANCE'){if(!binanceSymbolFor(id,info))return {ok:false,reason:'simbol tidak tersedia di feed ini'};if(!routeFor('BINANCE',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
+ if(source==='DERIV'){if(!derivSymbolFor(id))return {ok:false,reason:'feed ini hanya untuk forex & logam'};if(!routeFor('DERIV',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
  if(source==='BIQUOTE'){if(!biquoteIdFor(id))return {ok:false,reason:'tidak tersedia'};if(!routeFor('BIQUOTE',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
  if(source==='CTRADER'){if(!routeFor('CTRADER',tf))return {ok:false,reason:tfReason(source,tf)};return {ok:true}}
  return {ok:false,reason:'sumber tidak dikenal'};
@@ -150,9 +150,9 @@ async function binanceHistory(symbol,tf,{fetchFn,config,limit=config.limit,pages
    }
    if(!candles.length)throw Error('candle kosong');
    memo.binanceRest=config.binanceRest.indexOf(base);return candles;
-  }catch(e){if(signal?.aborted)throw e;errors.push(new URL(base).host+' '+e.message)}
+  }catch(e){if(signal?.aborted)throw e;errors.push(e.message)}
  }
- throw Error('Binance REST gagal ('+errors.join('; ')+')');
+ throw Error('Feed crypto gagal ('+errors.join('; ')+')');
 }
 
 // One socket with: per-endpoint open timeout, endpoint rotation until the first successful open,
@@ -198,13 +198,13 @@ function startBinance(ctx){
    ctx.onStop(()=>sock?.close());
    const sock=managedSocket({urls:rotate(config.binanceStream,0).map(b=>b+'/ws/'+symbol.toLowerCase()+'@kline_'+binanceInterval(tf)),memoKey:'binanceStream',deps,config,alive:ctx.alive,
     onOpen:(s,{first})=>{ctx.emit('status','connected');
-     if(first&&!done){done=true;resolve({candles,stop:()=>sock.close(),info:{source:'rest',note:'BINANCE REST + WebSocket (browser)',aggregated:false,marketState:'open'}});return}
+     if(first&&!done){done=true;resolve({candles,stop:()=>sock.close(),info:{source:'rest',note:'REST + WebSocket live',aggregated:false,marketState:'open'}});return}
      // after a reconnect, fill the gap with the latest few closed candles
      binanceHistory(symbol,tf,{...ctx,limit:5}).then(list=>{if(ctx.alive())for(const b of list)ctx.emit('candle',b)}).catch(()=>{});
     },
     onMessage:msg=>{const b=parseBinanceKline(msg,symbol,tf);if(b)ctx.emit('candle',b)},
-    onReconnecting:()=>ctx.emit('status','reconnecting','Binance WebSocket terputus · sambung ulang 3 dtk'),
-    onFirstFail:why=>{if(!done){done=true;sock.close();reject(Error('Binance WebSocket gagal ('+why+')'))}}
+    onReconnecting:()=>ctx.emit('status','reconnecting','Koneksi live terputus · sambung ulang 3 dtk'),
+    onFirstFail:why=>{if(!done){done=true;sock.close();reject(Error('Feed crypto WebSocket gagal ('+why+')'))}}
    });
   });
  })();
@@ -220,7 +220,7 @@ function startDeriv(ctx){
    const msg={ticks_history:symbol,style:'candles',granularity,count,end:'latest',adjust_start_time:1,req_id:current};
    if(subscribe)msg.subscribe=1;sock.send(msg);
   };
-  const fail=why=>{if(done)return;done=true;stopAll();reject(Error('Deriv: '+why))};
+  const fail=why=>{if(done)return;done=true;stopAll();reject(Error('Feed forex: '+why))};
   ctx.onStop(()=>stopAll());
   const stopAll=()=>{ended=true;deps.clearInterval(pinger);deps.clearTimeout(historyTimer);if(subId)sock?.send({forget:subId});sock?.close()};
   sock=managedSocket({urls,memoKey:'deriv',deps,config,alive:()=>ctx.alive()&&!ended,
@@ -236,7 +236,7 @@ function startDeriv(ctx){
      const code=msg.error.code||'';
      if(code==='MarketIsClosed'&&msg.echo_req?.subscribe){closed=true;request(null,{subscribe:false,count:done?5:ctx.limit||config.limit});return}
      if(!done){fail(msg.error.message||code||'error');return}
-     ctx.emit('status','error','Deriv: '+(msg.error.message||code));return;
+     ctx.emit('status','error','Feed forex: '+(msg.error.message||code));return;
     }
     if(msg.msg_type==='candles'){
      if(msg.subscription?.id)subId=msg.subscription.id;
@@ -246,8 +246,8 @@ function startDeriv(ctx){
       done=true;deps.clearTimeout(historyTimer);lastTime=candles.at(-1).time;
       const marketState=closed?'closed':'open';
       if(closed){ended=true;deps.clearInterval(pinger);sock.close()} // market closed: history only, no fake ticks
-      resolve({candles,stop:()=>stopAll(),info:{source:'rest',note:closed?'DERIV · pasar tutup · candle terakhir':'DERIV WebSocket (browser)',aggregated:false,marketState}});
-      ctx.emit('status',closed?'closed':'connected',closed?'Pasar tutup (Deriv)':'');
+      resolve({candles,stop:()=>stopAll(),info:{source:'rest',note:closed?'Pasar tutup · candle terakhir':'WebSocket live',aggregated:false,marketState}});
+      ctx.emit('status',closed?'closed':'connected',closed?'Pasar tutup':'');
       return;
      }
      for(const b of candles)if(b.time>=lastTime){lastTime=b.time;ctx.emit('candle',b)}
@@ -261,7 +261,7 @@ function startDeriv(ctx){
     }
    },
    onDrop:()=>{deps.clearInterval(pinger);subId=null},
-   onReconnecting:()=>ctx.emit('status','reconnecting','Deriv WebSocket terputus · sambung ulang 3 dtk'),
+   onReconnecting:()=>ctx.emit('status','reconnecting','Koneksi live terputus · sambung ulang 3 dtk'),
    onFirstFail:why=>fail('WebSocket gagal ('+why+')')
   });
  });
@@ -295,7 +295,7 @@ async function binanceTickSizeFor(symbol,{fetchFn,config,signal}){
   try{const r=await fetchFn(base+'/api/v3/exchangeInfo?'+new URLSearchParams({symbol}),{signal,headers:{accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
    const v=binanceTickSize(await r.json(),symbol);if(v){tickSizeCache.set('B:'+symbol,v);setSymbolTickSize('BINANCE:'+symbol,v);return v}}catch(e){if(signal?.aborted)throw e}
  }
- throw Error('tickSize Binance tidak tersedia');
+ throw Error('tickSize tidak tersedia');
 }
 export const derivPipToTickSize=pip=>{const n=Number(pip);if(!(n>0))return null;return n>=1&&Number.isInteger(n)?Number((10**-n).toFixed(n)):n};
 export function parseBinanceTrade(packet,symbol){
@@ -325,10 +325,10 @@ function startBinanceTrades(ctx){
   return await new Promise((resolve,reject)=>{
    let done=false;ctx.onStop(()=>sock?.close());
    const sock=managedSocket({urls:config.binanceStream.map(b=>b+'/ws/'+symbol.toLowerCase()+'@trade'),memoKey:'binanceStream',deps,config,alive:ctx.alive,
-    onOpen:(s,{first})=>{ctx.emit('status','connected');if(first&&!done){done=true;resolve({candles,stop:()=>sock.close(),info:streamInfo(builder,{note:'BINANCE trade stream (browser) · '+rows.length+' trade terakhir',tickSize,marketState:'open'})})}},
+    onOpen:(s,{first})=>{ctx.emit('status','connected');if(first&&!done){done=true;resolve({candles,stop:()=>sock.close(),info:streamInfo(builder,{note:'Trade stream · '+rows.length+' trade terakhir',tickSize,marketState:'open'})})}},
     onMessage:msg=>{const t=parseBinanceTrade(msg,symbol);if(!t||t.id<=lastId)return;lastId=t.id;for(const b of builder.push(t))ctx.emit('candle',b);ctx.emit('progress',{count:builder.count})},
-    onReconnecting:()=>ctx.emit('status','reconnecting','Binance WebSocket terputus · sambung ulang 3 dtk'),
-    onFirstFail:why=>{if(!done){done=true;sock.close();reject(Error('Binance WebSocket gagal ('+why+')'))}}
+    onReconnecting:()=>ctx.emit('status','reconnecting','Koneksi live terputus · sambung ulang 3 dtk'),
+    onFirstFail:why=>{if(!done){done=true;sock.close();reject(Error('Feed crypto WebSocket gagal ('+why+')'))}}
    });
   });
  })();
@@ -339,7 +339,7 @@ function startDerivTicks(ctx){
  return new Promise((resolve,reject)=>{
   let done=false,ended=false,reqId=0,current=0,subId=null,closed=false,pinger=null,historyTimer=null,builder=null,lastEpoch=0,sock=null,tickSize=null;
   const request=({subscribe=true,count=5000}={})=>{current=++reqId;const msg={ticks_history:symbol,style:'ticks',count,end:'latest',req_id:current};if(subscribe)msg.subscribe=1;sock.send(msg)};
-  const fail=why=>{if(done)return;done=true;stopAll();reject(Error('Deriv: '+why))};
+  const fail=why=>{if(done)return;done=true;stopAll();reject(Error('Feed forex: '+why))};
   const stopAll=()=>{ended=true;deps.clearInterval(pinger);deps.clearTimeout(historyTimer);if(subId)sock?.send({forget:subId});sock?.close()};
   ctx.onStop(()=>stopAll());
   const feed=t=>{if(t.time<lastEpoch)return;lastEpoch=t.time;for(const b of builder.push(t))ctx.emit('candle',b);ctx.emit('progress',{count:builder.count})};
@@ -352,7 +352,7 @@ function startDerivTicks(ctx){
     if(msg.error){const code=msg.error.code||'';
      if(code==='MarketIsClosed'&&msg.echo_req?.subscribe){closed=true;request({subscribe:false,count:done?50:5000});return}
      if(!done){fail(msg.error.message||code||'error');return}
-     ctx.emit('status','error','Deriv: '+(msg.error.message||code));return}
+     ctx.emit('status','error','Feed forex: '+(msg.error.message||code));return}
     if(msg.msg_type==='history'){
      if(msg.subscription?.id)subId=msg.subscription.id;
      const ticks=derivTickHistory(msg.history);
@@ -363,8 +363,8 @@ function startDerivTicks(ctx){
       const candles=buildFromTicks(builder,ticks);lastEpoch=ticks.at(-1)?.time||0;
       done=true;deps.clearTimeout(historyTimer);
       if(closed){ended=true;deps.clearInterval(pinger);sock.close()}
-      resolve({candles,stop:()=>stopAll(),info:streamInfo(builder,{note:closed?'DERIV · pasar tutup · '+ticks.length+' tick terakhir':'DERIV tick stream (browser)',tickSize,marketState:closed?'closed':'open'})});
-      ctx.emit('status',closed?'closed':'connected',closed?'Pasar tutup (Deriv) · tick tidak mengalir':'');
+      resolve({candles,stop:()=>stopAll(),info:streamInfo(builder,{note:closed?'Pasar tutup · '+ticks.length+' tick terakhir':'Tick stream live',tickSize,marketState:closed?'closed':'open'})});
+      ctx.emit('status',closed?'closed':'connected',closed?'Pasar tutup · tick tidak mengalir':'');
       return;
      }
      for(const t of ticks)if(t.time>lastEpoch)feed(t);
@@ -374,7 +374,7 @@ function startDerivTicks(ctx){
     if(msg.msg_type==='tick'&&builder){if(msg.subscription?.id)subId=msg.subscription.id;const q=Number(msg.tick?.quote),e=Number(msg.tick?.epoch);if(msg.tick?.symbol===symbol&&q>0&&e>0)feed({time:e,price:q,volume:0})}
    },
    onDrop:()=>{deps.clearInterval(pinger);subId=null},
-   onReconnecting:()=>ctx.emit('status','reconnecting','Deriv WebSocket terputus · sambung ulang 3 dtk'),
+   onReconnecting:()=>ctx.emit('status','reconnecting','Koneksi live terputus · sambung ulang 3 dtk'),
    onFirstFail:why=>fail('WebSocket gagal ('+why+')')
   });
  });
@@ -476,9 +476,9 @@ async function binanceOlder(req,tf,{fetchFn,config,signal}){
    const r=await fetchFn(base+'/api/v3/klines?'+new URLSearchParams(req),{signal,headers:{accept:'application/json'}});
    if(!r.ok)throw Error('HTTP '+r.status);
    const rows=await r.json();memo.binanceRest=config.binanceRest.indexOf(base);return binanceKlineRows(rows,tf);
-  }catch(e){if(signal?.aborted)throw e;errors.push(new URL(base).host+' '+e.message)}
+  }catch(e){if(signal?.aborted)throw e;errors.push(e.message)}
  }
- throw Error('Binance riwayat gagal ('+errors.join('; ')+')');
+ throw Error('Riwayat feed crypto gagal ('+errors.join('; ')+')');
 }
 // Short-lived socket per page, so the live `ohlc` subscription on the main socket is never touched.
 function derivOlder(req,{deps,config,signal}){
@@ -488,13 +488,13 @@ function derivOlder(req,{deps,config,signal}){
   const finish=(err,val)=>{if(settled)return;settled=true;deps.clearTimeout(timer);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close(1000)}catch{}}signal?.removeEventListener?.('abort',onAbort);err?reject(err):resolve(val)};
   const onAbort=()=>finish(Object.assign(Error('dibatalkan'),{name:'AbortError',aborted:true}));
   if(signal?.aborted)return onAbort();signal?.addEventListener?.('abort',onAbort);
-  const next=why=>{if(settled)return;if(i>=urls.length)return finish(Error('Deriv riwayat gagal ('+why+')'));const url=urls[i++];
+  const next=why=>{if(settled)return;if(i>=urls.length)return finish(Error('Riwayat feed forex gagal ('+why+')'));const url=urls[i++];
    try{ws=new deps.WebSocket(url)}catch(e){return next(e.message)}
    const sock=ws;deps.clearTimeout(timer);timer=deps.setTimeout(()=>{if(ws===sock)next('timeout')},config.historyTimeoutMs);
    sock.onopen=()=>{if(ws!==sock)return;memo.deriv=config.derivSockets.findIndex(u=>u.replace('{appId}',encodeURIComponent(config.derivAppId))===url);sock.send(JSON.stringify({...req,req_id:1}))};
    sock.onmessage=e=>{if(ws!==sock)return;let m;try{m=JSON.parse(e.data)}catch{return}
     if(m.msg_type==='ping')return;
-    if(m.error)return finish(Error('Deriv: '+(m.error.message||m.error.code)));
+    if(m.error)return finish(Error('Feed forex: '+(m.error.message||m.error.code)));
     if(m.msg_type==='candles')finish(null,derivCandleList(m.candles,req.granularity,Infinity));};
    sock.onerror=()=>{};sock.onclose=()=>{if(ws===sock&&!settled)next('closed')};
   };

@@ -1,24 +1,24 @@
-// Chart data-source label + dropdown (Auto / Binance / Deriv / Biquote). Text-only UI on the existing
+// Chart data-source label + dropdown (neutral feed labels, provider names hidden). Text-only UI on the existing
 // header label (desktop #legendExchange) and mobile market badge (#mobileMarketBadge).
 import {SOURCE_MODES,MODE_LABELS,sourceSupport,planSources} from './market-data-service.js';
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
 // Label model shared by desktop and mobile: {text, live, closed, title}
+// Provider names are never shown ("rahasia dapur"): the badge only carries market status.
 export function sourceLabel({source,status,marketState,loading,error}){
- const name=String(source||'').toUpperCase()||'—';
- if(loading)return {text:name==='—'?'…':name,live:false,closed:false,state:'loading'};
- if(error)return {text:name+' • OFFLINE',live:false,closed:false,state:'error'};
+ if(loading)return {text:'…',live:false,closed:false,state:'loading'};
+ if(error)return {text:'• OFFLINE',live:false,closed:false,state:'error'};
  const closed=['closed','halted'].includes(marketState)||status==='closed';
- if(closed)return {text:name+' • TUTUP',live:false,closed:true,state:'closed'};
- if(status==='connected')return {text:name+' • LIVE',live:true,closed:false,state:'live'};
- if(status==='reconnecting'||status==='connecting')return {text:name+' • ↻',live:false,closed:false,state:'reconnecting'};
- return {text:name,live:false,closed:false,state:'idle'};
+ if(closed)return {text:'• TUTUP',live:false,closed:true,state:'closed'};
+ if(status==='connected')return {text:'• LIVE',live:true,closed:false,state:'live'};
+ if(status==='reconnecting'||status==='connecting')return {text:'• ↻',live:false,closed:false,state:'reconnecting'};
+ return {text:'• LIVE',live:false,closed:false,state:'idle'};
 }
 export function menuOptions({id,tf,info,mode,active}){
  if(String(id).startsWith('CTRADER:'))return [];
  const plan=planSources({id,tf,mode:'auto',info});
  return SOURCE_MODES.map(m=>{
-  if(m==='auto')return {mode:m,label:MODE_LABELS[m],ok:true,detail:'→ '+(plan.chain[0]||'—'),selected:mode==='auto'};
+  if(m==='auto')return {mode:m,label:MODE_LABELS[m],ok:true,detail:'→ '+(MODE_LABELS[String(plan.chain[0]||'').toLowerCase()]||'—'),selected:mode==='auto'};
   const s=sourceSupport(m.toUpperCase(),id,tf,info);
   return {mode:m,label:MODE_LABELS[m],ok:s.ok,detail:s.ok?(active===m.toUpperCase()?'aktif':''):s.reason,selected:mode===m};
  });

@@ -45,7 +45,7 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
  }
  function row(q){
   const meta=itemMeta(q.id),name=meta?.name||q.name||q.base||q.id.split(':').at(-1),unit=meta?.unit||q.quote||'',cls=changeClass(q.change),closed=['closed','halted'].includes(q.marketState);
-  return '<button type="button" class="explore-row" data-explore-symbol="'+esc(q.id)+'">'+icon(q.id,name)+'<span class="er-name"><strong>'+esc(name)+'</strong><small>'+esc(q.id.split(':')[1])+' · '+esc(q.provider==='BINANCE'?'Binance':'Biquote')+(closed?' · Tutup':'')+'</small></span><span class="er-price"><strong>'+formatPrice(q.price??q.last,q.id)+(unit?' <small>'+esc(unit)+'</small>':'')+'</strong><small class="'+cls+'">'+formatChange(q.change)+'</small></span></button>';
+  return '<button type="button" class="explore-row" data-explore-symbol="'+esc(q.id)+'">'+icon(q.id,name)+'<span class="er-name"><strong>'+esc(name)+'</strong><small>'+esc(q.id.split(':')[1])+' · '+esc(q.provider==='BINANCE'?'Crypto':'Pasar')+(closed?' · Tutup':'')+'</small></span><span class="er-price"><strong>'+formatPrice(q.price??q.last,q.id)+(unit?' <small>'+esc(unit)+'</small>':'')+'</strong><small class="'+cls+'">'+formatChange(q.change)+'</small></span></button>';
  }
  const unavailable=(note=UNAVAILABLE)=>'<div class="explore-empty" data-explore-state="unavailable"><strong>Belum tersedia</strong><small>'+esc(note.replace(/^Belum tersedia — /,''))+'</small></div>';
  const errorBox=(id,msg)=>'<div class="explore-empty error" data-explore-state="error"><strong>Gagal memuat</strong><small>'+esc(String(msg||'').slice(0,120))+'</small><button type="button" data-explore-retry="'+esc(id)+'">Coba lagi</button></div>';
@@ -111,8 +111,8 @@ export function mountExplore({onOpenSymbol,onBroker,onAllSymbols,isActive=()=>tr
   $('exploreFoot').innerHTML=footNote();
   for(const s of list)void loadSection(s,my);
  }
- function calFoot(){const d=peek('calendar')?.data,src=d?.source&&d.source!=='–'?d.source:'Biquote & Forex Factory';return 'Sumber: '+src+'. Waktu ditampilkan di zona waktu perangkat.'+(d?.stale?' Data dari cache terakhir; sumber sedang tidak merespons.':'')}
- function footNote(){return 'Data: Biquote, Binance Spot (publik)'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita RSS publik (FXStreet, investingLive, Cointelegraph, CoinDesk, MarketWatch, CNBC Indonesia, ANTARA)':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender Biquote & Forex Factory':'')+'. Ketuk instrumen untuk membuka chart.'}
+ function calFoot(){const d=peek('calendar')?.data;return 'Kalender ekonomi. Waktu ditampilkan di zona waktu perangkat.'+(d?.stale?' Data dari cache terakhir; sumber sedang tidak merespons.':'')}
+ function footNote(){return 'Data pasar'+(sectionsFor(ui.tab).some(s=>s.kind==='news')?', berita pasar':'')+(sectionsFor(ui.tab).some(s=>s.kind==='calendar')?', kalender ekonomi':'')+'. Ketuk instrumen untuk membuka chart.'}
  function setTab(tab){if(!EXPLORE_TABS.some(t=>t.id===tab))return;ui.tab=tab;renderTabs();renderBody();$('exploreScroll').scrollTop=0;$('exploreTabs').querySelector('[aria-selected=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
  // Tahap 5 — Sticky filter bar kalender mobile + tab kategori & pencarian berita.
  function calFilterBar(){

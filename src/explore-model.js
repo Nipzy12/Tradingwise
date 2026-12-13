@@ -71,7 +71,7 @@ export const TAB_SECTIONS=Object.freeze({
  etf:['etfCards','etfRows'],
  economy:['calendarFull','indicators']
 });
-export const STOCK_MARKETS=Object.freeze([{id:'us',label:'Amerika Serikat',available:true,note:'Token saham AS (USDT) · Biquote'},{id:'id',label:'Indonesia',available:false,note:UNAVAILABLE}]);
+export const STOCK_MARKETS=Object.freeze([{id:'us',label:'Amerika Serikat',available:true,note:'Token saham AS (USDT)'},{id:'id',label:'Indonesia',available:false,note:UNAVAILABLE}]);
 export function sectionsFor(tab){return (TAB_SECTIONS[tab]||TAB_SECTIONS.overview).map(id=>SECTIONS[id])}
 export function setItems(name){return SETS[name]||[]}
 export function itemMeta(id){for(const list of Object.values(SETS)){const hit=list.find(x=>x.id===id);if(hit)return hit}return null}

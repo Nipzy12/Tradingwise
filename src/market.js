@@ -39,7 +39,7 @@ export async function searchSymbols({provider='ALL',q='',limit=70,offset=0,signa
      .sort((a,b)=>a.symbol.localeCompare(b.symbol)||a.provider.localeCompare(b.provider));
    data.total+=direct.total;data.errors={...data.errors};delete data.errors.BINANCE;
    data.counts.BINANCE=direct.counts.BINANCE;
-  }catch(e){data.errors={...data.errors,BINANCE:'Binance direct unavailable: '+e.message}}
+  }catch(e){data.errors={...data.errors,BINANCE:'Feed crypto tidak tersedia: '+e.message}}
  }
  storeMarketInfo(data.items||[]);return data
 }
@@ -50,8 +50,8 @@ export async function getCandles(id,interval='1h'){
   try{return await binanceCandles(id,interval)}catch(e){console.warn('Binance direct REST failed:',e.message)}
  }
  const result=await readJson(EDGE_ORIGIN+'/api/market/candles?'+params);
- if(!Array.isArray(result.candles)||!result.candles.length)throw Error('Provider returned no candles');
- return {candles:result.candles,source:'rest',note:`${result.provider} REST${result.aggregated?' · 1W aggregated from 1D':''}`,aggregated:result.aggregated,lastUpdate:result.lastUpdate};
+ if(!Array.isArray(result.candles)||!result.candles.length)throw Error('Feed tidak mengembalikan candle');
+ return {candles:result.candles,source:'rest',note:`REST${result.aggregated?' · 1W diagregasi dari 1D':''}`,aggregated:result.aggregated,lastUpdate:result.lastUpdate};
 }
 export async function fetchTickers(ids){
  ids=ids.filter(x=>!x.startsWith('CTRADER:'));

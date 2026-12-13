@@ -8,6 +8,7 @@ export const RIGHT_PANELS=Object.freeze([
  {id:'calendar',title:'Kalender',label:'Kalender ekonomi',icon:'calendar',source:'econ-calendar'},
  {id:'news',title:'Berita',label:'Berita',icon:'news',source:'market-news'},
  {id:'notifications',title:'Notifikasi',label:'Notifikasi & log',icon:'bell',source:'session-log'},
+ {id:'signal',title:'Signal',label:'Signal',icon:'signal',source:'signal-engine'},
  {id:'copilot',title:'AI Copilot',label:'AI Copilot (pakai API key sendiri)',icon:'sparkle',source:'byok-ai'}
 ].map(Object.freeze));
 export const RIGHT_PANEL_IDS=Object.freeze(RIGHT_PANELS.map(p=>p.id));

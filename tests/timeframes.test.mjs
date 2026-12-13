@@ -240,7 +240,7 @@ test('feed 10 range on Binance uses exchangeInfo tickSize; Deriv 5s from ticks; 
  w2.msg({msg_type:'history',req_id:w2.sent[0].req_id,echo_req:{...w2.sent[0]},error:{code:'MarketIsClosed',message:'closed'}});
  assert.equal(w2.sent[1].subscribe,undefined);
  w2.msg({msg_type:'history',req_id:w2.sent[1].req_id,pip_size:2,history:{prices:[],times:[]}});
- r=await feed.ready;assert.equal(r.marketState,'closed');assert.equal(r.candles.length,0);assert.match(r.note,/pasar tutup/);
+ r=await feed.ready;assert.equal(r.marketState,'closed');assert.equal(r.candles.length,0);assert.match(r.note,/[Pp]asar tutup/);
  feed.stop();
 });
 test('older history for a resampled interval: base page before the first bucket, re-aggregated',async()=>{

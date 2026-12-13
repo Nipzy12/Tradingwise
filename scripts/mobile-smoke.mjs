@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {hermeticBrowser,reportFailure} from './smoke-net.mjs';
 const root=resolve('dist');
 const items=[
- {id:'BINANCE:BTCUSDT',provider:'BINANCE',symbol:'BTCUSDT',name:'Bitcoin / Tether',market:'Crypto',exchange:'Binance Spot',source:'Binance',quoteAsset:'USDT',status:'TRADING'},
+ {id:'BINANCE:BTCUSDT',provider:'BINANCE',symbol:'BTCUSDT',name:'Bitcoin / Tether',market:'Crypto',exchange:'Crypto',source:'Crypto',quoteAsset:'USDT',status:'TRADING'},
  {id:'BIQUOTE:XAUUSD',provider:'BIQUOTE',symbol:'XAUUSD',name:'Gold / US Dollar',market:'Commodity',exchange:'Biquote',source:'Biquote',quoteAsset:'USD',status:'LISTED'},
  {id:'BIQUOTE:EURUSD',provider:'BIQUOTE',symbol:'EURUSD',name:'Euro / US Dollar',market:'Forex',exchange:'Biquote',source:'Biquote',quoteAsset:'USD',status:'LISTED'},
  {id:'BIQUOTE:USDJPY',provider:'BIQUOTE',symbol:'USDJPY',name:'US Dollar / Yen',market:'Forex',exchange:'Biquote',source:'Biquote',quoteAsset:'JPY',status:'LISTED'}
@@ -337,9 +337,9 @@ try{
  });
  await hist.goto(base);
  await hist.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&window.__twMain?.data().length>0);
- const histState=()=>hist.evaluate(()=>{const d=window.__twMain.data(),r=window.__twChart.timeScale().getVisibleLogicalRange();return {bars:d.length,first:d[0].time,last:d.at(-1).time,lastClose:d.at(-1).close,from:r.from,to:r.to,label:document.querySelector('#legendExchange')?.textContent||''}});
+ const histState=()=>hist.evaluate(()=>{const d=window.__twMain.data(),r=window.__twChart.timeScale().getVisibleLogicalRange();return {bars:d.length,first:d[0].time,last:d.at(-1).time,lastClose:d.at(-1).close,from:r.from,to:r.to,label:document.querySelector('#legendExchange')?.textContent||'',routed:(window.__twSockets||[]).length>0}});
  const h0=await histState();
- if(/BINANCE/.test(h0.label)){
+ if(h0.routed){
   assert.equal(h0.bars,500,'initial Binance history is 500 bars');
   await hist.evaluate(()=>{const ts=window.__twChart.timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:5,to:5+(r.to-r.from)})});
   await hist.waitForFunction(()=>window.__twMain.data().length>500,null,{timeout:8000});
@@ -380,14 +380,15 @@ try{
  await dtf.addInitScript(()=>{
   try{if(!sessionStorage.getItem('dtf')){sessionStorage.setItem('dtf','1');const t=Math.floor(Date.now()/1000/900)*900-900*20;
    localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'5m',drawings:{'BINANCE:BTCUSDT:15m':[{id:'legacy-h',type:'horizontal',a:{time:t,price:63000,logical:0},b:{time:t,price:63000,logical:0}}]}}))}}catch{}
-  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
   let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;return c}}}});
  });
  await dtf.goto(base);
  await dtf.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='5m');
  await dtf.waitForTimeout(400);
  const label=await dtf.evaluate(()=>document.querySelector('#legendExchange')?.textContent||'');
- if(/BINANCE/.test(label)){
+ const routed=await dtf.evaluate(()=>(window.__twSockets||[]).length>0);
+ if(routed){
   assert.ok(await dtf.locator('#drawingOverlay [data-drawing-id="legacy-h"]').count()>0,'old per-timeframe (15m) drawing migrated and shown on 5m');
   await dtf.locator('[data-drawing-group=trend]').click();await dtf.locator('#desktopDrawingFlyout [data-draw-pick=trend]').click();
   await dtf.waitForFunction(()=>document.querySelector('#drawingOverlay').style.pointerEvents==='auto');
@@ -551,13 +552,14 @@ try{
  await tfp.route(/\/api\/v3\/trades\?/,route=>{const now=Date.now(),rows=[];for(let i=0;i<450;i++)rows.push({id:1000+i,price:String(63000+Math.sin(i/9)*25),qty:'0.01',time:now-(450-i)*200,isBuyerMaker:i%2===0});route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
  await tfp.addInitScript(()=>{
   try{if(!sessionStorage.getItem('tfq')){sessionStorage.setItem('tfq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'1h'}))}}catch{}
-  let tid=5000;const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3;clearInterval(s.iv)}};
+  let tid=5000;const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3;clearInterval(s.iv)}};window.__twSockets.push(s);
    setTimeout(()=>{s.readyState=1;s.onopen?.({});if(/@trade/.test(url))s.iv=setInterval(()=>{if(s.readyState!==1)return;for(let k=0;k<10;k++){tid++;s.onmessage?.({data:JSON.stringify({e:'trade',s:'BTCUSDT',t:tid,p:String(63000+Math.sin(tid/7)*30),q:'0.02',T:Date.now()})})}},100)},30);return s};
   let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
  });
  await tfp.goto(base);
  await tfp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h');
  const label=await tfp.evaluate(()=>document.querySelector('#legendExchange')?.textContent||'');
+ const routed=await tfp.evaluate(()=>(window.__twSockets||[]).length>0);
  assert.deepEqual(await tfp.locator('#tfGroup .tf').evaluateAll(b=>b.map(x=>x.dataset.tf)),['5m','15m','1h','4h','1d'],'default pins = previous fixed toolbar set');
  await tfp.locator('#tfMoreBtn').click();
  assert.deepEqual(await tfp.locator('#timeframeMenu .tf-menu-head span').allTextContents(),['TICK','DETIK','MENIT','JAM','HARI','RENTANG'],'menu groups render');
@@ -571,7 +573,7 @@ try{
  assert.ok(await tfp.locator('#tfGroup .tf[data-tf="45m"]').count()===1,'pin adds a toolbar button');
  const prefs=await tfp.evaluate(()=>{const k=Object.keys(localStorage).find(k=>/^tradingwise-ui/.test(k));const v=JSON.parse(localStorage.getItem(k));return {pins:v.favorites.timeframes,collapsed:v.tfCollapsed}});
  assert.ok(prefs.pins.includes('45m')&&prefs.collapsed.includes('range'),'pins + collapsed groups persisted');
- if(/BINANCE/.test(label)){
+ if(routed){
   asked.length=0;await tfp.locator('#tfGroup .tf[data-tf="45m"]').click();
   await tfp.waitForFunction(()=>document.querySelector('#tfGroup .tf.active')?.dataset.tf==='45m'&&document.querySelector('#chartLoader').classList.contains('hidden'));await tfp.waitForTimeout(300);
   assert.ok(asked.includes('15m')&&!asked.includes('45m'),'45m fetched from the 15m base: '+asked.join(','));
@@ -609,7 +611,7 @@ try{
    route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
   await p.addInitScript(seed=>{
    try{if(!sessionStorage.getItem('dq')){sessionStorage.setItem('dq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{'BINANCE:BTCUSDT':seed}}))}}catch{}
-   const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+   const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
    let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);if(!window.__twChart)window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
   },seed);
  };
@@ -711,7 +713,7 @@ try{
   route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
  await fp.addInitScript(seed=>{
   try{if(!sessionStorage.getItem('fq')){sessionStorage.setItem('fq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{'BINANCE:BTCUSDT':seed}}))}}catch{}
-  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
  },[{id:'qa-fs',type:'fibo',a:{time:NOW-40*H,price:63412.3456789},b:{time:NOW-12*H,price:62650.123456}}]);
  const ready=()=>fp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#drawingOverlay [data-drawing-id="qa-fs"]'),null,{timeout:10000});
  await fp.goto(base);await ready();await fp.waitForTimeout(300);
@@ -762,7 +764,7 @@ try{
   route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(rows)})});
  await pp.addInitScript(()=>{
   try{if(!sessionStorage.getItem('pq')){sessionStorage.setItem('pq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{}}))}}catch{}
-  const Real=window.WebSocket;window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
  });
  const pready=()=>pp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h',null,{timeout:10000});
  await pp.goto(base);await pready();await pp.waitForTimeout(300);

@@ -75,7 +75,7 @@ test('notification log keeps real events, dedupes and counts unread',()=>{
  log.markAllRead();assert.equal(log.unread,0);log.clear();assert.equal(log.size,0);
  assert.equal(connectionEvent('connected','connected'),null);
  assert.equal(connectionEvent('disconnected','connecting'),null);
- assert.equal(connectionEvent('connecting','connected',{provider:'BINANCE',symbol:'BTCUSDT'}).detail,'BINANCE · BTCUSDT');
+ assert.equal(connectionEvent('connecting','connected',{provider:'BINANCE',symbol:'BTCUSDT'}).detail,'BTCUSDT','provider hidden in notification detail');
  assert.equal(connectionEvent('connected','reconnecting').level,'warning');
  assert.equal(connectionEvent('reconnecting','reconnecting'),null);
  assert.equal(connectionEvent('connected','error',{reason:'boom'}).level,'error');
@@ -94,9 +94,9 @@ test('data window rows include OHLCV and indicator values at the bar time',()=>{
 });
 
 test('right panel model, preferences and rail behaviour',()=>{
- assert.deepEqual(RIGHT_PANEL_IDS,['watchlist','alerts','objects','hotlists','calendar','news','notifications','copilot']);
+ assert.deepEqual(RIGHT_PANEL_IDS,['watchlist','alerts','objects','hotlists','calendar','news','notifications','signal','copilot']);
  assert.equal(normalizeRightPanel('nope'),'watchlist');assert.equal(rightViewId('watchlist'),'watchlistView');assert.equal(rightViewId('hotlists'),'hotlistsView');
- assert.equal(stepRightPanel('watchlist',-1),'copilot');assert.equal(stepRightPanel('notifications',1),'copilot');assert.equal(stepRightPanel('copilot',1),'watchlist');
+ assert.equal(stepRightPanel('watchlist',-1),'copilot');assert.equal(stepRightPanel('notifications',1),'signal');assert.equal(stepRightPanel('signal',1),'copilot');assert.equal(stepRightPanel('copilot',-1),'signal');assert.equal(stepRightPanel('copilot',1),'watchlist');
  assert.deepEqual(railClick({current:'alerts',target:'alerts',collapsed:false}),{panel:'alerts',collapsed:true});
  assert.deepEqual(railClick({current:'alerts',target:'alerts',collapsed:true}),{panel:'alerts',collapsed:false});
  assert.deepEqual(railClick({current:'alerts',target:'hotlists',collapsed:false}),{panel:'hotlists',collapsed:false});

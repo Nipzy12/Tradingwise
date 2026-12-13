@@ -59,14 +59,14 @@ test('auto routing: crypto→Binance, forex/gold→Deriv, rest→Biquote; unsupp
  assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'1w'}).chain,['DERIV','BIQUOTE']);
  assert.deepEqual(planSources({id:'BIQUOTE:EURUSD',tf:'3m'}).chain,['DERIV','BIQUOTE']);
  // tick data: Biquote cannot serve it, the note says why
- const t=planSources({id:'BIQUOTE:US30',tf:'100t'});assert.deepEqual(t.chain,[]);assert.match(t.notes[0],/Biquote tidak punya data tick/);
+ const t=planSources({id:'BIQUOTE:US30',tf:'100t'});assert.deepEqual(t.chain,[]);assert.match(t.notes[0],/feed ini tidak punya data tick/);
  assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'10r'}).chain,['DERIV']);
  assert.deepEqual(planSources({id:'CTRADER:1:2',tf:'1h',mode:'binance'}).chain,['CTRADER']);
 });
 test('manual routing: chosen source first; impossible choice falls back to Auto with a reason',()=>{
  assert.deepEqual(planSources({id:'BIQUOTE:XAUUSD',tf:'1h',mode:'biquote'}).chain,['BIQUOTE','DERIV']);
  assert.deepEqual(planSources({id:'BINANCE:BTCUSDT',tf:'1h',mode:'biquote'}).chain,['BIQUOTE','BINANCE']);
- const p=planSources({id:'BINANCE:BTCUSDT',tf:'1h',mode:'deriv'});assert.deepEqual(p.chain,['BINANCE','BIQUOTE']);assert.match(p.notes[0],/Deriv: Deriv hanya untuk forex/);
+ const p=planSources({id:'BINANCE:BTCUSDT',tf:'1h',mode:'deriv'});assert.deepEqual(p.chain,['BINANCE','BIQUOTE']);assert.match(p.notes[0],/Feed Forex & Logam: feed ini hanya untuk forex/);
  assert.equal(normalizeSourceMode('nope'),'auto');
  assert.equal(sourceSupport('BINANCE','BIQUOTE:XAUUSD','1h',{market:'Commodity'}).ok,false);
 });
@@ -122,7 +122,7 @@ test('Binance: drop → status reconnecting → new socket after exactly 3 s; fi
  const gw={getCandles:async(id,tf)=>({candles:[{time:60,open:1,high:1,low:1,close:1}],source:'rest',note:'gw '+id}),subscribeMarket:(id,tf,onC,onS)=>{onS('connected');return ()=>{gw.cancelled=true}}};
  const feed2=startMarketFeed({id:'BINANCE:BTCUSDT',tf:'1m',gateway:gw,deps:{WebSocket:f.FakeWS,fetch,...clock},config:cfg()});
  await flush();await clock.advance(5000);await clock.advance(5000);
- const r=await feed2.ready;assert.equal(r.provider,'BIQUOTE');assert.equal(r.note,'gw BIQUOTE:BTCUSDT');assert.equal(r.fallback,true);assert.match(r.notes.join(),/Binance WebSocket gagal/);
+ const r=await feed2.ready;assert.equal(r.provider,'BIQUOTE');assert.equal(r.note,'gw BIQUOTE:BTCUSDT');assert.equal(r.fallback,true);assert.match(r.notes.join(),/Feed crypto WebSocket gagal/);
  assert.equal(f.sockets.length,2);assert.ok(f.sockets.every(s=>s.closed));
  feed2.stop();assert.equal(gw.cancelled,true);
 });
@@ -161,7 +161,7 @@ test('Deriv: legacy endpoint unreachable → official public endpoint; Deriv err
  assert.equal(sockets.length,2);assert.equal(sockets[1].url,'wss://api.derivws.com/trading/v1/options/ws/public');
  sockets[1].open();assert.equal(sockets[1].sent[0].granularity,14400);
  sockets[1].msg({msg_type:'candles',req_id:sockets[1].sent[0].req_id,error:{code:'InvalidSymbol',message:'Symbol invalid'}});
- const r=await feed.ready;assert.equal(r.provider,'BIQUOTE');assert.match(r.notes.join(),/Deriv: Symbol invalid/);
+ const r=await feed.ready;assert.equal(r.provider,'BIQUOTE');assert.match(r.notes.join(),/Feed forex: Symbol invalid/);
  feed.stop();
 });
 test('stale guard: stopping during history load never resolves into the chart, buffered events are dropped',async()=>{
@@ -175,15 +175,16 @@ test('stale guard: stopping during history load never resolves into the chart, b
 });
 
 // ---------- label, menu, prefs, wiring ----------
-test('label + menu model: LIVE / TUTUP / reconnect / plain Biquote; disabled options carry a reason',()=>{
- assert.deepEqual(sourceLabel({source:'BINANCE',status:'connected'}),{text:'BINANCE • LIVE',live:true,closed:false,state:'live'});
- assert.equal(sourceLabel({source:'DERIV',status:'closed'}).text,'DERIV • TUTUP');
- assert.equal(sourceLabel({source:'BIQUOTE',status:'disconnected'}).text,'BIQUOTE');
+test('label + menu model: status only (provider hidden), neutral feed labels; disabled options carry a reason',()=>{
+ assert.deepEqual(sourceLabel({source:'BINANCE',status:'connected'}),{text:'• LIVE',live:true,closed:false,state:'live'});
+ assert.equal(sourceLabel({source:'DERIV',status:'closed'}).text,'• TUTUP');
+ assert.equal(sourceLabel({source:'BIQUOTE',status:'disconnected'}).text,'• LIVE');
  assert.equal(sourceLabel({source:'DERIV',status:'reconnecting'}).live,false);
  const opts=menuOptions({id:'BIQUOTE:XAUUSD',tf:'5s',info:{market:'Commodity'},mode:'auto',active:'DERIV'});
  assert.deepEqual(opts.map(o=>o.mode),['auto','binance','deriv','biquote']);
  assert.equal(opts.find(o=>o.mode==='biquote').ok,false);assert.match(opts.find(o=>o.mode==='biquote').detail,/tick\/detik/);
- assert.equal(opts[0].selected,true);assert.equal(opts[0].detail,'→ DERIV');
+ assert.equal(opts[0].selected,true);assert.equal(opts[0].detail,'→ Feed Forex & Logam');
+ for(const o of opts)assert.doesNotMatch(o.label+' '+o.detail,/Binance|Deriv|Biquote/i,'provider name hidden: '+o.mode);
  assert.deepEqual(menuOptions({id:'CTRADER:1:2',tf:'1h',mode:'auto'}),[]);
 });
 test('UI prefs persist dataSource; app wiring closes sockets on pagehide and uses series.update for live candles',()=>{
