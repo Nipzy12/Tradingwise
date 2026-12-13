@@ -16,7 +16,7 @@ export const AGENT_TOOLS=Object.freeze([
  fn('get_chart_state','Baca kondisi chart: simbol, timeframe, rentang yang terlihat, indikator aktif, jumlah drawing, dan ringkasan candle terakhir.',{bars:{type:'integer',description:'Jumlah candle terakhir (5-120)',minimum:5,maximum:120}}),
  fn('get_indicator_values','Baca nilai terakhir indikator yang sedang aktif di chart.'),
  fn('get_smc_signals','Baca hasil SMC Entry Models (struktur, pending entry, trade, statistik). Indikator SMC harus aktif.'),
- fn('set_symbol','Ganti simbol chart. Contoh: BTCUSDT, XAUUSD, BINANCE:ETHUSDT.',{symbol:{type:'string'}},['symbol']),
+ fn('set_symbol','Ganti simbol chart. Contoh: BTCUSDT, XAUUSD, ETHUSDT.',{symbol:{type:'string'}},['symbol']),
  fn('set_timeframe','Ganti timeframe chart. Format: angka + satuan: t=tick, s=detik, m=menit, h=jam, d=hari, w=minggu, mo=bulan, r=rentang (mis. 15m, 45m, 4h, 1d, 1w, 3mo, 30s, 100t, 10r).',{timeframe:{type:'string',description:'Contoh: '+TIMEFRAMES.join(', ')}},['timeframe']),
  fn('add_indicator','Tambahkan indikator dari katalog (id lama ema9/ema21/sma20 juga diterima).',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),
  fn('remove_indicator','Hapus indikator dari chart (semua instance id tersebut).',{indicator:{type:'string',enum:Object.keys(AGENT_INDICATORS)}},['indicator']),

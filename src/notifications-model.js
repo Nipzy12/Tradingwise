@@ -28,9 +28,9 @@ export function createNotificationLog({limit=150,now=()=>Date.now()}={}){
 }
 
 // Turn a market stream status change into a log entry. Transient 'connecting' states are ignored.
-export function connectionEvent(previous,next,{provider='',symbol='',reason=''}={}){
+export function connectionEvent(previous,next,{symbol='',reason=''}={}){
  if(previous===next)return null;
- const label=[provider,symbol].filter(Boolean).join(' · ');
+ const label=symbol; // provider name hidden from UI
  if(next==='connected')return {kind:'connection',level:'success',title:'Stream terhubung',detail:label};
  if(next==='reconnecting'&&previous==='connected')return {kind:'connection',level:'warning',title:'Stream terputus, menyambung ulang',detail:[label,reason].filter(Boolean).join(' · ')};
  if(next==='reconnecting'&&previous!=='reconnecting')return {kind:'connection',level:'warning',title:'Stream belum tersambung, mencoba lagi',detail:[label,reason].filter(Boolean).join(' · ')};

@@ -7,16 +7,16 @@ const periods={'1m':60,'3m':180,'5m':300,'15m':900,'30m':1800,'1h':3600,'2h':720
 let catalogTask=null;
 const json=async(url,signal)=>{
  const response=await fetch(url,{signal,headers:{accept:'application/json'}});
- if(!response.ok)throw Error('Binance public API HTTP '+response.status);
+ if(!response.ok)throw Error('Feed crypto HTTP '+response.status);
  return response.json();
 };
 export async function binanceCatalog(){
  if(!catalogTask)catalogTask=json(BASE+'/api/v3/exchangeInfo').then(data=>{
-  if(!Array.isArray(data.symbols))throw Error('Binance exchangeInfo response invalid');
+  if(!Array.isArray(data.symbols))throw Error('Katalog crypto tidak valid');
   return data.symbols.filter(x=>/^[A-Z0-9_.-]{2,40}$/.test(x.symbol)).map(x=>({
    id:'BINANCE:'+x.symbol,provider:'BINANCE',symbol:x.symbol,
    name:(x.baseAsset||x.symbol)+' / '+(x.quoteAsset||''),market:'Crypto',
-   exchange:'Binance Spot',source:'Binance Spot',status:x.status||'UNKNOWN',
+   exchange:'Crypto',source:'Crypto',status:x.status||'UNKNOWN',
    live:x.status==='TRADING',baseAsset:x.baseAsset||'',quoteAsset:x.quoteAsset||''
   })).sort((a,b)=>a.symbol.localeCompare(b.symbol));
  }).catch(e=>{catalogTask=null;throw e});
@@ -29,16 +29,16 @@ export async function binanceSearch(q='',limit=70,offset=0){
 }
 export async function binanceCandles(id,interval='1h',limit=650){
  const symbol=id.split(':')[1];
- if(!/^[A-Z0-9_.-]{2,40}$/.test(symbol)||!periods[interval])throw Error('Invalid Binance symbol or timeframe');
+ if(!/^[A-Z0-9_.-]{2,40}$/.test(symbol)||!periods[interval])throw Error('Simbol atau timeframe crypto tidak valid');
  const u=BASE+'/api/v3/klines?'+new URLSearchParams({symbol,interval,limit:String(Math.min(1000,limit))});
  const rows=await json(u);
- if(!Array.isArray(rows)||!rows.length)throw Error('Binance returned empty historical candles');
+ if(!Array.isArray(rows)||!rows.length)throw Error('Feed crypto mengembalikan candle kosong');
  const candles=rows.map(r=>{
   const time=Math.floor(Number(r[0])/1000);
   return {time,open:Number(r[1]),high:Number(r[2]),low:Number(r[3]),close:Number(r[4]),volume:Number(r[5]),isOpen:(time+periods[interval])*1000>Date.now()};
  }).filter(b=>b.time>0&&[b.open,b.high,b.low,b.close].every(x=>Number.isFinite(x)&&x>0));
- if(!candles.length)throw Error('Binance returned no valid candles');
- return {candles,source:'rest',note:'BINANCE direct REST (browser)',aggregated:false,lastUpdate:candles.at(-1).time};
+ if(!candles.length)throw Error('Feed crypto tidak mengembalikan candle valid');
+ return {candles,source:'rest',note:'REST live',aggregated:false,lastUpdate:candles.at(-1).time};
 }
 export async function binanceTickers(ids){
  const symbols=ids.filter(id=>id.startsWith('BINANCE:')).map(id=>id.split(':')[1]);
@@ -52,7 +52,7 @@ export async function binanceTickers(ids){
 let hotlistCache=null;
 export async function binanceHotlists(query={}){
  const {quote,limit}=normalizeHotlistQuery(query);
- if(!hotlistCache||Date.now()-hotlistCache.at>60000){const rows=await json(BASE+'/api/v3/ticker/24hr');if(!Array.isArray(rows))throw Error('Binance 24h ticker response invalid');hotlistCache={at:Date.now(),rows}}
+ if(!hotlistCache||Date.now()-hotlistCache.at>60000){const rows=await json(BASE+'/api/v3/ticker/24hr');if(!Array.isArray(rows))throw Error('Statistik 24 jam tidak valid');hotlistCache={at:Date.now(),rows}}
  let tradable=null;try{const items=await binanceCatalog();tradable=new Set(items.filter(x=>x.status==='TRADING').map(x=>x.symbol))}catch{}
  return {provider:'BINANCE',source:'Binance Spot 24h ticker (browser)',quote,limit,updatedAt:Math.floor(hotlistCache.at/1000),stale:false,tradableFilter:Boolean(tradable),...rankHotlists(hotlistCache.rows,{quote,limit,tradable})};
 }
@@ -69,7 +69,7 @@ export function binanceSocket(id,interval,onCandle,onStatus){
     const b={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c),volume:Number(k.v),isOpen:!k.x};
     if([b.open,b.high,b.low,b.close].every(x=>Number.isFinite(x)&&x>0))onCandle?.(b);
    }catch{}};
-   socket.onerror=()=>onStatus?.('reconnecting','Binance direct WebSocket error');
+   socket.onerror=()=>onStatus?.('reconnecting','WebSocket error');
    socket.onclose=()=>{if(stopped)return;onStatus?.('reconnecting');timer=setTimeout(connect,delay);delay=Math.min(20000,delay*2)};
   }catch(e){onStatus?.('error',e.message);timer=setTimeout(connect,delay)}
  }

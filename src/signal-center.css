@@ -40,3 +40,9 @@
 .hub-btn.primary{background:#2962ff;border-color:#2962ff;color:#fff}
 .hub-btn.danger{color:#ef5350}
 .hub-empty{font-size:13px;color:var(--muted,#9598a1);padding:12px 0}
+/* Desktop Signal drawer (right sidebar) — same pane markup as mobile Pusat analisa. */
+.signal-drawer{padding:4px 14px 14px}
+.signal-drawer .hub-heading{font-size:12px;font-weight:650;letter-spacing:.4px;text-transform:uppercase;color:var(--muted,#9598a1);margin:18px 2px 8px}
+.signal-drawer .sig-history-row{cursor:pointer}
+.signal-drawer .sig-history-row:hover{background:var(--hover,rgba(127,127,127,.08))}
+.signal-drawer .sig-history-row.on-chart{box-shadow:inset 2px 0 0 #2962ff;padding-left:8px}
