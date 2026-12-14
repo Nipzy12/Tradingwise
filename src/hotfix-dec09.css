@@ -47,7 +47,6 @@ body[data-theme=light]{--tw-toggle-off:#d5d9e2;--tw-toggle-off-border:#c5cad5}
 .hub-toggle .hub-toggle-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .hub-toggle .hub-toggle-text small{margin-left:0}
 .paper-toggle{display:inline-flex;align-items:center;gap:8px}
-.sig-history-row label.pill-row{gap:8px}
 
 /* 3. Sinyal: method title above description, spaced from the toggle (flex-col gap-0.5 ml-3). */
 .sig-method{align-items:center}
