@@ -91,3 +91,16 @@
  .mobile-draw-pop.flyout-left .mdp-sub>.mdp-flyout::before{left:auto;right:-8px}
  .mdp-sub.open .mdp-chev{transform:none}
 }
+
+/* ✨ Auto Detect [Smart] > submenu: badge muted while OFF, highlighted while this drawing tracks. */
+.mdp-badge{background:var(--tw-line,#2a2e39);color:var(--tw-muted,#787b86);border:1px solid var(--tw-line,#363a45)}
+.mdp-badge.on{background:linear-gradient(90deg,#2962ff,#7e57c2);color:#fff;border-color:transparent;box-shadow:0 0 0 2px #2962ff55,0 2px 8px #2962ff66}
+.mdp-flyout-auto{overscroll-behavior:contain}
+.af-submenu .af-master{border-color:#2962ff66}
+@media (max-width:760px){
+ .mobile-draw-pop.more-menu{width:min(344px,calc(100vw - 16px))}
+ .mdp-sub.open>.mdp-flyout-auto{display:block;padding:6px 2px 2px;max-height:54vh;overflow-y:auto}
+}
+@media (min-width:761px){
+ .mdp-sub>.mdp-flyout-auto,.mdp-sub.open>.mdp-flyout-auto{width:332px;max-height:min(72vh,600px);overflow-y:auto;padding:10px}
+}

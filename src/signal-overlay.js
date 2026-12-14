@@ -64,7 +64,15 @@ export class SignalOverlay{
    parts.push(`<rect x="${cap(xs)}" y="${cap(Math.min(a,b))}" width="${Math.max(1,Math.abs(x2-x1))}" height="${Math.max(1,Math.abs(b-a))}" fill="${fill}" fill-opacity="${opacity}" stroke="${fill}" stroke-opacity=".55"/>`+(label?text(xs+6,Math.min(a,b)+12,fill,label):''));
   };
   // 1. Technical zone per method.
-  if(ok(r.zoneTop)&&ok(r.zoneBottom))rect(r.zoneTop,r.zoneBottom,colors.zone,r.kind==='sweep'?'Zona SMC':(signal.side===1?'Demand':'Supply')+(r.pattern?' '+r.pattern:''),zl,bar);
+  if(ok(r.zoneTop)&&ok(r.zoneBottom))rect(r.zoneTop,r.zoneBottom,colors.zone,r.kind==='fibo-pattern'?'Golden Pocket 0.618–0.786':r.kind==='sweep'?'Zona SMC':(signal.side===1?'Demand':'Supply')+(r.pattern?' '+r.pattern:''),zl,bar);
+  // Fibo+Pattern: marker pola di candle konfirmasi pola (segitiga arah + nama pola).
+  if(r.kind==='fibo-pattern'&&ok(r.patternPrice)){
+   const pb=ok(r.patternTime)?barIndexByTime(candles,r.patternTime):bar;
+   const mx=px(pb>=0?pb:bar),my=py(r.patternPrice);
+   if([mx,my].every(ok)&&visible(mx,mx)){drawn++;const up=signal.side===1,dy=up?10:-10;
+    parts.push(`<path d="M ${cap(mx)} ${cap(my+dy)} L ${cap(mx-5)} ${cap(my+dy*2.2)} L ${cap(mx+5)} ${cap(my+dy*2.2)} Z" fill="${col}"/>`
+     +text(mx+8,my+dy*2.2+3,col,(up?'▲ ':'▼ ')+(r.pattern||'Pola')))}
+  }
   if(ok(r.fvgTop)&&ok(r.fvgBottom))rect(r.fvgTop,r.fvgBottom,colors.fvg,'FVG imbalance',fvgBar>=0&&fvgBar<=bar?fvgBar:zl,bar);
   if(ok(r.sweepPrice))hline(r.sweepPrice,col,`Sweep ${signal.side===1?'SSL':'BSL'} ${fmt(r.sweepPrice)}`,'5 4',zl,bar);
   if(ok(r.structurePrice))hline(r.structurePrice,col,`${r.structureLabel||'CHoCH/BOS'} ${fmt(r.structurePrice)}`,'5 4',zl,bar);
@@ -87,7 +95,7 @@ export class SignalOverlay{
     row(signal.sl,colors.sl,`SL ${fmt(signal.sl)}`);
     const by=py(signal.entry);
     if(ok(by))parts.push(`<circle cx="${cap(boxStartX)}" cy="${cap(by)}" r="4" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
-    const ml=this.opts.methodLabel?.(signal.method)||signal.method;const yTop=py(signal.side===1?signal.tp:signal.sl);
+    const ml=(r.kind==='fibo-pattern'?'Fibo + Pattern · '+(r.pattern||'Pola'):this.opts.methodLabel?.(signal.method)||signal.method);const yTop=py(signal.side===1?signal.tp:signal.sl);
     if(ok(yTop))parts.push(text(tx,yTop-17,col,ml)); // one line above the TP/SL label (was 2 px apart → overlapped)
    }else culled++;
   }

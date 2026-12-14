@@ -1,0 +1,19 @@
+/* Auto-Detect Fibo & Pattern (2026-12-14): overlay layer + settings panel. */
+#autoFiboOverlay,#autoPatternOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:hidden}
+#chartStage.chart-nontime #autoFiboOverlay,#chartStage.chart-nontime #autoPatternOverlay{display:none}
+.af-panel{display:flex;flex-direction:column;gap:14px}
+.af-section{display:flex;flex-direction:column;gap:8px}
+.af-head{margin:0;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted,#8b93a7)}
+.af-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border2,#232838);border-radius:8px;cursor:pointer}
+.af-row-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.af-row-name{font-weight:600;font-size:13px}
+.af-row-desc{font-size:11px;color:var(--muted,#8b93a7);line-height:1.35}
+.af-field{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--border2,#232838);border-radius:8px}
+.af-field-label{font-weight:600;font-size:13px}
+.af-hint,.af-note{font-size:11px;color:var(--muted,#8b93a7);line-height:1.45;margin:0}
+.af-seg{display:flex;flex-wrap:wrap;gap:6px}
+.af-seg-btn{flex:1 1 auto;min-height:36px;padding:6px 10px;border:1px solid var(--border2,#2a3042);border-radius:999px;font-size:12px;font-weight:600;color:var(--muted,#9aa3b8);background:transparent;cursor:pointer;white-space:nowrap}
+.af-seg-btn.active{background:#2962ff;border-color:#2962ff;color:#fff}
+@media (max-width:420px){.af-seg-btn{font-size:11px;padding:6px 8px}}
+.af-submenu{gap:10px}
+.af-submenu .af-row,.af-submenu .af-field{padding:7px 9px}

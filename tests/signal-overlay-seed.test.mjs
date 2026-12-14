@@ -38,7 +38,7 @@ test('dedupe: unique ids, re-scan writes nothing new, outcome upgrades only',()=
  const done=out.map(s=>({...s,status:'Hit TP'}));assert.equal(seedWrites(out.map(s=>({...s,status:'open'})),done).length,0,'never downgrade a stored outcome');
 });
 test('no methods ON → no seeding; key changes with symbol/tf/methods',()=>{
- assert.deepEqual(seedRecentSignals(walk(200),{methods:{'smc-sweep':false,'supply-demand':false,'breakout-retest':false,'trend-rsi-div':false}},ctx),[]);
+ assert.deepEqual(seedRecentSignals(walk(200),{methods:{'smc-sweep':false,'supply-demand':false,'breakout-retest':false,'trend-rsi-div':false,'fibo-pattern':false}},ctx),[]);
  const a=seedKey({symbol:'A',tf:'1h',settings:ALL}),b=seedKey({symbol:'A',tf:'4h',settings:ALL}),c=seedKey({symbol:'B',tf:'1h',settings:ALL}),d=seedKey({symbol:'A',tf:'1h',settings:{methods:{'smc-sweep':true,'supply-demand':false,'breakout-retest':false,'trend-rsi-div':false}}});
  assert.equal(new Set([a,b,c,d]).size,4);assert.equal(a,seedKey({symbol:'A',tf:'1h',settings:ALL}));
 });

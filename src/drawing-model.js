@@ -213,6 +213,9 @@ export function normalizeDrawing(d,candles=[]){
  if(!d||!TOOL_IDS.includes(d.type))return null;
  const a=normalizeAnchor(candles,d.a),b=normalizeAnchor(candles,d.b||d.a);if(!a||!b)return null;
  const out={id:String(d.id||globalThis.crypto?.randomUUID?.()||Date.now()+Math.random()).slice(0,80),type:d.type,a,b,style:normalizeStyle(d.type,d.style),text:String(d.text??'').slice(0,200),locked:d.locked===true,hidden:d.hidden===true,visibleTimeframes:normalizeVisibleTimeframes(d.visibleTimeframes)};
+ // Per-drawing Auto Detect master (fib/pattern ••• submenu). Only kept when ON, so old
+ // drawings stay byte-identical; persisted with the drawing (per symbol, across timeframes).
+ if(d.autoDetect===true)out.autoDetect=true;
  for(const k of POINT_KEYS.slice(2,TOOL_CATALOG[d.type].points)){out[k]=normalizeAnchor(candles,d[k]);if(!out[k])return null}
  if(['long','short'].includes(d.type)){
   out.risk=normalizeRisk(d.risk);out.pos=normalizePositionStyle(d.pos);out.c=normalizeAnchor(candles,d.c);
@@ -236,7 +239,7 @@ export function normalizeDrawing(d,candles=[]){
  return out;
 }
 export function shiftDrawing(d,candles,deltaLogical,deltaPrice){
- const out=clone(d);
+ const out=clone(d);delete out.autoDetect; // manual body drag / duplicate / paste: never auto-tracked
  const move=p=>{if(Math.abs(deltaLogical)<1e-9)return {...p,price:p.price+deltaPrice};const l=logicalAt(candles,p.time,p.logical)+deltaLogical;return anchor(candles,l,p.price+deltaPrice)};
  for(const k of POINT_KEYS)if(out[k])out[k]=move(out[k]);
  if(out.points)out.points=out.points.map(move);

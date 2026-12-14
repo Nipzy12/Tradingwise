@@ -122,7 +122,7 @@ export class DrawingLayer{
    const d=this.drawings.find(x=>x.id===id),p=this.fromEvent(e,{snap:false});
    // Ctrl/Cmd + drag on a drawing body: drag a fresh copy, the original stays.
    if(d&&p&&(e.ctrlKey||e.metaKey)&&!handle&&this.tool==='pointer'&&!this.lockAll&&this.drawings.length<MAX_DRAWINGS){
-    const before=deep(this.drawings),copy=deep(d);copy.id=String(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));copy.locked=false;copy.hidden=false;
+    const before=deep(this.drawings),copy=deep(d);copy.id=String(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));copy.locked=false;copy.hidden=false;delete copy.autoDetect;
     this.drawings.push(copy);this.selected=copy.id;
     this.gesture={mode:'edit',id:copy.id,handle:null,original:deep(copy),before,start:p,x:e.clientX,y:e.clientY,moved:false,copyOf:d.id};this.capture(e);this.render();return;
    }
@@ -154,6 +154,7 @@ export class DrawingLayer{
   e.preventDefault();
   if(g.mode==='edit'){
    let d=deep(g.original);
+   if(g.handle)delete d.autoDetect; // manual anchor drag overrides Auto Detect (body drag: shiftDrawing clears it)
    if(isVariablePath(d.type)&&/^p\d+$/.test(g.handle||'')&&d.points[Number(g.handle.slice(1))]){const i=Number(g.handle.slice(1));d.points[i]=p;d.a=d.points[0];d.b=d.points.at(-1)}
    else if(g.handle&&position(d.type)&&POSITION_HANDLES.includes(g.handle))d=dragPosition(d,g.handle,p,this.chart.candles,positionTick(this.chart.getSymbol?.(),d.a.price).tick);
    else if(g.handle&&POINT_KEYS.includes(g.handle)){
@@ -209,10 +210,16 @@ export class DrawingLayer{
   if(this.drawings.length>=MAX_DRAWINGS){this.onToast?.('Maksimal '+MAX_DRAWINGS+' objek per simbol.');return null}
   this.remember();this.drawings.push(fixed);this.selected=fixed.id;this.changed();return fixed.id;
  }
- update(id,patch){
+ // opts.keepAuto: auto-tracking anchor updates keep the master ON; any other anchor patch
+ // (flip, coordinate edit…) is a manual adjustment and turns Auto Detect OFF unless the patch
+ // explicitly sets autoDetect. opts.history=false: tracking must not flood the undo stack.
+ update(id,patch,opts={}){
   const old=this.drawings.find(x=>x.id===id);if(!old)return false;
-  const next=normalizeDrawing({...old,...patch,id,type:old.type},this.chart.candles);if(!next)return false;
-  this.remember();this.drawings=this.drawings.map(x=>x.id===id?next:x);this.changed();return true;
+  const merged={...old,...patch,id,type:old.type};
+  if(!opts.keepAuto&&!('autoDetect' in patch)&&POINT_KEYS.some(k=>k in patch))delete merged.autoDetect;
+  const next=normalizeDrawing(merged,this.chart.candles);if(!next)return false;
+  if(opts.history!==false)this.remember();
+  this.drawings=this.drawings.map(x=>x.id===id?next:x);this.changed();return true;
  }
  // Live preview for settings modals: swap the drawing in memory and re-render, without undo entry or persistence.
  previewEdit(id,patch){const old=this.drawings.find(x=>x.id===id);if(!old)return false;const next=normalizeDrawing({...old,...patch,id,type:old.type},this.chart.candles);if(!next)return false;this.drawings=this.drawings.map(x=>x.id===id?next:x);this.render();return true}

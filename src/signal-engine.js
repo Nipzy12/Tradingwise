@@ -12,17 +12,21 @@ import {computeSMC} from './smc.js';
 import {srlevels} from './ta-structure.js';
 import {detectSnDZones,firstRetest} from './snd-zones.js';
 import {ema,rsi,macd,stoch,atr} from './ta.js';
+import {detectSwingPivots} from './swing-pivots.js';
+import {detectPatterns} from './auto-pattern.js';
+import {levelPrice,OTE_ZONE} from './auto-fibo.js';
 
 export const SIGNAL_METHODS=Object.freeze([
  {id:'smc-sweep',label:'SMC Liquidity Sweep',desc:'Sapuan wick BSL/SSL + konfirmasi CHoCH/BOS'},
  {id:'supply-demand',label:'Supply & Demand Retest',desc:'Zona segar RBR/DBD + FVG imbalance'},
  {id:'breakout-retest',label:'Breakout & Retest',desc:'Penembusan S/R + filter ATR(14)'},
  {id:'trend-rsi-div',label:'Trend + RSI Divergence',desc:'Filter EMA 50/200 + divergensi RSI(14)'},
+ {id:'fibo-pattern',label:'Fibo + Pattern Confluence',desc:'Pola reversal/likuiditas terkonfirmasi di Golden Pocket 0.618–0.786'},
 ]);
 export const METHOD_IDS=Object.freeze(SIGNAL_METHODS.map(m=>m.id));
 export const RR_OPTIONS=Object.freeze(['1:1.5','1:2','1:3']);
 export const DEFAULT_SIGNAL_SETTINGS=Object.freeze({
- methods:{'smc-sweep':true,'supply-demand':true,'breakout-retest':true,'trend-rsi-div':true},
+ methods:{'smc-sweep':true,'supply-demand':true,'breakout-retest':true,'trend-rsi-div':true,'fibo-pattern':true},
  confluence:'any', // 'any' = metode mana pun, 'all' = >=2 metode searah dalam ±2 bar
  rr:'1:2', lookback:300,
 });
@@ -179,11 +183,82 @@ export function detectTrendRsiDiv(candles,{symbol='?',tf='1h',rr=2}={}){
  return out;
 }
 
+// --- Metode 5: Fibo + Pattern Confluence (Stage 3) ---
+// Sinyal valid bila pola REVERSAL/LIKUIDITAS terkonfirmasi muncul dengan harga referensinya
+// (ekstrem pola / tepi zona) di dalam Golden Pocket 0.618–0.786 struktur swing yang searah:
+// pola bullish di pocket koreksi leg naik -> Long, cermin bearish -> Short.
+// Eligible set TETAP (tidak mengikuti toggle kategori/filter arah/close-lock flyout Auto-Detect,
+// jadi metode bekerja tanpa drawing apa pun di chart); hanya Sensitivitas Pivot yang dibagi
+// dengan pengaturan Auto-Detect (ctx.sensitivity). Entry = close candle konfirmasi, SL di balik
+// swing 1.0 (rasio 1.05, sama dengan Setup Entry Auto-Fibo), TP dari Rasio uji RR, invalid = 1.0.
+// Seperti SMC sweep, detector hanya menilai candle tertutup TERAKHIR (confirmedAt == bar terakhir):
+// seeding/backtest memanggilnya per bar dengan slice <= bar itu, jadi tidak ada look-ahead dan
+// struktur/pola tidak pernah dihitung ulang dengan data masa depan.
+export const FIBO_PATTERN_KINDS=Object.freeze(new Set([
+ // Candlestick reversal (inside bar netral, tidak ikut)
+ 'bullishEngulfing','bearishEngulfing','pinBarBullish','pinBarBearish','morningStar','eveningStar',
+ // Likuiditas & Quasimodo
+ 'quasimodoBullish','quasimodoBearish','threeDrives','turtleSoupBullish','turtleSoupBearish',
+ // Klasik reversal saja (triangle/flag = continuation, tidak ikut)
+ 'doubleTop','doubleBottom','headShoulders','inverseHeadShoulders',
+ // Harmonik (reversal di PRZ)
+ 'gartley','bat','butterfly',
+]));
+const FIBO_PATTERN_SETTINGS=Object.freeze({direction:'all',closeLock:true,categories:Object.freeze({
+ candlestick:true,classic:true,harmonic:true,liquidity:true,gap:false,compression:false,trendline:false,score:false})});
+// Harga referensi pola yang harus berada di Golden Pocket: tepi zona terdekat arah pola,
+// atau ekstrem titik/marker pola (low pola bullish, high pola bearish).
+function patternRefPrice(ev){
+ if(ev.zone&&ok(ev.zone.top)&&ok(ev.zone.bottom))return ev.direction==='bullish'?ev.zone.bottom:ev.zone.top;
+ const prices=[...(ev.points||[]).map(p=>p.price),...(ev.markers||[]).map(m=>m.price)].filter(ok);
+ if(!prices.length)return NaN;
+ return ev.direction==='bullish'?Math.min(...prices):Math.max(...prices);
+}
+export function detectFiboPattern(candles,{symbol='?',tf='1h',rr=2,sensitivity='normal'}={}){
+ const cs=closedCandles(candles);if(cs.length<30)return [];
+ const last=cs.length-1,entry=cs[last].close;
+ const {pivots}=detectSwingPivots(cs,{sensitivity});
+ // 6 leg terakhir: pola klasik (double bottom/H&S) selesai beberapa leg setelah impulsnya.
+ const legs=[];
+ for(let i=0;i+1<pivots.length;i++){const a=pivots[i],b=pivots[i+1];
+  if(a.type!==b.type&&Math.abs(b.price-a.price)>0)legs.push({a,b,direction:b.type==='high'?'bullish':'bearish',range:Math.abs(b.price-a.price)})}
+ const recentLegs=legs.slice(-6);if(!recentLegs.length)return [];
+ const events=detectPatterns(cs,{sensitivity,settings:FIBO_PATTERN_SETTINGS,history:3})
+  .filter(ev=>ev.direction!=='neutral'&&FIBO_PATTERN_KINDS.has(ev.kind)&&ev.confirmedAt===last);
+ let best=null;
+ for(const ev of events){
+  const side=ev.direction==='bullish'?1:-1,ref=patternRefPrice(ev);
+  if(!ok(ref))continue;
+  // Leg impuls searah pola yang sudah selesai sebelum pola terkonfirmasi; leg terbaru yang cocok menang.
+  for(const leg of [...recentLegs].reverse()){
+   if(leg.direction!==ev.direction||leg.b.index>ev.endIndex)continue;
+   const p618=levelPrice(leg,OTE_ZONE.from),p786=levelPrice(leg,OTE_ZONE.to);
+   const pocketLow=Math.min(p618,p786),pocketHigh=Math.max(p618,p786);
+   if(ref<pocketLow||ref>pocketHigh)continue; // pola di luar Golden Pocket
+   // Entry masih di area koreksi (rasio 0.382–0.886): belum breakout melewati 0.382, belum invalid.
+   const ratio=(leg.b.price-entry)*side/leg.range;
+   if(ratio<.382||ratio>.886)continue;
+   const sl=levelPrice(leg,1.05),risk=Math.abs(entry-sl);
+   if(!(risk>0))continue;
+   const sig=mkSignal('fibo-pattern',symbol,tf,side,entry,sl,entry+side*risk*rr,
+    leg.a.price,last,cs[last].time,rr,{kind:'fibo-pattern',pattern:ev.label,patternKind:ev.kind,
+     category:ev.category,quality:ev.quality,patternTarget:ev.target??null,
+     patternPrice:ref,patternTime:cs[ev.endIndex]?.time??null,
+     zoneTop:pocketHigh,zoneBottom:pocketLow,zoneTime:leg.b.time,
+     swingA:leg.a.price,swingB:leg.b.price,sensitivity});
+   if(!best||(ev.quality??0)>(best.reason.quality??0))best=sig;
+   break; // satu leg per pola
+  }
+ }
+ return best?[best]:[];
+}
+
 export const DETECTORS=Object.freeze({
  'smc-sweep':detectSmcSweep,
  'supply-demand':detectSupplyDemand,
  'breakout-retest':detectBreakoutRetest,
  'trend-rsi-div':detectTrendRsiDiv,
+ 'fibo-pattern':detectFiboPattern,
 });
 
 // Jalankan engine pada candle tertutup. Confluence 'all': hanya sinyal yang didukung >=2
@@ -199,7 +274,8 @@ export function runSignalEngine(candles,settingsInput={},ctx={}){
   for(const s of det(cs,{...ctx,rr,settings:ctx.smcSettings||{}}))all.push({...s,rr:settings.rr});
  }
  all.sort((a,b)=>a.bar-b.bar);
- if(settings.confluence!=='all'||all.length<2)return all;
+ // 'all' selalu lewat merge (sama seperti seeding): satu sinyal tunggal bukan confluence.
+ if(settings.confluence!=='all')return all;
  return confluenceMerge(all);
 }
 // Confluence 'all': keep only signals backed by >=2 different methods on the same side within ±2 bars.
