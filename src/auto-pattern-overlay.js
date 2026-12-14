@@ -26,7 +26,7 @@ export class AutoPatternOverlay{
   const px=i=>chart.logicalToCoordinate(i),py=p=>chart.priceToCoordinate(p);
   const cap=n=>Math.max(-20000,Math.min(20000,n));
   const fmt=p=>this.opts.format?this.opts.format(p):Number(p).toLocaleString('en-US',{maximumFractionDigits:p<10?5:2});
-  const preset=data.preset||'ringkas',showScore=data.showScore!==false;
+  const preset=data.preset||'ringkas';
   const visible=(xa,xb)=>{const s0=Math.min(xa,xb),e0=Math.max(xa,xb);return !(e0<0||s0>plotW)};
   let drawn=0,culled=0;
   const parts=[`<defs><clipPath id="autoPatternPlotClip"><rect x="0" y="0" width="${plotW}" height="${h}"/></clipPath></defs><g pointer-events="none" clip-path="url(#autoPatternPlotClip)">`];
@@ -35,6 +35,7 @@ export class AutoPatternOverlay{
   const newestByCat=new Map();
   for(const ev of events)newestByCat.set(ev.category,Math.max(newestByCat.get(ev.category)??-1,ev.endIndex));
   for(const ev of events){
+   const showScore=ev.showScore===true; // per-tool score toggle, set by app
    const color=C[ev.direction]||C.neutral;
    const dim=ev.endIndex>=newestByCat.get(ev.category)?1:.45;
    const xa=px(ev.startIndex),xb=px(ev.endIndex+8);
@@ -45,18 +46,18 @@ export class AutoPatternOverlay{
    for(const z of ev.zones||[]){
     const zx0=px(z.fromIndex),zx1=px(z.toIndex),zy0=py(z.top),zy1=py(z.bottom);
     if(![zx0,zx1,zy0,zy1].every(ok)||!visible(zx0,zx1))continue;
-    parts.push(`<rect x="${cap(Math.min(zx0,zx1))}" y="${cap(Math.min(zy0,zy1))}" width="${Math.max(1,Math.abs(zx1-zx0))}" height="${Math.max(1,Math.abs(zy1-zy0))}" fill="${color}" fill-opacity="${.14*dim}" stroke="${color}" stroke-opacity="${.5*dim}"/>`);
+    parts.push(`<rect data-ap-scope="${esc(ev.scope||'')}" x="${cap(Math.min(zx0,zx1))}" y="${cap(Math.min(zy0,zy1))}" width="${Math.max(1,Math.abs(zx1-zx0))}" height="${Math.max(1,Math.abs(zy1-zy0))}" fill="${color}" fill-opacity="${.14*dim}" stroke="${color}" stroke-opacity="${.5*dim}"/>`);
    }
    if(preset!=='zona'){
     if(ev.points?.length>1){
      const pts=ev.points.map(p=>[px(p.index),py(p.price)]).filter(([x,y])=>ok(x)&&ok(y));
-     if(pts.length>1)parts.push(`<polyline points="${pts.map(([x,y])=>cap(x)+','+cap(y)).join(' ')}" fill="none" stroke="${color}" stroke-opacity="${.85*dim}" stroke-width="1.4"/>`);
+     if(pts.length>1)parts.push(`<polyline data-ap-scope="${esc(ev.scope||'')}" points="${pts.map(([x,y])=>cap(x)+','+cap(y)).join(' ')}" fill="none" stroke="${color}" stroke-opacity="${.85*dim}" stroke-width="1.4"/>`);
      for(const [x,y] of pts)parts.push(`<circle cx="${cap(x)}" cy="${cap(y)}" r="2.4" fill="${color}" fill-opacity="${dim}"/>`);
     }
     for(const l of ev.lines||[]){
      const x1=px(l.from.index),y1=py(l.from.price),x2=px(l.to.index),y2=py(l.to.price);
      if(![x1,y1,x2,y2].every(ok)||!visible(x1,x2))continue;
-     parts.push(`<line x1="${cap(x1)}" y1="${cap(y1)}" x2="${cap(x2)}" y2="${cap(y2)}" stroke="${color}" stroke-opacity="${.7*dim}" stroke-width="1.2" ${l.dash?`stroke-dasharray="${l.dash}"`:''}/>`);
+     parts.push(`<line data-ap-scope="${esc(ev.scope||'')}" x1="${cap(x1)}" y1="${cap(y1)}" x2="${cap(x2)}" y2="${cap(y2)}" stroke="${color}" stroke-opacity="${.7*dim}" stroke-width="1.2" ${l.dash?`stroke-dasharray="${l.dash}"`:''}/>`);
     }
    }
    // Direction arrows at markers (candlestick / sweep / breakout).
@@ -69,7 +70,7 @@ export class AutoPatternOverlay{
    if(showScore&&preset!=='zona'&&ok(ev.target)){
     const tx0=px(ev.endIndex),tx1=px(ev.endIndex+8),ty=py(ev.target);
     if([tx0,tx1,ty].every(ok)&&visible(tx0,tx1))
-     parts.push(`<line x1="${cap(tx0)}" y1="${cap(ty)}" x2="${cap(tx1)}" y2="${cap(ty)}" stroke="${C.target}" stroke-opacity="${.8*dim}" stroke-width="1.2" stroke-dasharray="6 4"/>`
+     parts.push(`<line data-ap-scope="${esc(ev.scope||'')}" x1="${cap(tx0)}" y1="${cap(ty)}" x2="${cap(tx1)}" y2="${cap(ty)}" stroke="${C.target}" stroke-opacity="${.8*dim}" stroke-width="1.2" stroke-dasharray="6 4"/>`
       +text(tx0+6,ty-4,C.target,'Target '+fmt(ev.target),dim));
    }
    // Label bound to the pattern's own start X + 6 (never clamped to the screen edge).

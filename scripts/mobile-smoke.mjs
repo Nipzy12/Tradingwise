@@ -648,7 +648,8 @@ try{
  // Auto Detect submenu on Fib Retracement: hover flyout, master ON snaps + tracks, badge highlights
  await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect]').hover();
  await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').waitFor({state:'visible'});
- assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="feature:"]').count(),10,'10 Auto-Fibo toggles in flyout');
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="tool:fibRetracement:"]').count(),7,'7 scoped Fib Retracement toggles in flyout');
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="tool:fibFan:"]').count(),0,'no Fan toggles on Fib Retracement');
  await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').click();
  await toastText('✨ Auto Detect aktif');
  await dp.waitForFunction(()=>document.querySelector('#mobileDrawPop [data-pop-subtoggle=autoDetect] .mdp-badge.on'));
@@ -675,9 +676,10 @@ try{
  // Auto Detect on XABCD: 5 alternating fractal pivots
  await pick('qa-xabcd');await more();await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect]').hover();
  await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').waitFor({state:'visible'});
- assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="pattern:cat:"]').count(),8,'8 Auto-Pattern category toggles in flyout');
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="tool:harmonic:"]').count(),5,'5 scoped Harmonic toggles in flyout');
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="tool:chartWedge:"]').count(),0,'no Chart/Wedge toggles on XABCD');
  assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle="pattern:closeLock"]').isChecked(),true,'close-lock anti-repaint default ON');
- assert.match(await dp.locator('#mobileDrawPop .mdp-flyout-auto').innerText(),/Filter Arah Pola/,'pattern direction filter in flyout');
+ assert.match(await dp.locator('#mobileDrawPop .mdp-flyout-auto').innerText(),/Filter Arah/,'pattern direction filter in flyout');
  await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').click();
  await toastText('✨ Auto Detect aktif');await dp.evaluate(()=>document.querySelector('#mobileDrawBar [data-mdb=more]').click()); // close popover, keep selection
  m=await market();s=await stored();

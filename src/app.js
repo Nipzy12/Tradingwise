@@ -53,11 +53,12 @@ import {createLayoutStore,SIGNAL_LAYOUT_NAME} from './signal-layouts.js';
 import {seedRecentSignals,pickOverlaySignal,seedWrites,seedKey} from './signal-seed.js';
 import {SignalOverlay} from './signal-overlay.js';
 import {signalPaneHtml,refreshSignalPane,handleSignalPaneEvent} from './signal-panel.js';
-import {detectSwingPivots,swingStructures,abcTriple,autoTrackPatch,patchMovesDrawing,AUTO_FIB_TYPES,AUTO_PATTERN_TYPES} from './swing-pivots.js';
+import {detectSwingPivots,swingStructures,abcTriple,autoTrackPatch,patchMovesDrawing} from './swing-pivots.js';
 import {NON_TIME_MESSAGE,insufficientMessage} from './auto-detect.js';
-import {loadAutoFiboSettings,saveAutoFiboSettings,normalizeAutoFiboSettings,levelPrice,htfFor,createTouchAlert} from './auto-fibo.js';
+import {loadAutoFiboSettings,saveAutoFiboSettings,normalizeAutoFiboSettings,levelPrice,htfFor,createTouchAlert,createCrossAlert,fanPriceAt} from './auto-fibo.js';
+import {scopeIdForType,eventInScope,categoriesForScopes,isFibScope,isPatternScope} from './auto-tool-scopes.js';
 import {AutoFiboOverlay} from './auto-fibo-overlay.js';
-import {detectPatterns} from './auto-pattern.js';
+import {detectPatterns,patternTrackPatch} from './auto-pattern.js';
 import {AutoPatternOverlay} from './auto-pattern-overlay.js';
 import {detectSnDZones} from './snd-zones.js';
 import {normalizeTf,tfSeconds,shortLabel,fullLabel,isSyntheticTf,isStreamTf,tfKind,parseTf} from './timeframes.js';
@@ -191,6 +192,7 @@ const signalOverlay=new SignalOverlay(chart,$('signalOverlay'),{format:v=>displa
 let autoFiboSettings=loadAutoFiboSettings(localStorage);
 const autoFiboOverlay=new AutoFiboOverlay(chart,$('autoFiboOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 const autoFiboTouch=createTouchAlert();
+const autoCrossAlerts={fan:createCrossAlert(),trendline:createCrossAlert(),channel:createCrossAlert()};
 const autoPatternOverlay=new AutoPatternOverlay(chart,$('autoPatternOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 let autoFiboKey='',autoPatternKey='',autoFiboHtf={key:'',data:null,note:'',at:0};
 let lastPatternEvents=[]; // Stage 3: confirmed pattern events on the active chart
@@ -208,20 +210,59 @@ function autoPatternCandles(){
  if(Number.isFinite(until))list=list.filter(c=>c.time<=until);
  return autoFiboSettings.pattern.closeLock?closedCandles(list):list;
 }
+// Active Auto-Detect scopes = scopes of drawings whose per-drawing master is ON.
+// Each scope renders ONLY its own functions; different tools coexist without
+// cross-rendering (per-tool refactor).
+function activeAutoScopes(){
+ const set=new Set();
+ for(const d of drawingLayer.drawings)if(d.autoDetect===true){const id=scopeIdForType(d.type);if(id)set.add(id)}
+ return set;
+}
 function updateAutoPattern(force=false){
  const s=autoFiboSettings;
- const autoPat=drawingLayer.drawings.some(d=>d.autoDetect===true&&AUTO_PATTERN_TYPES.includes(d.type));
- if(!signalOverlayAllowed()||!autoPat){autoPatternOverlay.clear();autoPatternKey='';lastPatternEvents=[];return}
+ const active=[...activeAutoScopes()].filter(isPatternScope);
+ if(!signalOverlayAllowed()||!active.length){autoPatternOverlay.clear();autoPatternKey='';lastPatternEvents=[];return}
  const candles=autoPatternCandles();
  if(candles.length<10){autoPatternOverlay.clear();lastPatternEvents=[];return}
  const last=candles.at(-1);
  const key=[state.symbol,state.tf,last.time,candles.length,s.pattern.closeLock?'':last.close,
   drawingLayer.drawings.filter(d=>d.autoDetect).map(d=>d.id).join(','),
-  s.sensitivity,s.preset,s.history,JSON.stringify(s.pattern)].join('|');
+  s.sensitivity,s.preset,s.history,JSON.stringify(s.pattern),JSON.stringify(s.tools),active.join(',')].join('|');
  if(!force&&key===autoPatternKey){autoPatternOverlay.render();return}
  autoPatternKey=key;
- lastPatternEvents=detectPatterns(candles,{sensitivity:s.sensitivity,settings:s.pattern,history:s.history});
- autoPatternOverlay.setData({events:lastPatternEvents,preset:s.preset,showScore:s.pattern.categories.score});
+ const cats=categoriesForScopes(active,s.tools);
+ const detected=detectPatterns(candles,{sensitivity:s.sensitivity,
+  settings:{direction:s.pattern.direction,closeLock:s.pattern.closeLock,categories:cats},history:s.history});
+ // Tag each event with the scope that owns it; trendline renders the main line
+ // only, channel renders both lines — never each other's geometry.
+ const events=[];
+ for(const ev of detected){
+  for(const scopeId of active){
+   if(!eventInScope(ev,scopeId,s.tools[scopeId]))continue;
+   const copy={...ev,scope:scopeId,showScore:s.tools[scopeId]?.score===true};
+   if(scopeId==='trendline')copy.lines=(ev.lines||[]).slice(0,1);
+   events.push(copy);
+   break;
+  }
+ }
+ lastPatternEvents=events;
+ autoPatternOverlay.setData({events,preset:s.preset});
+ // Breakout alerts: trendline/channel close crossing the snapped line (once + re-arm).
+ const live=state.candles.at(-1)?.close,range=Math.abs(candles.at(-1).high-candles.at(-1).low)||1;
+ for(const scopeId of ['trendline','channel']){
+  const tg=s.tools[scopeId];
+  if(!active.includes(scopeId)||!tg?.breakoutAlert)continue;
+  const ev=events.filter(e=>e.scope===scopeId).at(-1);
+  const line=scopeId==='channel'?ev?.lines?.[1]||ev?.lines?.[0]:ev?.lines?.[0];
+  if(!line)continue;
+  const span=line.to.index-line.from.index;if(!span)continue;
+  const linePrice=line.from.price+(line.to.price-line.from.price)*((candles.length-1-line.from.index)/span);
+  if(autoCrossAlerts[scopeId].update(live,linePrice,range*10)){
+   const msg='Harga menembus '+(scopeId==='channel'?'batas Parallel Channel':'garis Trendline')+' ('+displayNum(linePrice,state.symbol)+') · '+(sym().symbol||state.symbol)+' '+shortLabel(state.tf);
+   toast('🔔 '+msg,'success',6000);
+   try{logEvent({kind:'alert',level:'info',title:'Auto Detect: breakout '+(scopeId==='channel'?'Channel':'Trendline'),detail:msg})}catch{}
+  }
+ }
 }
 async function refreshAutoFiboHtf(){
  const tf=htfFor(tfSeconds(state.tf));
@@ -245,11 +286,23 @@ async function refreshAutoFiboHtf(){
 // Per-drawing Auto Detect master (••• > ✨ Auto Detect [Smart] >): ON drawings snap to and
 // track the latest swing; the overlay features render while at least one fib drawing is ON.
 // Visual controls + function toggles stay shared global prefs. Replay never mutates anchors.
+// Snap patch for one auto drawing: fib scopes + legacy pattern types via swing
+// pivots/finder; pattern scopes via their own detector's latest event.
+function autoPatchFor(d,candles){
+ const scopeId=scopeIdForType(d.type);
+ if(scopeId&&isPatternScope(scopeId)){
+  const list=autoFiboSettings.pattern.closeLock?candles:autoPatternCandles();
+  return patternTrackPatch(scopeId,list,{sensitivity:autoFiboSettings.sensitivity,
+   direction:autoFiboSettings.pattern.direction,closeLock:autoFiboSettings.pattern.closeLock,
+   tools:autoFiboSettings.tools,history:autoFiboSettings.history})?.patch||null;
+ }
+ return autoTrackPatch(d,candles,{sensitivity:autoFiboSettings.sensitivity,range:chart.visibleLogicalRange?.()});
+}
 function trackAutoDrawings(candles){
  if(state.replay)return;
  for(const d of drawingLayer.drawings){
   if(d.autoDetect!==true||d.locked)continue;
-  const patch=autoTrackPatch(d,candles,{sensitivity:autoFiboSettings.sensitivity,range:chart.visibleLogicalRange?.()});
+  const patch=autoPatchFor(d,candles);
   if(patch&&patchMovesDrawing(d,patch))drawingLayer.update(d.id,patch,{keepAuto:true,history:false});
  }
 }
@@ -258,7 +311,7 @@ function setDrawingAutoDetect(d,on){
  if(!on){drawingLayer.update(d.id,{autoDetect:false});updateAutoFibo(true);return true}
  if(d.locked||drawingLayer.lockAll){toast('Objek dikunci.');return false}
  if(!signalOverlayAllowed()){toast(NON_TIME_MESSAGE,'',3000);return false}
- const patch=autoTrackPatch(d,autoFiboCandles(),{sensitivity:autoFiboSettings.sensitivity,range:chart.visibleLogicalRange?.()});
+ const patch=autoPatchFor(d,autoFiboCandles());
  if(!patch){toast(insufficientMessage(d.type),'',3000);return false}
  if(!drawingLayer.update(d.id,{...patch,autoDetect:true}))return false;
  toast('✨ Auto Detect aktif · mengikuti Swing High/Low terbaru','success',3000);
@@ -270,38 +323,54 @@ function setAutoFiboSettings(next){
  // Sensitivitas Pivot dibagi dengan metode Signal Fibo+Pattern -> seed ulang bila berubah.
  if(autoFiboSettings.sensitivity!==prevSensitivity)void seedSignalsNow();
  saveAutoFiboSettings(localStorage,autoFiboSettings);
- autoFiboTouch.reset();autoFiboKey='';autoPatternKey='';updateAutoFibo(true);
+ autoFiboTouch.reset();Object.values(autoCrossAlerts).forEach(a=>a.reset());autoFiboKey='';autoPatternKey='';updateAutoFibo(true);
 }
 function updateAutoFibo(force=false){
  const s=autoFiboSettings;
- const autoFib=drawingLayer.drawings.some(d=>d.autoDetect===true&&AUTO_FIB_TYPES.includes(d.type));
+ const active=activeAutoScopes();
+ const fibScopes=[...active].filter(isFibScope);
  if(!signalOverlayAllowed()){autoFiboOverlay.clear();autoFiboKey='';updateAutoPattern(force);return}
  const candles=autoFiboCandles();
  if(candles.length<10){autoFiboOverlay.clear();updateAutoPattern(force);return}
  trackAutoDrawings(candles);
  updateAutoPattern(force);
- if(!autoFib){autoFiboOverlay.clear();autoFiboKey='';return}
+ if(!fibScopes.length){autoFiboOverlay.clear();autoFiboKey='';return}
  const last=candles.at(-1);
- const key=[state.symbol,state.tf,last.time,candles.length,drawingLayer.drawings.filter(d=>d.autoDetect).map(d=>d.id).join(','),s.sensitivity,s.preset,s.history,JSON.stringify(s.features),autoFiboHtf.key,autoFiboHtf.data?.high??''].join('|');
+ const key=[state.symbol,state.tf,last.time,candles.length,drawingLayer.drawings.filter(d=>d.autoDetect).map(d=>d.id).join(','),
+  s.sensitivity,s.preset,s.history,JSON.stringify(s.tools),fibScopes.join(','),autoFiboHtf.key,autoFiboHtf.data?.high??''].join('|');
  if(!force&&key===autoFiboKey){autoFiboOverlay.render();return}
  autoFiboKey=key;
  const {pivots}=detectSwingPivots(candles,{sensitivity:s.sensitivity});
  const structures=swingStructures(pivots,s.history);
  if(!structures.length){autoFiboOverlay.clear();return}
+ const scopes=Object.fromEntries(fibScopes.map(id=>[id,s.tools[id]]));
  let zones=[],fvgs=[];
- if(s.features.confluence){
+ if(scopes.fibRetracement?.confluence||scopes.fibExtension?.confluence){
   try{const z=detectSnDZones(candles,sndOpts());zones=z.active||[];fvgs=zones.map(x=>x.fvg).filter(Boolean)}catch{}
  }
- if(s.features.htf)void refreshAutoFiboHtf();
- autoFiboOverlay.setData({structures,abc:abcTriple(pivots),settings:s,zones,fvgs,htf:s.features.htf?autoFiboHtf.data:null,lastClose:last.close});
- // Alert sentuh level krusial: sekali per sentuhan, re-arm setelah harga menjauh.
- if(s.features.alert){
-  const st=structures.at(-1),level=levelPrice(st,s.alertLevel);
-  const live=state.candles.at(-1)?.close;
+ if(scopes.fibRetracement?.htf)void refreshAutoFiboHtf();
+ autoFiboOverlay.setData({structures,abc:abcTriple(pivots),settings:s,scopes,zones,fvgs,
+  htf:scopes.fibRetracement?.htf?autoFiboHtf.data:null,lastClose:last.close});
+ const st=structures.at(-1),live=state.candles.at(-1)?.close;
+ // Alert sentuh level krusial (Fib Retracement saja): sekali per sentuhan, re-arm.
+ if(scopes.fibRetracement?.alert){
+  const level=levelPrice(st,s.alertLevel);
   if(autoFiboTouch.update(live,level,st.range)){
    const msg='Harga menyentuh level Fibo '+s.alertLevel+' ('+displayNum(level,state.symbol)+') · '+(sym().symbol||state.symbol)+' '+shortLabel(state.tf);
    toast('🔔 '+msg,'success',6000);
    try{logEvent({kind:'alert',level:'info',title:'Auto-Fibo: sentuh '+s.alertLevel,detail:msg})}catch{}
+  }
+ }
+ // Alert Breakout Fan (Fib Fan saja): close menembus garis fan terdekat.
+ if(scopes.fibFan?.fanAlert){
+  const ratios=[[.382,scopes.fibFan.fan382],[.5,scopes.fibFan.fan50],[.618,scopes.fibFan.fan618]].filter(([,on])=>on).map(([r])=>r);
+  const idx=candles.length-1;
+  const nearest=ratios.map(r=>({r,price:fanPriceAt(st,r,idx)})).filter(x=>Number.isFinite(x.price))
+   .sort((a,b)=>Math.abs(a.price-live)-Math.abs(b.price-live))[0];
+  if(nearest&&autoCrossAlerts.fan.update(live,nearest.price,st.range)){
+   const msg='Harga menembus garis Fib Fan '+nearest.r+' ('+displayNum(nearest.price,state.symbol)+') · '+(sym().symbol||state.symbol)+' '+shortLabel(state.tf);
+   toast('🔔 '+msg,'success',6000);
+   try{logEvent({kind:'alert',level:'info',title:'Auto-Fibo: breakout Fan '+nearest.r,detail:msg})}catch{}
   }
  }
 }

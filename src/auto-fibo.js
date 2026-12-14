@@ -6,7 +6,7 @@
 // ratio 0 sits on the impulse END (b), ratio 1 on the origin (a); 0.618 is the 61.8% pullback.
 // Extensions beyond b are negative ratios here (TP -0.272/-0.618); breakout targets are labelled
 // in the origin-based convention (1.272 = b + 0.272 x range) — same prices, friendlier labels.
-import {normalizePatternSettings,PATTERN_DEFAULTS} from './auto-pattern.js';
+import {defaultToolsSettings,normalizeToolsSettings} from './auto-tool-scopes.js';
 const ok=Number.isFinite;
 export const AUTO_FIBO_KEY='tradingwise-auto-fibo-v1';
 export const FIB_RATIOS=Object.freeze([0,.236,.382,.5,.618,.786,1]);
@@ -16,43 +16,70 @@ export const SETUP_TP_RATIOS=Object.freeze([-.272,-.618]);
 export const BREAKOUT_RATIOS=Object.freeze([1.272,1.618,2.618]); // origin-based labels
 export const FAN_RATIOS=Object.freeze([.382,.5,.618]);
 export const TIME_ZONE_COUNTS=Object.freeze([1,2,3,5,8,13]);
-export const TREND_EXT_RATIOS=Object.freeze([.618,1,1.618]);
+export const TIME_ZONE_COUNTS_34=Object.freeze([1,2,3,5,8,13,21,34]);
+export const TIME_REVERSAL_COUNTS=Object.freeze([5,8,13,21]);
+export const TREND_EXT_RATIOS=Object.freeze([1,1.272,1.618,2.618]);
 export const ALERT_LEVELS=Object.freeze([.618,.786]);
 
+// Legacy Stage-1 feature list, kept only so v1 stores can be migrated (see below).
 export const FIBO_FEATURES=Object.freeze([
- {id:'ote',label:'Zona OTE / Golden Pocket',desc:'Blok koreksi 0.618–0.786, zona pantulan utama'},
- {id:'equilibrium',label:'Equilibrium 50% (Discount & Premium)',desc:'Blok tipis Premium di atas 0.5, Discount di bawahnya'},
- {id:'setup',label:'Setup Entry + Auto SL & TP',desc:'Entry 0.5–0.618 · SL di balik 1.0 · TP −0.272 / −0.618 (visual saja)'},
- {id:'breakout',label:'Target Ekstensi Breakout',desc:'Level 1.272 / 1.618 / 2.618 saat harga menembus 0.0'},
- {id:'trendExt',label:'Trend-Based Extension (3 Titik)',desc:'Proyeksi gelombang lanjutan dari titik A–B–C'},
- {id:'htf',label:'Auto Fibo Multi-Timeframe (HTF)',desc:'Swing High/Low timeframe lebih tinggi, garis putus-putus'},
- {id:'fan',label:'Auto Fibo Fan',desc:'Kipas diagonal 0.382 / 0.5 / 0.618 sebagai S/R dinamis'},
- {id:'timeZone',label:'Auto Fibo Time Zone',desc:'Garis vertikal 1, 2, 3, 5, 8, 13 candle dari titik ekstrem'},
- {id:'confluence',label:'Filter Confluence Zona',desc:'Tonjolkan level yang bertumpuk zona S&D / FVG'},
- {id:'alert',label:'Alert Sentuh Level Krusial',desc:'Notifikasi in-app saat harga menyentuh level pilihan'},
+ {id:'ote'},{id:'equilibrium'},{id:'setup'},{id:'breakout'},{id:'trendExt'},
+ {id:'htf'},{id:'fan'},{id:'timeZone'},{id:'confluence'},{id:'alert'},
 ]);
+const V1_FEATURE_DEFAULTS=Object.freeze({ote:true,equilibrium:true,setup:false,breakout:false,trendExt:false,htf:false,fan:false,timeZone:false,confluence:false,alert:false});
+const V1_CATEGORY_DEFAULTS=Object.freeze({candlestick:true,classic:true,harmonic:false,liquidity:false,gap:true,compression:false,trendline:false,score:true});
 
-// Defaults: both masters OFF so nothing new appears for existing users; when the user turns
-// Auto-Fibo on, OTE + Equilibrium are ready, the rest opt-in.
+// Settings v2 (per-tool refactor): shared controls (sensitivity/preset/history/
+// alertLevel + pattern direction/closeLock) + `tools` scoped toggles per drawing
+// tool (auto-tool-scopes.js). Clean defaults: core function(s) only per tool.
 export const AUTO_FIBO_DEFAULTS=Object.freeze({
- fiboOn:false,patternOn:false,
+ version:2,
  sensitivity:'normal',preset:'ringkas',history:1,
- features:Object.freeze({ote:true,equilibrium:true,setup:false,breakout:false,trendExt:false,htf:false,fan:false,timeZone:false,confluence:false,alert:false}),
  alertLevel:.618,
- pattern:PATTERN_DEFAULTS, // Stage 2: direction filter, close-lock, 8 categories
+ pattern:Object.freeze({direction:'all',closeLock:true}),
+ tools:Object.freeze(defaultToolsSettings()),
 });
+// Migrate a v1 store ({features, pattern:{categories}}) to scoped tools. A store
+// still at v1 defaults was never customized -> clean core-only defaults (no
+// spiderweb). Customized toggles map to their owning tool scope.
+function migrateV1(r){
+ const tools=defaultToolsSettings();
+ const f=r.features&&typeof r.features==='object'?r.features:null;
+ const customized=f&&Object.entries(V1_FEATURE_DEFAULTS).some(([k,v])=>typeof f[k]==='boolean'&&f[k]!==v);
+ if(customized){
+  const on=id=>f[id]===true;
+  Object.assign(tools.fibRetracement,{ote:on('ote'),equilibrium:on('equilibrium'),setup:on('setup'),
+   breakout:on('breakout'),htf:on('htf'),confluence:on('confluence'),alert:on('alert')});
+  if(on('trendExt'))Object.assign(tools.fibExtension,{ext100:true,ext1272:true,ext1618:true,ext2618:true});
+  if(on('fan'))Object.assign(tools.fibFan,{fan382:true,fan50:true,fan618:true});
+  if(on('timeZone'))Object.assign(tools.fibTime,{series13:true});
+ }
+ const cats=r.pattern?.categories&&typeof r.pattern.categories==='object'?r.pattern.categories:null;
+ const catsCustom=cats&&Object.entries(V1_CATEGORY_DEFAULTS).some(([k,v])=>typeof cats[k]==='boolean'&&cats[k]!==v);
+ if(catsCustom){
+  const on=id=>cats[id]===true,score=on('score');
+  if(on('harmonic'))Object.assign(tools.harmonic,{gartley:true,bat:true,butterfly:true,crab:true,score});
+  Object.assign(tools.chartWedge,{classic:on('classic'),compression:on('compression'),candlestick:on('candlestick'),score});
+  if(on('liquidity'))Object.assign(tools.liquidity,{quasimodo:true,turtleSoup:true,threeDrives:true,score});
+  if(on('gap'))Object.assign(tools.fvg,{fvg:true,inverseFvg:true,openingGap:true,score});
+  if(on('trendline')){tools.trendline.snap=true;tools.channel.snap=true;tools.trendline.score=score;tools.channel.score=score}
+ }
+ return tools;
+}
 export function normalizeAutoFiboSettings(raw={}){
- const r=raw&&typeof raw==='object'?raw:{};
- const features={...AUTO_FIBO_DEFAULTS.features};
- if(r.features&&typeof r.features==='object')for(const f of FIBO_FEATURES)if(typeof r.features[f.id]==='boolean')features[f.id]=r.features[f.id];
+ const r=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+ const tools=r.version>=2||r.tools?normalizeToolsSettings(r.tools):migrateV1(r);
  return {
-  fiboOn:r.fiboOn===true,patternOn:r.patternOn===true,
+  version:2,
   sensitivity:['ketat','normal','lebar'].includes(r.sensitivity)?r.sensitivity:'normal',
   preset:['ringkas','lengkap','zona'].includes(r.preset)?r.preset:'ringkas',
   history:[1,2,3].includes(r.history)?r.history:1,
-  features,
   alertLevel:ALERT_LEVELS.includes(r.alertLevel)?r.alertLevel:.618,
-  pattern:normalizePatternSettings(r.pattern),
+  pattern:{
+   direction:['all','bullish','bearish'].includes(r.pattern?.direction)?r.pattern.direction:'all',
+   closeLock:r.pattern?.closeLock!==false,
+  },
+  tools,
  };
 }
 export function loadAutoFiboSettings(storage){
@@ -88,11 +115,11 @@ export function breakoutLevels(structure,lastClose){
  return {broken,levels:BREAKOUT_RATIOS.map(r=>({ratio:r,price:structure.a.price+sign*r*structure.range}))};
 }
 // Trend-based extension from A-B-C: targets projected from C by ratios of the A->B impulse.
-export function trendExtensionLevels(abc){
+export function trendExtensionLevels(abc,ratios=TREND_EXT_RATIOS){
  if(!abc)return null;
  const sign=abc.direction==='bullish'?1:-1,impulse=Math.abs(abc.b.price-abc.a.price);
  if(!(impulse>0))return null;
- return TREND_EXT_RATIOS.map(r=>({ratio:r,price:abc.c.price+sign*r*impulse}));
+ return ratios.map(r=>({ratio:r,price:abc.c.price+sign*r*impulse}));
 }
 // Fan ray price at a bar index: ray from origin a through (b.index, retracement price r).
 export function fanPriceAt(structure,ratio,barIndex){
@@ -103,9 +130,9 @@ export function fanPriceAt(structure,ratio,barIndex){
  return structure.a.price+slope*(barIndex-structure.a.index);
 }
 // Vertical time-zone bar indexes counted from the latest extreme (b).
-export function timeZoneBars(structure){
+export function timeZoneBars(structure,counts=TIME_ZONE_COUNTS){
  if(!structure)return [];
- return TIME_ZONE_COUNTS.map(n=>({count:n,index:structure.b.index+n}));
+ return counts.map(n=>({count:n,index:structure.b.index+n}));
 }
 // Higher timeframe for the HTF swing (tf strings match the app's: 15m, 1h, 4h, 1d, 1w).
 export function htfFor(tfSec){
@@ -136,6 +163,25 @@ export function createTouchAlert({band=0.01,rearmBand=0.03}={}){
    if(armed&&dist<=band){armed=false;return true}
    if(!armed&&dist>=rearmBand)armed=true;
    return false;
+  },
+ };
+}
+
+// Breakout cross alert (fan / trendline / channel): fires once when the close crosses
+// the line beyond a tolerance band, re-arms after price returns inside the band.
+export function createCrossAlert({band=0.01}={}){
+ let side=0; // -1 below, +1 above, 0 unknown/inside
+ return {
+  get side(){return side},
+  reset(){side=0},
+  update(price,line,range){
+   if(!ok(price)||!ok(line)||!(range>0))return false;
+   const dist=(price-line)/range;
+   if(Math.abs(dist)<=band){side=0;return false}
+   const now=dist>0?1:-1;
+   const crossed=side!==0&&now!==side;
+   side=now;
+   return crossed;
   },
  };
 }

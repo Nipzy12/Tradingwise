@@ -27,7 +27,9 @@ test('••• menu: Auto Detect is a submenu for fib/pattern, badge state foll
  assert.equal(on.badgeOn,true);assert.equal(on.submenu,'autoDetect');
  assert.equal(moreMenu({type:'xabcd',autoDetect:true},{tf:'1h'})[0].submenu,'autoDetect');
  const trend=moreMenu({type:'trend'},{tf:'1h'})[0];
- assert.equal(trend.submenu,null);assert.equal(trend.enabled,false); // non-fib/pattern unchanged
+ assert.equal(trend.submenu,'autoDetect');assert.equal(trend.enabled,true); // Trendline now has its own scope
+ const rect=moreMenu({type:'rectangle'},{tf:'1h'})[0];
+ assert.equal(rect.submenu,null);assert.equal(rect.enabled,false); // non-auto tool unchanged
  const nontime=moreMenu({type:'fibo',autoDetect:true},{tf:'100t',timeBased:false})[0];
  assert.equal(nontime.submenu,null);assert.equal(nontime.reason,'nontime');
  // order preserved: Auto Detect above Balik Arah / Urutan visual
@@ -67,12 +69,13 @@ test('snap/track: fib anchors = latest swing leg; new candle leg moves patch; no
  assert.equal(patch2.a.time,later[70].time);assert.equal(patch2.b.time,later[80].time);
 });
 
-test('snap/track: 3-point fib uses A-B-C, pattern uses finder, other tools null',()=>{
+test('snap/track: 3-point fib uses A-B-C, pattern/trendline finder, other tools null',()=>{
  const ext=autoTrackPatch({type:'fibExtension'},candles,{sensitivity:'normal'});
  assert.ok(ext.a&&ext.b&&ext.c);
  const pat=autoTrackPatch({type:'abcd'},candles,{sensitivity:'normal',range:{from:0,to:80}});
  assert.ok(pat&&pat.a&&pat.b&&pat.c&&pat.d);
- assert.equal(autoTrackPatch({type:'trend'},candles,{}),null);
+ assert.ok(autoTrackPatch({type:'trend'},candles,{range:{from:0,to:80}})?.a,'trendline snaps to pivots');
+ assert.equal(autoTrackPatch({type:'rectangle'},candles,{}),null);
  assert.equal(autoTrackPatch({type:'fibo'},candles.slice(0,5),{}),null);
 });
 

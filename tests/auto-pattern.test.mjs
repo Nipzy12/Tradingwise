@@ -152,8 +152,8 @@ test('settings defaults: close-lock ON, sensible categories, persisted via fibo 
  assert.equal(normalizePatternSettings({direction:'bogus'}).direction,'all');
  const s=normalizeAutoFiboSettings({pattern:{direction:'bullish',categories:{harmonic:true}}});
  assert.equal(s.pattern.direction,'bullish');
- assert.equal(s.pattern.categories.harmonic,true);
- assert.equal(s.pattern.categories.candlestick,true,'defaults merge');
+ assert.equal(s.tools.harmonic.gartley,true,'v1 category migrated to harmonic scope');
+ assert.equal(s.tools.chartWedge.candlestick,false,'clean default: classic only');
  assert.equal(s.pattern.closeLock,true);
 });
 
@@ -177,17 +177,16 @@ test('confirmedPatternEvents: Stage-3 surface (direction, zone, time)',()=>{
  }
 });
 
-test('flyout: pattern drawing shows filter, close-lock ON, 8 category toggles, no provider names',()=>{
+test('flyout: harmonic drawing shows filter, close-lock ON, scoped toggles only, no provider names',()=>{
  const html=autoDetectSubmenuHtml({type:'xabcd',on:true,settings:normalizeAutoFiboSettings({})});
- assert.match(html,/Filter Arah Pola/);assert.match(html,/Semua Pola/);
- assert.match(html,/Kunci Konfirmasi Close Candle/);
- assert.equal((html.match(/data-af-toggle="pattern:cat:/g)||[]).length,8);
+ assert.match(html,/Filter Arah/);assert.match(html,/Semua/);
+ assert.match(html,/Kunci Close Candle/);
+ assert.equal((html.match(/data-af-toggle="tool:harmonic:/g)||[]).length,5,'gartley/bat/butterfly/crab/score');
  assert.match(html,/data-af-toggle="pattern:closeLock" checked/);
- assert.doesNotMatch(html,/sedang disiapkan|Binance|Biquote|Deriv/i);
+ assert.doesNotMatch(html,/Quasimodo|Golden Pocket|Binance|Biquote|Deriv/i);
  const fib=autoDetectSubmenuHtml({type:'fibo',on:false,settings:normalizeAutoFiboSettings({})});
- assert.equal((fib.match(/data-af-toggle="feature:/g)||[]).length,10,'fibo flyout unchanged');
+ assert.equal((fib.match(/data-af-toggle="tool:fibRetracement:/g)||[]).length,7,'retracement scoped toggles');
 });
-
 test('overlay culling + presets: off-left draws nothing, zona hides polylines, score label',()=>{
  const fake=offset=>{
   const root={parentElement:{clientWidth:400,clientHeight:300},dataset:{},innerHTML:'',setAttribute(){}};
@@ -195,17 +194,17 @@ test('overlay culling + presets: off-left draws nothing, zona hides polylines, s
    logicalToCoordinate:i=>offset+i*5,priceToCoordinate:p=>300-p};
   return {root,ov:new AutoPatternOverlay(chart,root,{format:v=>String(Math.round(v)),scaleWidth:()=>60})};
  };
- const ev={category:'classic',kind:'doubleTop',label:'Double Top',direction:'bearish',startIndex:8,endIndex:24,
+ const ev={scope:'chartWedge',showScore:true,category:'classic',kind:'doubleTop',label:'Double Top',direction:'bearish',startIndex:8,endIndex:24,
   points:[{index:8,price:120},{index:16,price:108},{index:24,price:120}],lines:[],zones:[],markers:[],
   neckline:108,target:96,quality:85};
- const off=fake(-1000);off.ov.setData({events:[ev],preset:'ringkas',showScore:true});
+ const off=fake(-1000);off.ov.setData({events:[ev],preset:'ringkas'});
  assert.equal(off.root.innerHTML,'');assert.ok(Number(off.root.dataset.culled)>0);
- const on=fake(0);on.ov.setData({events:[ev],preset:'ringkas',showScore:true});
+ const on=fake(0);on.ov.setData({events:[ev],preset:'ringkas'});
  assert.match(on.root.innerHTML,/Double Top ★ 85%/);
  assert.match(on.root.innerHTML,/polyline/);
  assert.match(on.root.innerHTML,/Target 96/);
- const zona=fake(0);zona.ov.setData({events:[ev],preset:'zona',showScore:true});
+ const zona=fake(0);zona.ov.setData({events:[ev],preset:'zona'});
  assert.doesNotMatch(zona.root.innerHTML,/polyline/);
- const noScore=fake(0);noScore.ov.setData({events:[ev],preset:'ringkas',showScore:false});
+ const noScore=fake(0);noScore.ov.setData({events:[{...ev,showScore:false}],preset:'ringkas'});
  assert.doesNotMatch(noScore.root.innerHTML,/★|Target/);
 });

@@ -23,7 +23,7 @@ import {TOOL_CATALOG} from './drawing-model.js';
 import {LABELS} from './drawing-palette-model.js';
 
 export const AUTO_FIB_TYPES=['fibo','fibExtension','fibChannel','fibTime','fibTrendTime','fibFan','fibArc','fibCircle','fibSpiral','fibWedge','pitchfan'];
-export const AUTO_PATTERN_TYPES=['xabcd','cypher','abcd','trianglePattern','threeDrives','headShoulders','elliottImpulse','elliottCorrection','elliottTriangle','elliottDouble','elliottTriple','cycleLines','timeCycles'];
+export const AUTO_PATTERN_TYPES=['xabcd','cypher','abcd','trianglePattern','threeDrives','headShoulders','chartWedge','liquidityPattern','fvgZone','trend','channel','elliottImpulse','elliottCorrection','elliottTriangle','elliottDouble','elliottTriple','cycleLines','timeCycles'];
 export const FLIP_TYPES=AUTO_FIB_TYPES;
 export const canAutoDetect=t=>AUTO_FIB_TYPES.includes(t)||AUTO_PATTERN_TYPES.includes(t);
 export const canFlip=t=>FLIP_TYPES.includes(t);
@@ -184,7 +184,7 @@ export const NON_TIME_MESSAGE='✨ Auto Detect butuh sumbu waktu · tidak tersed
 const dirLabel=d=>d==='bullish'?'Bullish':'Bearish';
 
 export function autoDetect(type,candles,range,opts={}){
- if(!canAutoDetect(type))return {ok:false,message:'✨ Auto Detect hanya untuk alat Fibonacci & Pattern'};
+ if(!canAutoDetect(type))return {ok:false,message:'✨ Auto Detect hanya untuk alat Fibonacci, Pattern, Trendline & Channel'};
  const n=anchorCount(type),fib=AUTO_FIB_TYPES.includes(type),cycle=type==='cycleLines'||type==='timeCycles';
  const need=fib?(n>=3?3:2):cycle?3:n;
  let result=null,k=null,approxFallback=null;
@@ -193,7 +193,11 @@ export function autoDetect(type,candles,range,opts={}){
   let r=null;
   if(fib){const pts=n>=3?bestImpulse(set.points):(s=>s&&[s.start,s.end])(bestSwing(set.points));if(pts)r={points:pts,direction:pts[1].type==='high'?'bullish':'bearish',approx:false}}
   else if(cycle)r=findCycle(set.points);
-  else r=findPattern(type,set.points,opts);
+  else r=findPattern(type,set.points,opts)
+   // Per-tool scopes (trend/channel/FVG/chart-wedge/liquidity): latest pivots as
+   // anchors; the scoped detector refines them via patternTrackPatch in app.
+   ||(['trend','channel','fvgZone','chartWedge','liquidityPattern'].includes(type)&&set.points.length>=need
+     ?{points:set.points.slice(-need),direction:set.points.at(-1).type==='high'?'bullish':'bearish',approx:true}:null);
   if(!r)continue;
   if(!r.approx){result=r;k=w;break}
   if(!approxFallback){approxFallback=r;k=w}
