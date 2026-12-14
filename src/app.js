@@ -129,12 +129,14 @@ const signalFacade={
   seed:()=>seedSignalsNow({force:true}),
   history:()=>refreshSignalHistory(),
   backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity});return {...r,badge:wrBadge(r)}},
-  // Riwayat: tap = focus the chart on that signal; "Tampilkan Snapshot" = pin it on the active chart overlay.
-  focus:row=>focusSignal(row,{pin:false}),
-  enterSnapshot:row=>focusSignal(row,{pin:true}),
-  exitSnapshot:()=>unpinSignal(),
-  isSnapshotOpen:()=>!!pinnedSignal,
+  // Riwayat: tap kartu = chart lompat ke sinyal itu + sematkan zona/box-nya di overlay
+  // (menggantikan toggle lama "Tampilkan Snapshot"; master OFF / master ON melepas sematan).
+  focus:row=>focusSignal(row,{pin:true}),
   snapshotSignalId:()=>pinnedSignal?.id||null,
+  // Master switch header Signal + filter timeframe favorit Riwayat (pil dari pin timeframe pengguna).
+  setMaster:on=>setSignalMaster(on),
+  setHistoryTf:tf=>{signalSettings=normalizeSignalSettings({...signalSettings,historyTf:tf});saveSignalSettings();return signalSettings},
+  favoriteTimeframes:()=>ui.exportPrefs().favorites.timeframes,
   overlaySignalId:()=>signalOverlay.signal?.id||null,
   countdown:()=>'',
   methods:Object.fromEntries(SIGNAL_METHODS.map(m=>[m.id,m])),
@@ -381,7 +383,7 @@ mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,op
 let signalHistory=[];
 let signalSeen=new Set();
 let lastEngineBarTime=0;
-let pinnedSignal=null; // Riwayat "Tampilkan Snapshot": signal pinned on the active chart overlay
+let pinnedSignal=null; // Riwayat card tap: signal pinned on the active chart overlay
 let pendingSnapshotScroll=null; // {time} — focus once the requested symbol/TF has loaded
 let lastSeedKey='',seedRun=0;
 async function refreshSignalHistory(){try{signalHistory=(await hybrid.listSignals()).slice().sort((a,b)=>(b.time??0)-(a.time??0))}catch{signalHistory=[]}return signalHistory}
@@ -410,6 +412,7 @@ async function updateSignalOutcomes(closed){
  await refreshSignalHistory();
 }
 async function runSignalEngineNow(){
+ if(!signalMasterOn())return; // master OFF: jeda pemindaian live + update outcome
  const closed=closedCandles(state.candles);
  const lastClosed=closed.at(-1);if(!lastClosed)return;
  if(lastClosed.time===lastEngineBarTime){signalOverlay.render();return}
@@ -438,9 +441,21 @@ async function runSignalEngineNow(){
 function sndOpts(){return sndOptionsFromIndicators(state.indicators,state.customScripts)}
 let overlayUserChosen=false; // true when the overlay shows a signal the user tapped/pinned (may be Hit TP/SL)
 function anySignalMethodOn(){return Object.values(signalSettings.methods).some(Boolean)}
+function signalMasterOn(){return signalSettings.master!==false}
+// Master switch header Signal. OFF: jeda pemindaian (live + seeding), overlay sinyal langsung
+// dibersihkan (termasuk sematan Riwayat; gambar manual pengguna tidak disentuh), pilihan metode/
+// Mode Confluence/RR dipertahankan. ON: sematan dilepas lalu pindai ulang + gambar Aktif terbaru.
+function setSignalMaster(on){
+ signalSettings=normalizeSignalSettings({...signalSettings,master:!!on});saveSignalSettings();
+ pinnedSignal=null;overlayUserChosen=false;lastSeedKey='';lastEngineBarTime=0;
+ if(!on){seedRun++;signalOverlay.clear();return signalSettings}
+ void seedSignalsNow({force:true});
+ return signalSettings;
+}
 function signalOverlayAllowed(){return isTimeBased(state.type)&&!isSyntheticTf(state.tf)}
 // Seed RIWAYAT SINYAL from the loaded candles when a method turns ON or the symbol/TF changes while ON.
 async function seedSignalsNow({force=false}={}){
+ if(!signalMasterOn())return []; // master OFF: jangan pindai, jangan sentuh overlay (kartu Riwayat boleh dilihat manual)
  if(!anySignalMethodOn()){signalOverlay.clear();lastSeedKey='';return []}
  if(state.loading||!state.candles.length||!signalOverlayAllowed())return [];
  const key=seedKey({symbol:state.symbol,tf:state.tf,settings:signalSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity});
@@ -459,8 +474,8 @@ async function seedSignalsNow({force=false}={}){
  window.dispatchEvent(new CustomEvent('tw:signals-seeded',{detail:{count:seeded.length}}));
  return seeded;
 }
-// Focus the active chart on a signal (Riwayat tap / popup Plot): switch symbol/TF if needed, scroll to its candle,
-// draw zone + R:R box. pin=true keeps it on the overlay ("Tampilkan Snapshot") until unpinned.
+// Focus the active chart on a signal (Riwayat card tap / popup Plot): switch symbol/TF if needed, scroll to its
+// candle, draw zone + R:R box. pin=true keeps it on the overlay until another card/master switch replaces it.
 function focusSignal(row,{pin=false}={}){
  if(!row)return;
  if(pin)pinnedSignal=row;
@@ -475,7 +490,6 @@ function scrollToSignal(time){
  if(i<0){toast('Candle sinyal belum dimuat — geser chart ke kiri untuk memuat data lama');return}
  try{chart.showLast(Math.max(40,state.candles.length-i+30))}catch{}
 }
-function unpinSignal(){pinnedSignal=null;const s=signalOverlay.signal;if(s&&(s.symbol!==state.symbol||s.tf!==state.tf))signalOverlay.clear();lastSeedKey='';void seedSignalsNow()}
 // Layout Signal (separate read-only layout) removed 2026-12-10: signals draw on the active chart instead.
 // Leftover 'Layout Signal (Baca Saja)' files from older versions are deleted at boot; personal layout files stay.
 function purgeLegacySignalLayouts(){try{for(const l of layoutStore.list())if(l.name===SIGNAL_LAYOUT_NAME||l.readOnly)layoutStore.remove(l.id)}catch{}}
@@ -766,7 +780,7 @@ function renderObjects(){
 }
 // Desktop Signal drawer: same shared pane as mobile Pusat analisa (src/signal-panel.js), same facade.
 function renderSignalDrawer(){const root=$('signalDrawer');if(!root)return;root.innerHTML=signalPaneHtml({signals:signalFacade,candleCount:state.candles.length,idPrefix:'desk'});void refreshSignalPane(root,{signals:signalFacade,marketInfo,formatPrice:(n,sym)=>displayNum(n,sym),candleCount:state.candles.length})}
-function signalDrawerEvent(e){const root=$('signalDrawer');if(!root||state.rightView!=='signal')return;handleSignalPaneEvent(root,e,{signals:signalFacade,onFocus:row=>signalFacade.focus(row),onSnapshot:(row,checked)=>{if(checked&&row)signalFacade.enterSnapshot(row);else{signalFacade.exitSnapshot();renderSignalDrawer()}},refresh:()=>renderSignalDrawer()})}
+function signalDrawerEvent(e){const root=$('signalDrawer');if(!root||state.rightView!=='signal')return;handleSignalPaneEvent(root,e,{signals:signalFacade,onFocus:row=>{signalFacade.focus(row);renderSignalDrawer()},refresh:()=>renderSignalDrawer()})}
 window.addEventListener('tw:signals-seeded',()=>{if(state.rightView==='signal'&&!$('rightbar')?.classList.contains('shrunk'))renderSignalDrawer()});
 function setRight(view,open=true,remember=open){view=normalizeRightPanel(view);state.rightView=view;document.querySelectorAll('.rail[data-right]').forEach(b=>{const on=b.dataset.right===view;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});for(const id of RIGHT_PANEL_IDS)$(rightViewId(id))?.classList.toggle('hidden',id!==view);$('rightTitle').textContent=rightPanel(view).title;const extra=['hotlists','calendar','news','notifications','signal','copilot'].includes(view);$('aiKeyBtn')?.classList.toggle('hidden',view!=='copilot');if(view==='copilot')copilot?.render();$('addSymbolBtn').classList.toggle('hidden',extra);$('rightMoreBtn').classList.toggle('hidden',extra);if(view==='alerts'){renderAlerts();void loadServerAlerts({interactive:false});}if(view==='objects')renderObjects();if(view==='hotlists')void loadHotlists();if(view==='calendar')void loadCalendarPanel();if(view==='news')void loadNewsPanel();if(view==='signal')renderSignalDrawer();if(view==='notifications'){renderNotifications();notifications.markAllRead();updateNotifBadge()}if(remember)ui.setLayout('rightPanel',view);if(open){$('rightbar').classList.add('expanded');$('rightbar').classList.remove('shrunk');ui.setLayout('sidebarCollapsed',false)}syncRightToggle()}
 function syncRightToggle(){const b=$('rightToggle');if(b)b.setAttribute('aria-expanded',String(!$('rightbar').classList.contains('shrunk')))}

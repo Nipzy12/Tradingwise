@@ -75,7 +75,7 @@ test('overlay is isolated from user drawings (never reads/writes drawing storage
   assert.doesNotMatch(src,/drawing-layer|drawings\.js|userDrawings|localStorage|indexedDB/i,f+' has no drawing/storage access');
  }
  const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
- const fn=app.slice(app.indexOf('async function seedSignalsNow'),app.indexOf('function unpinSignal'));
+ const fn=app.slice(app.indexOf('async function seedSignalsNow'),app.indexOf('function purgeLegacySignalLayouts'));
  assert.ok(fn.length>200);assert.doesNotMatch(fn,/drawingLayer|layoutStore|applyLayoutFile/,'seed/focus never touch drawings or layouts');
  assert.doesNotMatch(app,/enterSignalSnapshotView|hubLayoutManager|signalBackBtn/,'Layout Signal switch removed');
 });

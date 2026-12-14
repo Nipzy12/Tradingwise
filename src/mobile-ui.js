@@ -431,12 +431,12 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
     if(e.target.closest('#hubOpenAlerts')){closeModal();setRight('alerts');return}
     if(e.target.closest('#hubOpenCalendar')){closeModal();if(isMobileLayout()){document.querySelector('[data-mobile-nav=explore]')?.click();setTimeout(()=>document.querySelector('[data-explore-tab=economy]')?.click(),60)}else setRight('calendar');return}
     if(e.target.closest('#hubOpenTechnical')){closeModal();technical();return}
-    if(signals&&handleSignalPaneEvent(root,e,{signals,onFocus:row=>{closeModal();signals.focus(row)},onSnapshot:(row,checked)=>{if(checked&&row){closeModal();signals.enterSnapshot(row)}else{signals.exitSnapshot();refreshSignalTab(root)}},refresh:()=>refreshSignalTab(root)}))return;
+    if(signals&&handleSignalPaneEvent(root,e,{signals,onFocus:row=>{closeModal();signals.focus(row)},refresh:()=>refreshSignalTab(root)}))return;
     const b=e.target.closest('[data-hub-action]');if(!b)return;const id=b.dataset.hubAction;
     const page=hubPageOf(id);if(page){hubGo(page);return}
     closeModal();hubAction(id)};
    root.onchange=e=>{
-    if(signals)handleSignalPaneEvent(root,e,{signals,onFocus:row=>{closeModal();signals.focus(row)},onSnapshot:(row,checked)=>{if(checked&&row){closeModal();signals.enterSnapshot(row)}else{signals.exitSnapshot();refreshSignalTab(root)}},refresh:()=>refreshSignalTab(root)});
+    if(signals)handleSignalPaneEvent(root,e,{signals,onFocus:row=>{closeModal();signals.focus(row)},refresh:()=>refreshSignalTab(root)});
    };
    renderHub(root);
    return ()=>{hubPage='main';$('hubBackBtn')?.remove();document.querySelector('.modal-header.hub-sub-header')?.classList.remove('hub-sub-header')};

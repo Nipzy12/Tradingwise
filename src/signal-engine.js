@@ -29,6 +29,8 @@ export const DEFAULT_SIGNAL_SETTINGS=Object.freeze({
  methods:{'smc-sweep':true,'supply-demand':true,'breakout-retest':true,'trend-rsi-div':true,'fibo-pattern':true},
  confluence:'any', // 'any' = metode mana pun, 'all' = >=2 metode searah dalam ±2 bar
  rr:'1:2', lookback:300,
+ master:true, // master switch panel Signal: OFF = jeda pemindaian + overlay dibersihkan (pilihan metode tetap)
+ historyTf:'all', // filter timeframe Riwayat Sinyal ('all' = Semua)
 });
 const RR_VALUE={'1:1.5':1.5,'1:2':2,'1:3':3};
 export const rrValue=rr=>RR_VALUE[rr]??2;
@@ -40,6 +42,10 @@ export function normalizeSignalSettings(input={}){
   confluence:raw.confluence==='all'?'all':'any',
   rr:RR_OPTIONS.includes(raw.rr)?raw.rr:'1:2',
   lookback:Number.isFinite(raw.lookback)?Math.max(50,Math.min(500,Math.round(raw.lookback))):300,
+  // Master switch: tersimpan eksplisit menang; pengguna lama (tanpa field) default ON
+  // bila minimal satu metode aktif, OFF bila semua metode mati.
+  master:typeof raw.master==='boolean'?raw.master:Object.values(methods).some(Boolean),
+  historyTf:typeof raw.historyTf==='string'&&raw.historyTf?raw.historyTf:'all',
  };
 }
 const ok=Number.isFinite;

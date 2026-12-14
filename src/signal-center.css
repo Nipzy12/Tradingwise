@@ -24,7 +24,6 @@
 .sig-history-row .sig-row-top{display:flex;justify-content:space-between;gap:8px}
 .sig-history-row .sig-row-sub{font-size:12px;color:var(--muted,#9598a1);margin-top:2px}
 .sig-history-row .sig-purge{font-size:12px;color:#ffb02e}
-.sig-history-row label{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;cursor:pointer}
 .sig-select-row{display:flex;gap:8px;margin:10px 0}
 .sig-select-row label{flex:1;font-size:12px;color:var(--muted,#9598a1)}
 .sig-select-row select{width:100%;margin-top:4px;padding:7px;border-radius:8px;background:var(--input,#2a2e39);color:var(--text,#d1d4dc);border:1px solid var(--border,#2a2e39)}
@@ -46,3 +45,20 @@
 .signal-drawer .sig-history-row{cursor:pointer}
 .signal-drawer .sig-history-row:hover{background:var(--hover,rgba(127,127,127,.08))}
 .signal-drawer .sig-history-row.on-chart{box-shadow:inset 2px 0 0 #2962ff;padding-left:8px}
+/* Master switch header Signal + filter timeframe favorit Riwayat (2026-12-14). */
+.sig-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 2px}
+.sig-panel-head strong{font-size:15px}
+.sig-master{display:flex;align-items:center;gap:8px;cursor:pointer;flex:0 0 auto}
+.sig-master-state{font-size:11px;font-weight:700;letter-spacing:.6px;color:var(--muted,#9598a1)}
+.sig-controls-off{opacity:.5;pointer-events:none}
+.sig-history-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 2px 8px;min-width:0}
+.sig-history-head .sig-history-title{margin:0;flex:0 0 auto}
+.sig-tf-pills{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;min-width:0;padding:2px}
+.sig-tf-pills::-webkit-scrollbar{display:none}
+.sig-tf-pill{flex:0 0 auto;padding:4px 10px;border-radius:999px;border:1px solid var(--border,#2a2e39);background:none;color:var(--muted,#9598a1);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.sig-tf-pill:hover{color:var(--text,#d1d4dc)}
+.sig-tf-pill.active{background:#2962ff;border-color:#2962ff;color:#fff}
+.sig-history-row{cursor:pointer}
+.sig-history-row:hover{background:var(--hover,rgba(127,127,127,.08))}
+.sig-history-row.on-chart{box-shadow:inset 2px 0 0 #2962ff;padding-left:8px}
+.sig-history-row.pinned{box-shadow:inset 2px 0 0 #ffb02e;padding-left:8px}

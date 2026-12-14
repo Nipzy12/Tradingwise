@@ -64,7 +64,11 @@ async function run(width){
  await page.waitForTimeout(600);
  const rows=await page.locator('#sigHistory [data-sig-focus]').count();assert.ok(rows>0,'Riwayat Sinyal not empty right after toggle ON');
  assert.ok(/Aktif|Hit TP|Hit SL|Invalid/.test(await page.locator('#sigHistory').innerText()),'Riwayat shows status');
- assert.ok(await page.locator('#sigHistory [data-sig-snapshot]').count()>0,'Snapshot toggle per row');
+ assert.equal(await page.locator('#sigHistory [data-sig-snapshot]').count(),0,'Snapshot toggle removed from Riwayat cards');
+ assert.equal(await page.locator('#hubPane [data-sig-master]').count(),1,'master switch in Signal header');
+ assert.equal(await page.locator('#hubPane [data-sig-master]').isChecked(),true,'master switch ON by default');
+ const pillLabels=await page.locator('#hubPane [data-sig-tf-filter]').allTextContents();
+ assert.ok(pillLabels.length>=2&&pillLabels[0]==='Semua','Riwayat TF pills start with Semua: '+pillLabels.join(','));
  const ov=await page.evaluate(()=>{const s=document.querySelector('#signalOverlay');return {layer:s.dataset.layer,id:s.dataset.signalId,rects:s.querySelectorAll('rect').length,text:s.textContent}});
  assert.equal(ov.layer,'signalOverlayLayer');assert.ok(ov.id,'overlay shows a signal');
  assert.ok(ov.rects>=2&&/Entry/.test(ov.text)&&/TP /.test(ov.text)&&/SL /.test(ov.text),'zone + R:R box with Entry/TP/SL labels: '+JSON.stringify({...ov,text:ov.text.slice(0,120)}));
@@ -167,6 +171,6 @@ async function run(width){
  assert.deepEqual(errors,[],'no JavaScript exceptions at '+width+'px');
  await page.close();
 }
-try{for(const w of [360,390])await run(w);console.log('Sim trading + signal overlay QA passed (360 + 390 px): rows PnL/Edit/Tutup, Edit Posisi (+back), badge [TP][SL] handles, touch drag create/modify without chart pan, side validation, seeded Riwayat, overlay zone + R:R box, Riwayat tap focus, all OFF clears, no Kelola Layout Sinyal.')}
+try{for(const w of [360,390])await run(w);console.log('Sim trading + signal overlay QA passed (360 + 390 px): rows PnL/Edit/Tutup, Edit Posisi (+back), badge [TP][SL] handles, touch drag create/modify without chart pan, side validation, seeded Riwayat, overlay zone + R:R box, Riwayat tap focus+pin, master switch + TF pills, no Snapshot toggle, all OFF clears, no Kelola Layout Sinyal.')}
 catch(e){await reportFailure('sim-signal-smoke',e,browser.contexts().flatMap(c=>c.pages())).catch(()=>{});throw e}
 finally{await browser.close();await new Promise(r=>server.close(r))}
