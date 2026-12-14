@@ -64,7 +64,7 @@ test('retest only AFTER the leg-out candle (never on the base candles), broken z
 });
 
 test('seeding still has no look-ahead with the unified S&D detector',()=>{
- const ALL={methods:{'smc-sweep':false,'supply-demand':true,'breakout-retest':false,'trend-rsi-div':false}};
+ const ALL={methods:{'smc-sweep':false,'supply-demand':true,'breakout-retest':false,'trend-rsi-div':false,'fibo-pattern':false}};
  const cs=walk(320,3700,42);cs[cs.length-1].isOpen=true;
  const out=seedRecentSignals(cs,ALL,{symbol:'X',tf:'1h'});
  const closed=closedCandles(cs);

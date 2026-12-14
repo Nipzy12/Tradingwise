@@ -638,16 +638,23 @@ try{
  await more();
  const menu=await dp.evaluate(()=>[...document.querySelectorAll('#mobileDrawPop > *')].map(e=>e.classList.contains('mdp-sep')?'---':e.querySelector('.mdp-label')?.textContent||''));
  assert.deepEqual(menu,['Auto Detect','---','Balik Arah','Urutan visual','Visibilitas interval','---','Duplikat','Salin','---','Pengaturan','Kunci','Sembunyikan'],'••• menu order');
- assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=autoDetect] .mdp-badge').innerText(),'Smart','Smart badge');
+ assert.equal(await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect] .mdp-badge').innerText(),'Smart','Smart badge');
+ assert.equal(await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect] .mdp-badge.on').count(),0,'badge muted while master OFF');
  assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=flip]').getAttribute('aria-disabled'),null,'Balik Arah enabled for fib');
  await dp.locator('#mobileDrawPop [data-pop-subtoggle=visibility]').hover();
  await dp.locator('#mobileDrawPop [data-pop-sub=visibility] .mdp-flyout').waitFor({state:'visible'});
  assert.equal(await dp.locator('#mobileDrawPop [data-pop-more=tfAll]').getAttribute('aria-checked'),'true','Semua timeframe checked by default');
  await dp.screenshot({path:resolve(out,'d-qa-more-menu.png')});
- // Auto Detect on Fib Retracement
- await dp.locator('#mobileDrawPop [data-pop-more=autoDetect]').click();
- await toastText('✨ Auto Detect: (Bullish|Bearish) Fib \\(Fib Retracement\\) diterapkan pada pivot aktif');
+ // Auto Detect submenu on Fib Retracement: hover flyout, master ON snaps + tracks, badge highlights
+ await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect]').hover();
+ await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').waitFor({state:'visible'});
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="feature:"]').count(),10,'10 Auto-Fibo toggles in flyout');
+ await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').click();
+ await toastText('✨ Auto Detect aktif');
+ await dp.waitForFunction(()=>document.querySelector('#mobileDrawPop [data-pop-subtoggle=autoDetect] .mdp-badge.on'));
+ await dp.evaluate(()=>document.querySelector('#mobileDrawBar [data-mdb=more]').click()); // close popover, keep selection
  let m=await market(),s=await stored();
+ assert.equal(s['qa-fib'].autoDetect,true,'per-drawing master persisted ON');
  const fa=s['qa-fib'].a,fb=s['qa-fib'].b,pa=pivotOf(m.bars,fa),pb=pivotOf(m.bars,fb);
  assert.ok(pa&&pb&&pa.type!==pb.type,'fib anchors on opposite fractal pivots (time + wick) '+JSON.stringify({fa,fb}));
  assert.ok(pa.i>=Math.ceil(m.range.from)&&pb.i<=Math.floor(m.range.to)&&pa.i<pb.i,'fib anchors inside the visible range, chronological');
@@ -655,6 +662,7 @@ try{
  // Balik Arah swaps a and b
  await more();await dp.locator('#mobileDrawPop [data-pop-more=flip]').click();await toastText('Arah Fibonacci dibalik');
  s=await stored();assert.deepEqual([s['qa-fib'].a.time,s['qa-fib'].a.price,s['qa-fib'].b.time,s['qa-fib'].b.price],[fb.time,fb.price,fa.time,fa.price],'Balik Arah swaps anchors');
+ assert.ok(!s['qa-fib'].autoDetect,'manual Balik Arah turns Auto Detect OFF');
  const flipped=s['qa-fib'];
  // Visibilitas interval: Timeframe aktif saja -> hidden on 4h, shown again on 1h
  await more();await dp.locator('#mobileDrawPop [data-pop-subtoggle=visibility]').click();await dp.locator('#mobileDrawPop [data-pop-more=tfCurrent]').click();
@@ -665,12 +673,18 @@ try{
  await dp.locator('#tfGroup .tf[data-tf="1h"]').click();await ready('1h');await dp.waitForTimeout(250);
  assert.ok(await dp.locator('#drawingOverlay [data-drawing-id="qa-fib"]').count()>0,'back on 1h');
  // Auto Detect on XABCD: 5 alternating fractal pivots
- await pick('qa-xabcd');await more();await dp.locator('#mobileDrawPop [data-pop-more=autoDetect]').click();
- await toastText('✨ Auto Detect: Pola XABCD \\((Bullish|Bearish)\\) diterapkan pada pivot aktif');
+ await pick('qa-xabcd');await more();await dp.locator('#mobileDrawPop [data-pop-subtoggle=autoDetect]').hover();
+ await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').waitFor({state:'visible'});
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle^="pattern:cat:"]').count(),8,'8 Auto-Pattern category toggles in flyout');
+ assert.equal(await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-toggle="pattern:closeLock"]').isChecked(),true,'close-lock anti-repaint default ON');
+ assert.match(await dp.locator('#mobileDrawPop .mdp-flyout-auto').innerText(),/Filter Arah Pola/,'pattern direction filter in flyout');
+ await dp.locator('#mobileDrawPop .mdp-flyout-auto [data-af-master]').click();
+ await toastText('✨ Auto Detect aktif');await dp.evaluate(()=>document.querySelector('#mobileDrawBar [data-mdb=more]').click()); // close popover, keep selection
  m=await market();s=await stored();
  const xs=['a','b','c','d','e'].map(k=>pivotOf(m.bars,s['qa-xabcd'][k]));
  assert.ok(xs.every(Boolean),'XABCD anchors on fractal pivot candles '+JSON.stringify(s['qa-xabcd']));
  assert.ok(xs.every((p,i)=>!i||(p.type!==xs[i-1].type&&p.i>xs[i-1].i)),'XABCD pivots alternate high/low in time order');
+ assert.ok(await dp.locator('#autoPatternOverlay').count()===1,'pattern overlay layer present');
  await dp.screenshot({path:resolve(out,'d-qa-xabcd.png')});
  // Ctrl+C / Ctrl+V pastes a copy on the current symbol
  const count=Object.keys(s).length;await dp.keyboard.press('Control+c');await dp.keyboard.press('Control+v');
@@ -697,7 +711,7 @@ try{
  await mp.screenshot({path:resolve(out,'d-qa-mobile-submenu.png')});
  assert.deepEqual(mErr,[],'no JavaScript exceptions in mobile ••• QA');
  await mp.close();
- console.log('Drawing ••• & Auto Detect QA passed: menu order + Smart badge, Auto Detect Fib Retracement + XABCD on fractal pivots, Balik Arah, interval visibility 1h/4h, Ctrl+C/V, persistence after reload, mobile inline submenu.');
+ console.log('Drawing ••• & Auto Detect QA passed: menu order + Smart badge, Auto Detect submenu master ON (Fib + XABCD on fractal pivots, badge highlighted), Balik Arah, interval visibility 1h/4h, Ctrl+C/V, persistence after reload, mobile inline submenu.');
  }
  {// ===== Fib settings QA (wip/fib-settings) =====
  // Desktop 1440x900 on mocked Binance klines: gear → tabbed modal (Corak / Koordinat / Visibilitas), unchecking a level hides

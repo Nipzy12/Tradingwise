@@ -54,8 +54,10 @@ export function seedWrites(seeded,stored){
  return out;
 }
 // Stable key: re-seed only when something that changes the result changed.
-export function seedKey({symbol,tf,settings,snd}){
+export function seedKey({symbol,tf,settings,snd,sensitivity}){
  const s=normalizeSignalSettings(settings);
  const z=s.methods['supply-demand']&&snd?JSON.stringify(normalizeSnDOptions(snd)):'';
- return [symbol,tf,METHOD_IDS.filter(id=>s.methods[id]).join('+'),s.rr,s.confluence,z].join('|');
+ // Fibo+Pattern memakai Sensitivitas Pivot Auto-Detect -> ganti sensitivitas = seed ulang.
+ const f=s.methods['fibo-pattern']?(sensitivity||'normal'):'';
+ return [symbol,tf,METHOD_IDS.filter(id=>s.methods[id]).join('+'),s.rr,s.confluence,z,f].join('|');
 }

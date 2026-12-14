@@ -5,6 +5,7 @@ import {TOOL_CATALOG,POINT_KEYS,isVariablePath,anchor,normalizeStyle,stepSeconds
 import {normalizePositionStyle} from './position-model.js';
 import {positionBox} from './position-render.js';
 import {autoDetect,flipPatch,canFlip,NON_TIME_MESSAGE} from './auto-detect.js';
+import {autoDetectSubmenuHtml} from './auto-fibo-panel.js';
 import {normalizeTf,shortLabel,isSyntheticTf} from './timeframes.js';
 import {placementPlan,placementStatus,moveCursor,isTap,snapToBar,selectionControls,moreMenu,LINE_WIDTHS,LINE_DASHES,SWATCHES,TAP_SLOP,normalizeBarPosition,barRatio,barFromRatio,defaultBarPosition,clampBar,formatAxisTime,EXTEND_LEFT_TOOLS} from './mobile-drawing-model.js';
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ const icon=id=>'<svg aria-hidden="true"><use href="#'+esc(id)+'"/></svg>';
 const dashArray=d=>d==='dashed'?'6 4':d==='dotted'?'1.5 3.5':'none';
 const ACCENT='#2962ff';
 
-export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjects,toggleFocus,toast}){
+export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjects,toggleFocus,toast,autoDetect:autoCtl=null}){
  const stage=$('chartStage'),cur=$('mobileDrawCursor'),banner=$('mobileDrawBanner'),bar=$('mobileDrawBar'),pop=$('mobileDrawPop'),modeBar=$('mobileDrawModeBar'),app=$('app');
  if(!stage||!cur||!banner||!bar||!pop||!modeBar)return null;
  const st={hover:null,hoverFrame:0,active:false,tool:null,placed:[],cursor:null,moved:false,pointers:new Map(),touch:null,pinch:null,hadPinch:false,lastTool:'trend',popKind:null,barKey:'',barFor:null,drag:null,history:null,token:0};
@@ -230,7 +231,7 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
  function syncBar(){
   const d=!st.active&&!layer.hidden?selected():null;
   if(!d||d.hidden||!visibleOnTimeframe(d,layer.getTimeframe?.())){if(!bar.classList.contains('hidden')){bar.classList.add('hidden');closePop()}st.barFor=null;return}
-  const key=d.id+'|'+JSON.stringify(d.style)+'|'+d.locked+'|'+d.text;
+  const key=d.id+'|'+JSON.stringify(d.style)+'|'+d.locked+'|'+d.text+'|'+(d.autoDetect?'auto':'');
   if(key!==st.barKey){st.barKey=key;bar.innerHTML=controlMarkup(d);bar.classList.toggle('locked',d.locked===true)}
   const first=bar.classList.contains('hidden')||st.barFor!==d.id;bar.classList.remove('hidden');
   if(st.drag)return;
@@ -290,13 +291,15 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   const bx=btn?bl+btn.offsetLeft:bl;let top=bt+bh+6;if(top+ph>S.h-4)top=Math.max(4,bt-ph-6);
   const left=Math.max(4,Math.min(S.w-pw-4,bx));pop.style.left=r1(left)+'px';pop.style.top=r1(top)+'px';
   // Desktop flyouts open to the right of the menu, or to the left when there is no room.
-  pop.classList.toggle('flyout-left',left+pw+190>S.w);
+  const flyW=pop.querySelector('.mdp-flyout-auto')?340:190;
+  pop.classList.toggle('flyout-left',left+pw+flyW>S.w);
  }
  // ---------- ••• menu: Auto Detect, Balik Arah, order, interval visibility, duplicate/copy, hide ----------
  function moreMarkup(d){
-  const row=(item,extra='')=>'<span class="mdp-ic" aria-hidden="true">'+esc(item.icon||'')+'</span><span class="mdp-label">'+esc(item.label)+'</span>'+(item.badge?'<span class="mdp-badge">'+esc(item.badge)+'</span>':'')+(item.hint?'<kbd class="mdp-hint">'+esc(item.hint)+'</kbd>':'')+extra;
+  const row=(item,extra='')=>'<span class="mdp-ic" aria-hidden="true">'+esc(item.icon||'')+'</span><span class="mdp-label">'+esc(item.label)+'</span>'+(item.badge?'<span class="mdp-badge'+(item.badgeOn?' on':'')+'">'+esc(item.badge)+'</span>':'')+(item.hint?'<kbd class="mdp-hint">'+esc(item.hint)+'</kbd>':'')+extra;
   return moreMenu(d,{tf:layer.getTimeframe?.(),timeBased:timeAxis()}).map(item=>{
    if(item.sep)return '<div class="mdp-sep" role="separator"></div>';
+   if(item.submenu&&autoCtl)return '<div class="mdp-sub mdp-sub-auto" data-pop-sub="'+item.id+'"><button type="button" class="mdp-row mdp-subhead mdp-auto" data-pop-subtoggle="'+item.id+'" aria-haspopup="menu" aria-expanded="false">'+row(item,'<span class="mdp-chev" aria-hidden="true">›</span>')+'</button><div class="mdp-flyout mdp-flyout-auto" role="menu">'+autoDetectSubmenuHtml({type:d.type,on:d.autoDetect===true,settings:autoCtl.settings(),htfNote:autoCtl.htfNote?.()||''})+'</div></div>';
    if(item.sub)return '<div class="mdp-sub" data-pop-sub="'+item.id+'"><button type="button" class="mdp-row mdp-subhead" data-pop-subtoggle="'+item.id+'" aria-haspopup="menu" aria-expanded="false">'+row(item,'<span class="mdp-chev" aria-hidden="true">›</span>')+'</button><div class="mdp-flyout" role="menu">'+item.sub.map(x=>'<button type="button" class="mdp-row'+(x.checked?' checked':'')+'" data-pop-more="'+x.id+'" role="menuitemradio" aria-checked="'+Boolean(x.checked)+'"><span class="mdp-check" aria-hidden="true">'+(x.checked?'✓':'')+'</span><span class="mdp-label">'+esc(x.label)+'</span></button>').join('')+'</div></div>';
    const off=item.enabled===false;
    return '<button type="button" class="mdp-row'+(item.id==='autoDetect'?' mdp-auto':'')+(off?' is-disabled':'')+'" data-pop-more="'+item.id+'"'+(off?' aria-disabled="true" data-reason="'+esc(item.reason==='nontime'?NON_TIME_MESSAGE:item.reason||'')+'"':'')+'>'+row(item)+'</button>';
@@ -311,9 +314,34 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   if(!layer.update(d.id,r.patch)){toast?.('✨ Auto Detect: titik pivot tidak valid untuk alat ini','',3000);return}
   toast?.(r.message,'success',3000);
  }
+ // Re-render the ••• menu in place (badge/master state changed) keeping the Auto Detect submenu open.
+ function refreshMore(){
+  const d=selected();if(!d||st.popKind!=='more')return;
+  const fly=pop.querySelector('.mdp-flyout-auto');const wasOpen=pop.querySelector('.mdp-sub-auto.open')!==null||(fly&&getComputedStyle(fly).display!=='none');
+  pop.innerHTML=moreMarkup(d);
+  if(wasOpen){const sub=pop.querySelector('.mdp-sub-auto');sub?.classList.add('open');sub?.querySelector('[data-pop-subtoggle]')?.setAttribute('aria-expanded','true')}
+  positionPop('more');
+ }
  pop.addEventListener('pointerdown',e=>e.stopPropagation());
+ // Auto Detect submenu controls: master is per drawing, the rest are shared global prefs.
+ pop.addEventListener('change',e=>{
+  const d=selected();if(!d||!autoCtl)return;
+  if(e.target.matches('[data-af-master]')){autoCtl.setMaster(d,e.target.checked);refreshMore();sync();return}
+  const t=e.target.closest('[data-af-toggle]');if(!t)return;
+  const next=structuredClone(autoCtl.settings()),key=t.dataset.afToggle;
+  if(key.startsWith('feature:'))next.features[key.slice(8)]=t.checked;
+  else if(key.startsWith('pattern:cat:')){next.pattern=next.pattern||{};next.pattern.categories={...(next.pattern.categories||{}),[key.slice(12)]:t.checked}}
+  else if(key.startsWith('pattern:')){next.pattern=next.pattern||{};next.pattern[key.slice(8)]=t.checked}
+  else next[key]=t.checked;
+  autoCtl.onSettings(next);refreshMore();
+ });
  pop.addEventListener('click',e=>{
   const d=selected();if(!d){closePop();return}
+  const segBtn=e.target.closest('[data-af-seg]');
+  if(segBtn&&autoCtl){const next=structuredClone(autoCtl.settings()),name=segBtn.dataset.afSeg;
+   if(name.startsWith('pattern.')){next.pattern=next.pattern||{};next.pattern[name.slice(8)]=segBtn.dataset.afValue}
+   else next[name]=name==='history'||name==='alertLevel'?Number(segBtn.dataset.afValue):segBtn.dataset.afValue;
+   autoCtl.onSettings(next);refreshMore();return}
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.popColor){setStyle(d,{[pop.dataset.key]:b.dataset.popColor});closePop();sync();return}
   if(b.dataset.popWidth){setStyle(d,{width:Number(b.dataset.popWidth)});closePop();sync();return}
@@ -365,6 +393,9 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   if(st.ignorePop){st.ignorePop=false;return}
   if(!st.history||history.state?.twDraw===st.history.token)return;
   st.history=null;
+  const openSub=pop.querySelector('.mdp-sub.open');
+  if(st.popKind&&openSub){openSub.classList.remove('open');openSub.querySelector('[data-pop-subtoggle]')?.setAttribute('aria-expanded','false');sync();return}
+  if(st.popKind){closePop();sync();return}
   if(layer.tool!=='pointer')layer.setTool('pointer');
   else if(layer.selected)layer.select(null);
   sync();

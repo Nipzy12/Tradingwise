@@ -53,6 +53,13 @@ import {createLayoutStore,SIGNAL_LAYOUT_NAME} from './signal-layouts.js';
 import {seedRecentSignals,pickOverlaySignal,seedWrites,seedKey} from './signal-seed.js';
 import {SignalOverlay} from './signal-overlay.js';
 import {signalPaneHtml,refreshSignalPane,handleSignalPaneEvent} from './signal-panel.js';
+import {detectSwingPivots,swingStructures,abcTriple,autoTrackPatch,patchMovesDrawing,AUTO_FIB_TYPES,AUTO_PATTERN_TYPES} from './swing-pivots.js';
+import {NON_TIME_MESSAGE,insufficientMessage} from './auto-detect.js';
+import {loadAutoFiboSettings,saveAutoFiboSettings,normalizeAutoFiboSettings,levelPrice,htfFor,createTouchAlert} from './auto-fibo.js';
+import {AutoFiboOverlay} from './auto-fibo-overlay.js';
+import {detectPatterns} from './auto-pattern.js';
+import {AutoPatternOverlay} from './auto-pattern-overlay.js';
+import {detectSnDZones} from './snd-zones.js';
 import {normalizeTf,tfSeconds,shortLabel,fullLabel,isSyntheticTf,isStreamTf,tfKind,parseTf} from './timeframes.js';
 import {effectiveChartType} from './chart-types.js';
 import {createHistoryPager} from './history-pager.js';
@@ -108,7 +115,7 @@ function download(content,name,mime='text/plain'){const blob=new Blob([content],
 function toastSave(){persist();toast('Workspace tersimpan di perangkat ini','success')}
 let multi=null;let replay=null; // multi-chart layout (src/multi-chart.js), mounted in boot()
 const chart=new ChartEngine($('chartStage'),{getSymbol:()=>state.symbol,onMove:bar=>showLegend(bar||state.candles.at(-1)),tfSeconds:()=>tfSeconds(state.tf)||60});
-const drawingLayer=new DrawingLayer(chart,{getKey:()=>drawingKey(),getTimeframe:()=>state.tf,onChange:()=>{if(drawingLayer.ready){state.drawings[drawingKey()]=drawingLayer.drawings;persist()}renderObjects()},onToast:msg=>toast(msg)});
+const drawingLayer=new DrawingLayer(chart,{getKey:()=>drawingKey(),getTimeframe:()=>state.tf,onChange:()=>{if(drawingLayer.ready){state.drawings[drawingKey()]=drawingLayer.drawings;persist()}renderObjects();try{updateAutoFibo()}catch{/* before auto-fibo init */}},onToast:msg=>toast(msg)});
 const ui=mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,toast,persist,renderWatchlist,updateSymbol,updateTF,toggleIndicator,openModal,closeModal,tfAvailability:tf=>tfAvail(tf),isMobile:()=>isMobileLayout(),
  // Tahap 5 — menu ••• watchlist: peringatan pada daftar & berita berdasarkan daftar pantau.
  onWatchlistAlert:()=>newAlertModal(),
@@ -120,7 +127,7 @@ const signalFacade={
   updateSettings(patch){signalSettings=normalizeSignalSettings({...signalSettings,...patch});saveSignalSettings();lastEngineBarTime=0;applyIndicators();void seedSignalsNow();return signalSettings},
   seed:()=>seedSignalsNow({force:true}),
   history:()=>refreshSignalHistory(),
-  backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()});return {...r,badge:wrBadge(r)}},
+  backtest:async methodId=>{const r=microBacktest(state.candles,methodId,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity});return {...r,badge:wrBadge(r)}},
   // Riwayat: tap = focus the chart on that signal; "Tampilkan Snapshot" = pin it on the active chart overlay.
   focus:row=>focusSignal(row,{pin:false}),
   enterSnapshot:row=>focusSignal(row,{pin:true}),
@@ -167,8 +174,6 @@ const mobile=mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymbol,
 });
 drawingLayer.onSelect=renderObjects;
 drawingLayer.onEdit=id=>openDrawingProperties(drawingLayer,id,{openModal,closeModal,toast});
-// Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar.
-mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click()});
 const smcOverlay=new SMCOverlay(chart,$('smcOverlay'));
 const sessionOverlay=new SessionOverlay(chart,$('sessionOverlay'));
 // Tahap 4 — Signal Engine + Layout Signal: state sinyal, layout manager (localStorage) dan overlay snapshot.
@@ -179,6 +184,131 @@ function saveSignalSettings(){try{localStorage.setItem(SIGNAL_SETTINGS_KEY,JSON.
 const layoutStore=createLayoutStore(localStorage);
 const SIGNAL_LABEL=Object.fromEntries(SIGNAL_METHODS.map(m=>[m.id,m.label]));
 const signalOverlay=new SignalOverlay(chart,$('signalOverlay'),{format:v=>displayNum(v,state.symbol),methodLabel:id=>SIGNAL_LABEL[id]||id,isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
+
+// ---- Auto-Detect Fibo (chunk 1) + Pattern master (chunk 2): shared swing pivots, own overlay ----
+// Recompute on candle close / symbol / TF change (applyIndicators cadence); forming candle never
+// moves confirmed pivots. Replay: pivots from revealed candles only. Brick/tick/range: hidden.
+let autoFiboSettings=loadAutoFiboSettings(localStorage);
+const autoFiboOverlay=new AutoFiboOverlay(chart,$('autoFiboOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
+const autoFiboTouch=createTouchAlert();
+const autoPatternOverlay=new AutoPatternOverlay(chart,$('autoPatternOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
+let autoFiboKey='',autoPatternKey='',autoFiboHtf={key:'',data:null,note:'',at:0};
+let lastPatternEvents=[]; // Stage 3: confirmed pattern events on the active chart
+function autoFiboCandles(){
+ let list=state.candles;
+ const until=state.replay?replay?.until():null;
+ if(Number.isFinite(until))list=list.filter(c=>c.time<=until);
+ return closedCandles(list);
+}
+// Pattern candles: close-lock ON = closed only (anti-repaint); OFF includes the forming
+// candle, so last-bar patterns may flicker (labelled in the flyout). Replay: revealed only.
+function autoPatternCandles(){
+ let list=state.candles;
+ const until=state.replay?replay?.until():null;
+ if(Number.isFinite(until))list=list.filter(c=>c.time<=until);
+ return autoFiboSettings.pattern.closeLock?closedCandles(list):list;
+}
+function updateAutoPattern(force=false){
+ const s=autoFiboSettings;
+ const autoPat=drawingLayer.drawings.some(d=>d.autoDetect===true&&AUTO_PATTERN_TYPES.includes(d.type));
+ if(!signalOverlayAllowed()||!autoPat){autoPatternOverlay.clear();autoPatternKey='';lastPatternEvents=[];return}
+ const candles=autoPatternCandles();
+ if(candles.length<10){autoPatternOverlay.clear();lastPatternEvents=[];return}
+ const last=candles.at(-1);
+ const key=[state.symbol,state.tf,last.time,candles.length,s.pattern.closeLock?'':last.close,
+  drawingLayer.drawings.filter(d=>d.autoDetect).map(d=>d.id).join(','),
+  s.sensitivity,s.preset,s.history,JSON.stringify(s.pattern)].join('|');
+ if(!force&&key===autoPatternKey){autoPatternOverlay.render();return}
+ autoPatternKey=key;
+ lastPatternEvents=detectPatterns(candles,{sensitivity:s.sensitivity,settings:s.pattern,history:s.history});
+ autoPatternOverlay.setData({events:lastPatternEvents,preset:s.preset,showScore:s.pattern.categories.score});
+}
+async function refreshAutoFiboHtf(){
+ const tf=htfFor(tfSeconds(state.tf));
+ if(!tf){autoFiboHtf={key:'none',data:null,note:'Timeframe ini sudah tinggi — tidak ada swing HTF di atasnya.',at:Date.now()};return}
+ const key=state.symbol+'|'+tf;
+ if(autoFiboHtf.key===key&&Date.now()-autoFiboHtf.at<5*60*1000)return;
+ autoFiboHtf={key,data:autoFiboHtf.data,note:'Memuat swing HTF '+shortLabel(tf)+'…',at:Date.now()};
+ try{
+  const data=await getCandles(state.symbol,tf);
+  if(autoFiboHtf.key!==key)return;
+  const closed=closedCandles(data.candles||[]);
+  const {pivots}=detectSwingPivots(closed,{sensitivity:autoFiboSettings.sensitivity});
+  const highs=pivots.filter(x=>x.type==='high'),lows=pivots.filter(x=>x.type==='low');
+  autoFiboHtf={key,data:highs.length&&lows.length?{high:highs.at(-1).price,low:lows.at(-1).price,label:shortLabel(tf)}:null,
+   note:highs.length&&lows.length?'Swing HTF '+shortLabel(tf)+' aktif di chart (garis putus-putus).':'Swing HTF '+shortLabel(tf)+' belum terbentuk.',at:Date.now()};
+ }catch{
+  if(autoFiboHtf.key===key)autoFiboHtf={key,data:null,note:'Data HTF '+shortLabel(tf)+' tidak tersedia saat ini — garis HTF disembunyikan.',at:Date.now()};
+ }
+ updateAutoFibo(true);
+}
+// Per-drawing Auto Detect master (••• > ✨ Auto Detect [Smart] >): ON drawings snap to and
+// track the latest swing; the overlay features render while at least one fib drawing is ON.
+// Visual controls + function toggles stay shared global prefs. Replay never mutates anchors.
+function trackAutoDrawings(candles){
+ if(state.replay)return;
+ for(const d of drawingLayer.drawings){
+  if(d.autoDetect!==true||d.locked)continue;
+  const patch=autoTrackPatch(d,candles,{sensitivity:autoFiboSettings.sensitivity,range:chart.visibleLogicalRange?.()});
+  if(patch&&patchMovesDrawing(d,patch))drawingLayer.update(d.id,patch,{keepAuto:true,history:false});
+ }
+}
+function setDrawingAutoDetect(d,on){
+ if(!d)return false;
+ if(!on){drawingLayer.update(d.id,{autoDetect:false});updateAutoFibo(true);return true}
+ if(d.locked||drawingLayer.lockAll){toast('Objek dikunci.');return false}
+ if(!signalOverlayAllowed()){toast(NON_TIME_MESSAGE,'',3000);return false}
+ const patch=autoTrackPatch(d,autoFiboCandles(),{sensitivity:autoFiboSettings.sensitivity,range:chart.visibleLogicalRange?.()});
+ if(!patch){toast(insufficientMessage(d.type),'',3000);return false}
+ if(!drawingLayer.update(d.id,{...patch,autoDetect:true}))return false;
+ toast('✨ Auto Detect aktif · mengikuti Swing High/Low terbaru','success',3000);
+ updateAutoFibo(true);return true;
+}
+function setAutoFiboSettings(next){
+ const prevSensitivity=autoFiboSettings.sensitivity;
+ autoFiboSettings=normalizeAutoFiboSettings(next);
+ // Sensitivitas Pivot dibagi dengan metode Signal Fibo+Pattern -> seed ulang bila berubah.
+ if(autoFiboSettings.sensitivity!==prevSensitivity)void seedSignalsNow();
+ saveAutoFiboSettings(localStorage,autoFiboSettings);
+ autoFiboTouch.reset();autoFiboKey='';autoPatternKey='';updateAutoFibo(true);
+}
+function updateAutoFibo(force=false){
+ const s=autoFiboSettings;
+ const autoFib=drawingLayer.drawings.some(d=>d.autoDetect===true&&AUTO_FIB_TYPES.includes(d.type));
+ if(!signalOverlayAllowed()){autoFiboOverlay.clear();autoFiboKey='';updateAutoPattern(force);return}
+ const candles=autoFiboCandles();
+ if(candles.length<10){autoFiboOverlay.clear();updateAutoPattern(force);return}
+ trackAutoDrawings(candles);
+ updateAutoPattern(force);
+ if(!autoFib){autoFiboOverlay.clear();autoFiboKey='';return}
+ const last=candles.at(-1);
+ const key=[state.symbol,state.tf,last.time,candles.length,drawingLayer.drawings.filter(d=>d.autoDetect).map(d=>d.id).join(','),s.sensitivity,s.preset,s.history,JSON.stringify(s.features),autoFiboHtf.key,autoFiboHtf.data?.high??''].join('|');
+ if(!force&&key===autoFiboKey){autoFiboOverlay.render();return}
+ autoFiboKey=key;
+ const {pivots}=detectSwingPivots(candles,{sensitivity:s.sensitivity});
+ const structures=swingStructures(pivots,s.history);
+ if(!structures.length){autoFiboOverlay.clear();return}
+ let zones=[],fvgs=[];
+ if(s.features.confluence){
+  try{const z=detectSnDZones(candles,sndOpts());zones=z.active||[];fvgs=zones.map(x=>x.fvg).filter(Boolean)}catch{}
+ }
+ if(s.features.htf)void refreshAutoFiboHtf();
+ autoFiboOverlay.setData({structures,abc:abcTriple(pivots),settings:s,zones,fvgs,htf:s.features.htf?autoFiboHtf.data:null,lastClose:last.close});
+ // Alert sentuh level krusial: sekali per sentuhan, re-arm setelah harga menjauh.
+ if(s.features.alert){
+  const st=structures.at(-1),level=levelPrice(st,s.alertLevel);
+  const live=state.candles.at(-1)?.close;
+  if(autoFiboTouch.update(live,level,st.range)){
+   const msg='Harga menyentuh level Fibo '+s.alertLevel+' ('+displayNum(level,state.symbol)+') · '+(sym().symbol||state.symbol)+' '+shortLabel(state.tf);
+   toast('🔔 '+msg,'success',6000);
+   try{logEvent({kind:'alert',level:'info',title:'Auto-Fibo: sentuh '+s.alertLevel,detail:msg})}catch{}
+  }
+ }
+}
+// Mobile (<=760px) cursor placement, drawing-mode toolbar and floating drawing toolbar
+// (shared with desktop). Auto Detect lives in its ••• submenu — no standalone entry point.
+mountMobileDrawing({layer:drawingLayer,chart,ui,isMobile:isMobileLayout,toast,openPicker:()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click(),openObjects:()=>mobile.openSidebar('objects'),toggleFocus:()=>document.querySelector('#mobileActions [data-mobile-action="focus"]')?.click(),
+ autoDetect:{settings:()=>autoFiboSettings,htfNote:()=>autoFiboHtf.note,onSettings:setAutoFiboSettings,setMaster:setDrawingAutoDetect}});
 let signalHistory=[];
 let signalSeen=new Set();
 let lastEngineBarTime=0;
@@ -216,7 +346,7 @@ async function runSignalEngineNow(){
  if(lastClosed.time===lastEngineBarTime){signalOverlay.render();return}
  lastEngineBarTime=lastClosed.time;
  await updateSignalOutcomes(closed);
- const ctx={symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()};
+ const ctx={symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity};
  const result=runSignalEngine(state.candles,{...signalSettings,...ctx},ctx);
  // runSignalEngine mengembalikan array (dulu dibaca sebagai result.signals → crash). Hanya sinyal pada
  // 2 candle tertutup terakhir yang dianggap baru (popup + simpan); sinyal historis cukup ditandai terlihat.
@@ -226,7 +356,7 @@ async function runSignalEngineNow(){
   if(signalSeen.has(sig.id))continue;signalSeen.add(sig.id);
   if(!(sig.bar>=freshFrom))continue;
   sig.symbol=sig.symbol||state.symbol;sig.tf=sig.tf||state.tf;
-  const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts()});
+  const back=microBacktest(state.candles,sig.method,signalSettings,{symbol:state.symbol,tf:state.tf,smcSettings:state.smcSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity});
   sig.backtest={wr:back.winRate,total:back.total,wins:back.wins,rr:signalSettings.rr,lowSample:back.total<10};
   try{await hybrid.saveSignal({id:sig.id,symbol:sig.symbol,tf:sig.tf,time:sig.time,engine:'signal',side:sig.side,method:sig.method,entry:sig.entry,sl:sig.sl,tp:sig.tp,invalid:sig.invalid,bar:sig.bar,reason:sig.reason,backtest:sig.backtest,status:'open',snapshot:false})}catch{}
   refreshSignalHistory();showSignalPopup(sig);
@@ -244,12 +374,12 @@ function signalOverlayAllowed(){return isTimeBased(state.type)&&!isSyntheticTf(s
 async function seedSignalsNow({force=false}={}){
  if(!anySignalMethodOn()){signalOverlay.clear();lastSeedKey='';return []}
  if(state.loading||!state.candles.length||!signalOverlayAllowed())return [];
- const key=seedKey({symbol:state.symbol,tf:state.tf,settings:signalSettings,snd:sndOpts()});
+ const key=seedKey({symbol:state.symbol,tf:state.tf,settings:signalSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity});
  if(!force&&key===lastSeedKey)return [];
  lastSeedKey=key;const run=++seedRun,symbol=state.symbol,tf=state.tf;
  await new Promise(r=>setTimeout(r,0)); // let the UI paint first
  if(run!==seedRun||symbol!==state.symbol||tf!==state.tf)return [];
- const ctx={symbol,tf,smcSettings:state.smcSettings,snd:sndOpts()};
+ const ctx={symbol,tf,smcSettings:state.smcSettings,snd:sndOpts(),sensitivity:autoFiboSettings.sensitivity};
  let seeded=[];try{seeded=seedRecentSignals(state.candles,signalSettings,ctx)}catch(e){console.warn('Signal seed:',e.message);return []}
  const stored=await refreshSignalHistory();
  for(const row of seedWrites(seeded.map(s=>({id:s.id,symbol,tf,time:s.time,engine:'signal',side:s.side,method:s.method,methods:s.methods,entry:s.entry,sl:s.sl,tp:s.tp,invalid:s.invalid,bar:s.bar,reason:s.reason,status:s.status,outcomeBar:s.outcomeBar,outcomeTime:s.outcomeTime,seeded:true,snapshot:false})),stored)){try{await hybrid.saveSignal(row)}catch{}}
@@ -309,8 +439,8 @@ const sourceMenu=mountSourceMenu({anchors:[$('legendExchange'),$('mobileMarketBa
 // Close live sockets when leaving the page; reopen if the page comes back from the back/forward cache.
 addEventListener('pagehide',()=>stopSocket());
 addEventListener('pageshow',e=>{if(e.persisted)loadMarket({fit:false})});
-chart.engine.onSize=()=>{drawingLayer.renderSoon();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();econBadges.render();replay?.render()};
-chart.engine.onVisible=range=>{drawingLayer.render();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
+chart.engine.onSize=()=>{drawingLayer.renderSoon();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();econBadges.render();replay?.render()};
+chart.engine.onVisible=range=>{drawingLayer.render();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
 // Infinite historical scroll: older candles load when the chart is dragged near its left edge (Binance / Deriv).
 const historyPager=createHistoryPager({
  getCandles:()=>state.candles,getRange:()=>chart.visibleLogicalRange(),isPaused:()=>state.replay||state.loading||!chart.isLW,maxBars:MAX_HISTORY_BARS,
@@ -370,7 +500,7 @@ function renderSourceLabel(){
 function renderDetails(){const last=state.candles.at(-1),first=state.candles.at(-2);if(!last)return;$('detailPrice').textContent=chart.formatPrice(last.close);const change=first?(last.close/first.close-1)*100:0;$('detailChange').className='detail-change '+(change>=0?'up':'down');$('detailChange').textContent=`${pct(change)}  ${state.marketState==='closed'?'· MARKET CLOSED':'· Last candle'}`;showLegend(last)}
 // Indicators: every instance runs its script (cached per instance + bars) → chart lines / overlays / legend rows.
 let indEntries=[],indLiveTimer=0,indLastLive=0,lastSmcSignalKey='';
-function applyIndicators(){econBadges.render();csOverlay.render();
+function applyIndicators(){econBadges.render();csOverlay.render();updateAutoFibo();
  const entries=[];
  for(const inst of state.indicators){const def=getDefinition(inst.indicatorId,state.customScripts);if(!def||def.adapter)continue;const result=runInstance(inst,def,state.candles);let label=def.name;try{label=legendLabel(def,scriptSchema(def.source),inst.inputs)}catch{}entries.push({inst,def,result,label})}
  indEntries=entries;const model=chartModel(entries,state.candles);
