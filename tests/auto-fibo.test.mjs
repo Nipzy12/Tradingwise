@@ -72,7 +72,7 @@ test('level math: 0 at end, 1 at origin, 0.618 pullback, extensions beyond end',
 test('trend extension, fan, time zone, htf mapping',()=>{
  const abc={a:{index:0,price:100},b:{index:10,price:200},c:{index:16,price:150},direction:'bullish'};
  const lv=trendExtensionLevels(abc);
- assert.ok(Math.abs(lv[0].price-211.8)<1e-9);assert.equal(lv[1].price,250);
+ assert.deepEqual(lv.map(x=>x.ratio),[1,1.272,1.618,2.618]);assert.equal(lv[0].price,250);assert.ok(Math.abs(lv[2].price-311.8)<1e-9);
  assert.equal(fanPriceAt(bull,.5,20),150); // ray through (b.index, 0.5 level)
  assert.ok(Math.abs(fanPriceAt(bull,.5,30)-200)<1e-9);
  assert.deepEqual(timeZoneBars(bull).map(x=>x.index),[21,22,23,25,28,33]);
@@ -92,27 +92,36 @@ test('touch alert fires once, re-arms after leaving',()=>{
  assert.equal(a.update(145,138.2,100),false);   // left -> re-arm
  assert.equal(a.update(138.1,138.2,100),true);
 });
-test('settings defaults: masters OFF, OTE+Equilibrium ready, normalize + persistence round-trip',()=>{
- assert.equal(AUTO_FIBO_DEFAULTS.fiboOn,false);assert.equal(AUTO_FIBO_DEFAULTS.patternOn,false);
- assert.equal(AUTO_FIBO_DEFAULTS.features.ote,true);assert.equal(AUTO_FIBO_DEFAULTS.features.setup,false);
- const s=normalizeAutoFiboSettings({fiboOn:true,sensitivity:'bogus',preset:'zona',history:9,features:{fan:true,ote:'x'},alertLevel:.786});
+test('settings v2 defaults: core-only per tool, normalize + persistence round-trip',()=>{
+ assert.equal(AUTO_FIBO_DEFAULTS.version,2);
+ assert.equal(AUTO_FIBO_DEFAULTS.tools.fibRetracement.ote,true);
+ assert.equal(AUTO_FIBO_DEFAULTS.tools.fibRetracement.equilibrium,false,'clean default: OTE only');
+ assert.equal(AUTO_FIBO_DEFAULTS.tools.fibFan.fanAlert,false);
+ const s=normalizeAutoFiboSettings({version:2,sensitivity:'bogus',preset:'zona',history:9,tools:{fibFan:{fanAlert:true,fan382:'x'}},alertLevel:.786});
  assert.equal(s.sensitivity,'normal');assert.equal(s.preset,'zona');assert.equal(s.history,1);
- assert.equal(s.features.fan,true);assert.equal(s.features.ote,true);assert.equal(s.alertLevel,.786);
+ assert.equal(s.tools.fibFan.fanAlert,true);assert.equal(s.tools.fibFan.fan382,true,'core default kept');
+ assert.equal(s.alertLevel,.786);
  const store={m:{},getItem(k){return this.m[k]??null},setItem(k,v){this.m[k]=v}};
  saveAutoFiboSettings(store,s);
  assert.deepEqual(loadAutoFiboSettings(store),s);
- assert.equal(loadAutoFiboSettings({getItem:()=>'{bad'}).fiboOn,false);
+ assert.equal(loadAutoFiboSettings({getItem:()=>'{bad'}).tools.fibRetracement.ote,true);
 });
-test('submenu: master switch first, visual controls, 10 fib toggles; pattern flyout Stage 2',()=>{
+test('submenu: master first, visual controls, scoped toggles per tool only',()=>{
  const s=normalizeAutoFiboSettings({});
  const fib=autoDetectSubmenuHtml({type:'fibo',on:true,settings:s});
  assert.ok(fib.indexOf('data-af-master')<fib.indexOf('Sensitivitas Pivot'));
  assert.match(fib,/data-af-master[^>]*checked/);assert.match(fib,/mdp-badge on/);
- for(const label of ['Ketat','Normal','Lebar','Ringkas','Lengkap','Zona Blok','1 Aktif Terbaru','Zona OTE / Golden Pocket','Equilibrium 50%','Setup Entry + Auto SL &amp; TP','Target Ekstensi Breakout','Trend-Based Extension (3 Titik)','Auto Fibo Multi-Timeframe (HTF)','Auto Fibo Fan','Auto Fibo Time Zone','Filter Confluence Zona','Alert Sentuh Level Krusial'])assert.ok(fib.includes(label),label);
- assert.equal((fib.match(/data-af-toggle="feature:/g)||[]).length,10);
+ for(const label of ['Ketat','Normal','Lebar','Ringkas','Lengkap','Zona Blok','1 Aktif Terbaru','Zona OTE / Golden Pocket','Zona Equilibrium 50%','Setup Entry + Auto SL &amp; TP','Target Ekstensi Breakout','Referensi Multi-Timeframe (HTF)','Filter Confluence S&amp;D/FVG','Alert Sentuh 0.618/0.786'])assert.ok(fib.includes(label),label);
+ assert.equal((fib.match(/data-af-toggle="tool:/g)||[]).length,7,'retracement: 7 scoped toggles');
+ assert.ok(!/Fan 0\.382|Deret 1|Target Ekstensi 1\.618/.test(fib),'no fan/timezone/extension on retracement');
+ const fan=autoDetectSubmenuHtml({type:'fibFan',on:true,settings:s});
+ assert.equal((fan.match(/data-af-toggle="tool:/g)||[]).length,4);
+ assert.ok(fan.includes('Alert Breakout Fan')&&!fan.includes('Golden Pocket'));
  const pat=autoDetectSubmenuHtml({type:'xabcd',on:false,settings:s});
- assert.match(pat,/Filter Arah Pola/);assert.equal((pat.match(/data-af-toggle="pattern:cat:/g)||[]).length,8);assert.ok(!pat.includes('data-af-toggle="feature:'));
- assert.ok(!/Binance|Biquote|Deriv|Forex Factory/i.test(fib+pat));
+ assert.match(pat,/Filter Arah/);assert.match(pat,/Kunci Close Candle/);
+ assert.equal((pat.match(/data-af-toggle="tool:harmonic:/g)||[]).length,5);
+ assert.ok(!pat.includes('data-af-toggle="tool:fib'));
+ assert.ok(!/Binance|Biquote|Deriv|Forex Factory/i.test(fib+fan+pat));
 });
 // Overlay culling with a fake chart: structure fully off-left draws nothing; texts bound to box X.
 function fakeOverlay(offset){
@@ -121,7 +130,7 @@ function fakeOverlay(offset){
   logicalToCoordinate:i=>offset+i*5,priceToCoordinate:p=>300-p};
  return {root,ov:new AutoFiboOverlay(chart,root,{format:v=>String(Math.round(v)),scaleWidth:()=>60})};
 }
-const data=preset=>({structures:[bull],abc:null,settings:normalizeAutoFiboSettings({fiboOn:true,preset,features:{ote:true,equilibrium:true}}),zones:[],fvgs:[],htf:null,lastClose:190});
+const data=preset=>({structures:[bull],abc:null,settings:normalizeAutoFiboSettings({preset}),scopes:{fibRetracement:{ote:true,equilibrium:true}},zones:[],fvgs:[],htf:null,lastClose:190});
 test('overlay culling: off-left structure skipped, no stuck text; on-screen texts at box X+6',()=>{
  const off=fakeOverlay(-1000);off.ov.setData(data('ringkas'));
  assert.equal(off.root.innerHTML,'');assert.ok(Number(off.root.dataset.culled)>0);

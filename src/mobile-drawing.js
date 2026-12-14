@@ -329,7 +329,8 @@ export function mountMobileDrawing({layer,chart,ui,isMobile,openPicker,openObjec
   if(e.target.matches('[data-af-master]')){autoCtl.setMaster(d,e.target.checked);refreshMore();sync();return}
   const t=e.target.closest('[data-af-toggle]');if(!t)return;
   const next=structuredClone(autoCtl.settings()),key=t.dataset.afToggle;
-  if(key.startsWith('feature:'))next.features[key.slice(8)]=t.checked;
+  if(key.startsWith('tool:')){const[,scope,id]=key.split(':');next.tools=next.tools||{};next.tools[scope]={...(next.tools[scope]||{}),[id]:t.checked}}
+  else if(key.startsWith('feature:'))next.features[key.slice(8)]=t.checked;
   else if(key.startsWith('pattern:cat:')){next.pattern=next.pattern||{};next.pattern.categories={...(next.pattern.categories||{}),[key.slice(12)]:t.checked}}
   else if(key.startsWith('pattern:')){next.pattern=next.pattern||{};next.pattern[key.slice(8)]=t.checked}
   else next[key]=t.checked;

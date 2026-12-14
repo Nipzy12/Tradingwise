@@ -16,6 +16,7 @@
 import {detectSwingPivots} from './swing-pivots.js';
 import {averageRange,PATTERN_RULES} from './auto-detect.js';
 import {detectSnDZones} from './snd-zones.js';
+import {eventInScope,categoriesForScopes} from './auto-tool-scopes.js';
 const ok=Number.isFinite;
 const body=c=>Math.abs(c.close-c.open),range=c=>c.high-c.low;
 const upWick=c=>c.high-Math.max(c.open,c.close),loWick=c=>Math.min(c.open,c.close)-c.low;
@@ -24,7 +25,7 @@ const bull=c=>c.close>c.open,bear=c=>c.close<c.open;
 export const PATTERN_CATEGORIES=Object.freeze([
  {id:'candlestick',label:'Pola Candlestick Reversal',desc:'Engulfing, Pin Bar/Hammer, Morning/Evening Star, Inside Bar + panah arah'},
  {id:'classic',label:'Pola Chart Klasik',desc:'Double Top/Bottom, Head & Shoulders, Triangle, Flag + neckline & target'},
- {id:'harmonic',label:'Pola Harmonik',desc:'Gartley, Bat, Butterfly berbasis rasio Fibo + kotak PRZ'},
+ {id:'harmonic',label:'Pola Harmonik',desc:'Gartley, Bat, Butterfly, Crab berbasis rasio Fibo + kotak PRZ'},
  {id:'liquidity',label:'Pola Likuiditas & Quasimodo',desc:'Quasimodo (QML), Three Drives, Turtle Soup sweep + garis leher'},
  {id:'gap',label:'Pola Gap & Imbalance',desc:'FVG, Inverse FVG, Opening Gap segar — hilang bila terisi penuh'},
  {id:'compression',label:'Pola Kompresi & Wedge',desc:'Rising/Falling Wedge, Pennant, Rectangle Range + panah breakout'},
@@ -160,11 +161,12 @@ function classicEvents(cs,pivots,depth,avgR){
  return out;
 }
 
-// ---- 3. Harmonic (XABCD ratio bands; tolerance ±0.05 on the D leg) ----
+// ---- 3. Harmonic (XABCD ratio bands; tolerance ±0.05 on the D leg; Crab D=1.618 XA) ----
 export const HARMONIC_RULES=Object.freeze({
  gartley:{label:'Gartley',b:[.382,.618],c:[.382,.886],d:[.786,.786]},
  bat:{label:'Bat',b:[.382,.5],c:[.382,.886],d:[.886,.886]},
  butterfly:{label:'Butterfly',b:[.736,.836],c:[.382,.886],d:[1.272,1.618]},
+ crab:{label:'Crab',b:[.382,.618],c:[.382,.886],d:[1.618,1.618]},
 });
 function harmonicEvents(cs,pivots,depth,avgR){
  const out=[],TOL=.05;
@@ -420,4 +422,63 @@ export function confirmedPatternEvents(candles,opts={}){
     time:ev.time,startIndex:ev.startIndex,endIndex:ev.endIndex,confirmedAt:ev.confirmedAt,
     quality:ev.quality,target:ev.target,neckline:ev.neckline,zone};
   });
+}
+
+// Anchor patch that snaps a pattern-scope drawing to its latest detected event
+// (per-tool refactor). Returns {patch,event} or null. Anchors are {time,price};
+// future indexes clamp to the last candle. Caller passes closed candles when the
+// close-lock is ON (anti-repaint), same as detectPatterns.
+export function patternTrackPatch(scopeId,candles,{sensitivity='normal',direction='all',closeLock=true,tools=null,history=1}={}){
+ const cs=Array.isArray(candles)?candles:[];
+ if(cs.length<10)return null;
+ const cats=categoriesForScopes([scopeId],tools||{});
+ const events=detectPatterns(cs,{sensitivity,settings:{direction,closeLock,categories:cats},history})
+  .filter(ev=>eventInScope(ev,scopeId,tools?.[scopeId]));
+ const ev=events.at(-1);
+ const at=(index,price)=>({time:cs[Math.max(0,Math.min(cs.length-1,index))].time,price});
+ if(!ev){
+  // No exact pattern yet: master ON still snaps the drawing to the latest swing
+  // pivots (approx, like the legacy finder); the overlay renders only detected
+  // patterns, and tracking re-snaps to the real pattern once one confirms.
+  const {pivots}=detectSwingPivots(cs,{sensitivity});
+  if(pivots.length<2)return null;
+  const patch={};
+  if(scopeId==='fvg'){
+   const [a,b]=pivots.slice(-2);
+   patch.a=at(a.index,Math.max(a.price,b.price));patch.b=at(b.index,Math.min(a.price,b.price));
+  }else if(scopeId==='trendline'||scopeId==='channel'){
+   const [a,b]=pivots.slice(-2);
+   patch.a=at(a.index,a.price);patch.b=at(b.index,b.price);
+   if(scopeId==='channel')patch.c=at(b.index,a.price);
+  }else{
+   const need=scopeId==='harmonic'||scopeId==='liquidity'?5:4;
+   const pts=pivots.slice(-need);
+   while(pts.length<need)pts.unshift(pts[0]);
+   pts.forEach((p,i)=>{patch[['a','b','c','d','e'][i]]=at(p.index,p.price)});
+  }
+  return {patch,event:null,approx:true};
+ }
+ const keys=['a','b','c','d','e'];
+ const patch={};
+ if(scopeId==='fvg'){
+  const z=ev.zones?.[0]||ev.zone;if(!z)return null;
+  patch.a=at(z.fromIndex??ev.startIndex,z.top);patch.b=at(z.toIndex??ev.endIndex,z.bottom);
+ }else if(scopeId==='trendline'||scopeId==='channel'){
+  const pts=ev.points||[];if(pts.length<2)return null;
+  patch.a=at(pts[0].index,pts[0].price);patch.b=at(pts.at(-1).index,pts.at(-1).price);
+  if(scopeId==='channel'){
+   const ch=ev.lines?.[1];if(!ch)return null;
+   patch.c=at(ch.from.index,ch.from.price);
+  }
+ }else{
+  let pts=(ev.points||[]).slice();
+  if(pts.length<2){
+   const m=ev.markers?.[0];
+   pts=[{index:ev.startIndex,price:cs[ev.startIndex]?.low},{index:ev.endIndex,price:m?.price??cs[ev.endIndex]?.high}];
+  }
+  const need=scopeId==='harmonic'||scopeId==='liquidity'?5:4;
+  while(pts.length<need)pts.push(pts.at(-1));
+  pts.slice(0,need).forEach((p,i)=>{patch[keys[i]]=at(p.index,p.price)});
+ }
+ return {patch,event:ev};
 }

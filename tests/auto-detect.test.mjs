@@ -155,6 +155,6 @@ test('Balik Arah: fib anchors swap / reverse, other tools are not flippable',()=
  assert.deepEqual(flipPatch({type:'fibExtension',a,b,c}),{a:c,b,c:a});
  assert.deepEqual(flipPatch({type:'fibChannel',a,b,c}),{a:b,b:a});
  assert.equal(flipPatch({type:'xabcd',a,b,c}),null);
- assert.equal(canFlip('trend'),false);assert.equal(canAutoDetect('trend'),false);assert.equal(canAutoDetect('elliottImpulse'),true);
+ assert.equal(canFlip('trend'),false);assert.equal(canAutoDetect('trend'),true);assert.equal(canAutoDetect('channel'),true);assert.equal(canAutoDetect('rectangle'),false);assert.equal(canAutoDetect('elliottImpulse'),true);
  assert.deepEqual(anchorPatch('fibo',[a,b]),{a,b,reverse:true});
 });

@@ -1,6 +1,6 @@
 import {POINT_KEYS,isVariablePath,logicalAt,rangeStats,fibConfig,fibActiveLevels,fibLevelLabel} from './drawing-model.js';
 export const NOTE_TYPES=['note','priceNote','label','comment','signpost','flag','pin','idea','emoji','sticker','visualIcon'];
-const PATTERNS={xabcd:'XABCD',cypher:'XABCD',headShoulders:['','LS','N1','H','N2','RS',''],abcd:'ABCD',trianglePattern:'ABC',threeDrives:['0','1','A','2','B','3'],elliottImpulse:['0','1','2','3','4','5'],elliottCorrection:['0','A','B','C'],elliottTriangle:['0','A','B','C','D','E'],elliottDouble:['0','W','X','Y'],elliottTriple:['0','W','X','Y','X','Z']};
+const PATTERNS={xabcd:'XABCD',cypher:'XABCD',headShoulders:['','LS','N1','H','N2','RS',''],abcd:'ABCD',trianglePattern:'ABC',threeDrives:['0','1','A','2','B','3'],chartWedge:['1','2','3','4'],liquidityPattern:['1','2','3','4','5'],elliottImpulse:['0','1','2','3','4','5'],elliottCorrection:['0','A','B','C'],elliottTriangle:['0','A','B','C','D','E'],elliottDouble:['0','W','X','Y'],elliottTriple:['0','W','X','Y','X','Z']};
 // Fib settings (d.fib) for the advanced Fibonacci tools: enabled levels, per-level colour / one colour, level line width +
 // dash, background between levels (channel, fan, wedge), label mode + font size (channel, fan; time zones: font size).
 // Without d.fib the defaults reproduce the original fixed level sets and single-colour look.

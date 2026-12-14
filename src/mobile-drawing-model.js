@@ -82,7 +82,7 @@ export function moreMenu(d,{tf=null,timeBased=true}={}){
  const type=d?.type,vis=normalizeVisibleTimeframes(d?.visibleTimeframes),cur=normalizeTf(tf)||tf||null;
  const auto=canAutoDetect(type);
  return [
-  {id:'autoDetect',icon:'✨',label:'Auto Detect',badge:'Smart',badgeOn:d?.autoDetect===true,submenu:auto&&timeBased?'autoDetect':null,enabled:auto&&timeBased,reason:!auto?'Auto Detect tersedia untuk alat Fibonacci & Pattern':!timeBased?'nontime':''},
+  {id:'autoDetect',icon:'✨',label:'Auto Detect',badge:'Smart',badgeOn:d?.autoDetect===true,submenu:auto&&timeBased?'autoDetect':null,enabled:auto&&timeBased,reason:!auto?'Auto Detect tersedia untuk alat Fibonacci, Pattern, Trendline & Channel':!timeBased?'nontime':''},
   {sep:true},
   {id:'flip',icon:'⇅',label:'Balik Arah',enabled:canFlip(type),reason:canFlip(type)?'':'Balik Arah hanya untuk alat Fibonacci'},
   {id:'order',label:'Urutan visual',sub:[{id:'front',label:'Bawa ke depan'},{id:'back',label:'Kirim ke belakang'}]},
