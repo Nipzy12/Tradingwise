@@ -23,7 +23,8 @@ const ICONS={
  right:'<path d="m9.5 6 6 6-6 6"/>',
  reset:'<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.2h3.2"/>'
 };
-const BUTTONS=[['out','Perkecil (zoom out)'],['in','Perbesar (zoom in)'],['left','Geser ke kiri'],['right','Geser ke kanan'],['reset','Atur ulang skala']];
+const BUTTONS=[['out','Perkecil (zoom out)'],['in','Perbesar (zoom in)'],['left','Geser ke kiri'],['right','Geser ke kanan'],['realtime','Ke bar terbaru (realtime)'],['reset','Atur ulang skala']];
+export function awayFromRealtime(range,barCount,rightOffset=7){return Boolean(range&&barCount>0&&range.to<barCount-1+rightOffset-1)}
 
 export function mountChartNav({stage,chart,getChart=()=>chart}){
  if(!stage)return null;
@@ -44,6 +45,7 @@ export function mountChartNav({stage,chart,getChart=()=>chart}){
   const c=getChart();if(!c)return;
   const scale=c.engine?.chart?.timeScale?.(),range=scale?.getVisibleLogicalRange?.();
   const act=b.dataset.chartNav;
+  if(act==='realtime'){scale?.scrollToRealTime?.();return}
   // Reset: price scale back to auto, newest bars in view at the default zoom.
   if(act==='reset'){c.autoScale();c.fit();return}
   if(!scale||!range){if(act==='in')c.zoomBy(NAV_ZOOM_STEP);if(act==='out')c.zoomBy(1/NAV_ZOOM_STEP);return}
@@ -51,5 +53,12 @@ export function mountChartNav({stage,chart,getChart=()=>chart}){
   else if(act==='out')scale.setVisibleLogicalRange(zoomRange(range,1/NAV_ZOOM_STEP));
   else scale.setVisibleLogicalRange(scrollRange(range,act==='left'?-1:1));
  });
- return {element:pill,show,hide};
+ // Tombol realtime hanya tampil saat tampilan jauh dari bar terbaru.
+  const rtBtn=pill.querySelector('[data-chart-nav="realtime"]');
+  const syncRt=()=>{try{const c=getChart(),sc=c?.engine?.chart?.timeScale?.();
+    const r=sc?.getVisibleLogicalRange?.(),n=c?.candles?.length||c?.engine?.main?.data?.().length||0;
+    if(rtBtn)rtBtn.style.display=awayFromRealtime(r,n,sc?.options?.().rightOffset??7)?'':'none'}catch{}};
+  try{getChart()?.engine?.chart?.timeScale?.().subscribeVisibleLogicalRangeChange?.(syncRt)}catch{}
+  syncRt();const rtTimer=setInterval(syncRt,1500);
+  return {element:pill,show,hide,syncRealtime:syncRt,destroy(){clearInterval(rtTimer)}};
 }

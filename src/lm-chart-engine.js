@@ -5,7 +5,31 @@
 // Render hanya bar yang terlihat; koordinat logis = indeks bar, x(i) = (i - from) * barSpacing.
 export const CandlestickSeries='candlestick',BarSeries='bar',LineSeries='line',AreaSeries='area',
  BaselineSeries='baseline',HistogramSeries='histogram';
-export const CrosshairMode={Normal:0,Magnet:1};
+export const CrosshairMode={Normal:0,Magnet:1,MagnetOHLC:2};
+// Snap magnet crosshair (sistem LWC): Magnet=close bar, MagnetOHLC=OHLC terdekat harga kursor.
+export function magnetSnapPrice(mode,bar,price){
+ if(!bar||mode===0)return price;
+ if(mode===1)return Number.isFinite(bar.close)?bar.close:(bar.value??price);
+ const c=[bar.open,bar.high,bar.low,bar.close,bar.value].filter(Number.isFinite);
+ if(!c.length)return price;
+ return c.reduce((a,v)=>Math.abs(v-price)<Math.abs(a-price)?v:a,c[0]);
+}
+// Decay kinetic scroll murni (diuji): kecepatan px/frame menyusut geometris.
+export function kineticStep(v,decay=.92){return Math.abs(v)<.4?0:v*decay}
+// Label sumbu mode persen/indeks dari basis.
+export function scaleModeLabel(mode,value,base,format){
+ if(mode===2&&base)return ((value/base-1)*100).toFixed(2)+'%';
+ if(mode===3&&base)return (value/base*100).toFixed(2);
+ return formatAxisValue(value,format);
+}
+// Format tanggal localization (token yyyy/MM/dd/MMM), bulan Indonesia.
+export function formatDateToken(t,format){
+ const d=new Date(t*1000);if(!Number.isFinite(d.getTime()))return '';
+ const MON=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+ return String(format||'dd MMM yyyy').replace('yyyy',d.getUTCFullYear())
+  .replace('MMM',MON[d.getUTCMonth()]).replace('MM',two(d.getUTCMonth()+1))
+  .replace('dd',two(d.getUTCDate())).replace('yy',two(d.getUTCFullYear()%100));
+}
 export const PriceScaleMode={Normal:0,Logarithmic:1,Percentage:2,IndexedTo100:3};
 export const LineType={Simple:0,WithSteps:1,Curved:2};
 export const LineStyle={Solid:0,Dotted:1,Dashed:2,LargeDashed:3,SparseDotted:4};
@@ -29,15 +53,23 @@ export function priceTransform(mode,base=1){
  if(mode===2||mode===3)return {fwd:v=>base?(v/base-1)*100:NaN,inv:v=>base*(1+v/100)};
  return {fwd:v=>v,inv:v=>v};
 }
-export function formatAxisValue(v,format){
+export function formatAxisValue(v,format,locale){
  if(!finite(v))return '';
  if(format?.type==='custom'&&format.formatter)return format.formatter(v);
  if(format?.type==='volume'){const a=Math.abs(v);return a>=1e9?(v/1e9).toFixed(2)+'B':a>=1e6?(v/1e6).toFixed(2)+'M':a>=1e3?(v/1e3).toFixed(1)+'K':v.toFixed(0)}
  const p=format?.precision??2;
- return v.toLocaleString('en-US',{minimumFractionDigits:p,maximumFractionDigits:p});
+ return v.toLocaleString(locale||'en-US',{minimumFractionDigits:p,maximumFractionDigits:p});
 }
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const two=n=>String(n).padStart(2,'0');
+// TickMarkType ala LWC: 0 tahun, 1 bulan, 2 hari, 3 jam, 4 jam+detik (batas kalender UTC).
+export function tickMarkType(t,prevT,secondsVisible){
+ const d=new Date(t*1000),p=prevT?new Date(prevT*1000):null;
+ if(!p)return secondsVisible?4:3;
+ if(d.getUTCFullYear()!==p.getUTCFullYear())return 0;
+ if(d.getUTCMonth()!==p.getUTCMonth())return 1;
+ if(d.getUTCDate()!==p.getUTCDate())return 2;
+ return secondsVisible?4:3}
 export function defaultTickLabel(t,spanSec,secondsVisible){
  const d=new Date(t*1000);if(!finite(d.getTime()))return '';
  if(spanSec>86400*400)return String(d.getUTCFullYear());
@@ -47,7 +79,8 @@ export function defaultTickLabel(t,spanSec,secondsVisible){
  return two(d.getUTCHours())+':'+two(d.getUTCMinutes())+(secondsVisible?':'+two(d.getUTCSeconds()):'');
 }
 class PriceScale{
- constructor(chart,id){this.chart=chart;this.id=id;this.opts={visible:true,borderColor:'#262c3b',mode:0,scaleMargins:{top:.1,bottom:.06},autoScale:true};
+ constructor(chart,id){this.chart=chart;this.id=id;this.opts={visible:true,borderColor:'#262c3b',borderVisible:true,mode:0,scaleMargins:{top:.1,bottom:.06},autoScale:true,
+  invertScale:false,alignLabels:true,entireTextOnly:false,ticksVisible:false,minimumWidth:0};
   this.range=null;this.manual=null;this.base=null}
  applyOptions(o={}){merge(this.opts,o);if(o.autoScale)this.manual=null;this.chart.requestDraw()}
  options(){return this.opts}
@@ -57,11 +90,14 @@ class PriceScale{
 }
 class Series{
  constructor(chart,kind,opts,pane){this.chart=chart;this.kind=kind;this.opts=merge({visible:true,priceLineVisible:false,lastValueVisible:false,
-  crosshairMarkerVisible:true,priceScaleId:pane===0?'right':'',lineWidth:2},clone(opts));this.paneIndex=pane;
+  crosshairMarkerVisible:true,crosshairMarkerRadius:4,priceScaleId:pane===0?'right':'',lineWidth:2,
+  priceLineStyle:3,priceLineWidth:1,lineStyle:0,baseLineVisible:true,baseLineColor:'#6e7688',baseLineWidth:1,baseLineStyle:1},clone(opts));this.paneIndex=pane;
   this._data=[];this.priceLines=[];this.primitives=[];this.markers=[]}
  setData(data){this._data=Array.isArray(data)?data.filter(d=>d&&finite(d.time)):[];this.chart.masterDirty=true;this.chart.requestDraw()}
- update(point){if(!point||!finite(point.time))return;const d=this._data,last=d.at(-1);
-  if(last&&point.time===last.time)d[d.length-1]=point;else if(!last||point.time>last.time)d.push(point);
+ update(point){if(!point||!finite(point.time))return;const d=this._data,last=d.at(-1),oldLen=d.length;
+  if(last&&point.time===last.time)d[d.length-1]=point;
+  else if(!last||point.time>last.time){d.push(point);this.chart.onNewBar?.(oldLen,this,d.length)}
+
   else{const i=d.findIndex(p=>p.time>=point.time);if(i>=0&&d[i].time===point.time)d[i]=point;else if(i>=0)d.splice(i,0,point)}
   this.chart.masterDirty=true;this.chart.requestDraw()}
  data(){return this._data}
@@ -80,7 +116,9 @@ class Series{
 export function createSeriesMarkers(series,markers=[]){series.markers=markers||[];series.chart.requestDraw();
  return {setMarkers(m){series.markers=m||[];series.chart.requestDraw()},markers:()=>series.markers}}
 class TimeScale{
- constructor(chart){this.chart=chart;this.opts={barSpacing:8,rightOffset:7,minBarSpacing:.5,borderColor:'#262c3b',timeVisible:true,secondsVisible:false};
+ constructor(chart){this.chart=chart;this.opts={barSpacing:8,rightOffset:7,minBarSpacing:.5,maxBarSpacing:80,borderColor:'#262c3b',borderVisible:true,
+  timeVisible:true,secondsVisible:false,fixLeftEdge:false,fixRightEdge:false,lockVisibleTimeRangeOnResize:false,
+  shiftVisibleRangeOnNewBar:true,rightBarStaysOnScroll:false};
   this.rangeSubs=new Set();this.sizeSubs=new Set()}
  applyOptions(o={}){const prev=this.opts.barSpacing;merge(this.opts,o);
   if(finite(o.barSpacing)&&o.barSpacing>0&&o.barSpacing!==prev)this.chart.setSpacing(o.barSpacing,true);
@@ -101,7 +139,24 @@ class TimeScale{
  subscribeSizeChange(fn){this.sizeSubs.add(fn)}
  fitContent(){this.chart.fitContent()}
  scrollToRealTime(){this.chart.scrollToRealTime()}
+ scrollToPosition(position){this.chart.scrollToPosition(position)}
+ coordinateToTime(x){return this.chart.coordinateToTime(x)}
+ setVisibleRange(r){this.chart.setVisibleTimeRange(r)}
+ getVisibleLogicalRange2(){return this.getVisibleLogicalRange()}
 }
+// Normalisasi handleScroll/handleScale ala LWC (boolean atau objek per-gesture).
+export function normalizeHandleScroll(v){
+ if(v===false)return {mouseWheel:false,pressedMouseMove:false,horzTouchDrag:false,vertTouchDrag:false};
+ if(v&&typeof v==='object')return {mouseWheel:v.mouseWheel!==false,pressedMouseMove:v.pressedMouseMove!==false,
+  horzTouchDrag:v.horzTouchDrag!==false,vertTouchDrag:v.vertTouchDrag!==false};
+ return {mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true}}
+export function normalizeHandleScale(v){
+ if(v===false)return {axisPressedMouseMove:{time:false,price:false},mouseWheel:false,pinch:false};
+ if(v&&typeof v==='object'){const a=v.axisPressedMouseMove;
+  return {axisPressedMouseMove:a===false?{time:false,price:false}
+   :{time:a?.time!==false,price:a?.price!==false},
+   mouseWheel:v.mouseWheel!==false,pinch:v.pinch!==false}}
+ return {axisPressedMouseMove:{time:true,price:true},mouseWheel:true,pinch:true}}
 export class LMChart{
  constructor(host,options={}){
   this.host=host;this.opts=merge({layout:{background:{type:'solid',color:'#0e121b'},textColor:'#9aa3b5',fontSize:12,
@@ -110,7 +165,13 @@ export class LMChart{
    crosshair:{mode:0,vertLine:{visible:true,color:'#6e7688',width:1,style:3,labelBackgroundColor:'#2a3042'},
     horzLine:{visible:true,color:'#6e7688',width:1,style:3,labelBackgroundColor:'#2a3042'}},
    rightPriceScale:{visible:true},leftPriceScale:{visible:false},
-   localization:{},handleScroll:true,handleScale:true},clone(options));
+   localization:{},handleScroll:true,handleScale:true,trackingMode:false,
+   kineticScroll:{mouse:true,touch:true},
+   watermark:{visible:false,text:'',color:'rgba(169,147,255,.08)',fontSize:48,
+    fontFamily:'sans-serif',horzAlign:'center',vertAlign:'center'},
+   layoutPanes:{separatorColor:'#262c3b',separatorHoverColor:'#2a3042',enableResize:true}},clone(options));
+  this.autoSize=options.autoSize!==false;
+  if(!this.autoSize){this.fixedW=options.width||600;this.fixedH=options.height||400}
   this.canvas=document.createElement('canvas');this.canvas.className='lm-chart-canvas';
   this.canvas.style.cssText='position:absolute;inset:0;display:block;touch-action:none;cursor:crosshair';
   if(getComputedStyle(host).position==='static')host.style.position='relative';
@@ -151,11 +212,18 @@ export class LMChart{
  clearCrosshairPosition(){if(this.crosshair){this.crosshair=null;this.emitCrosshair(undefined);this.requestDraw()}}
  takeScreenshot(){this.draw();return this.canvas}
  remove(){this.destroyed=true;cancelAnimationFrame(this.raf);this.ro?.disconnect();this.canvas.remove()}
- resize(){const w=this.host.clientWidth||300,h=this.host.clientHeight||200;
+ resize(w,h){if(finite(w)&&finite(h)){this.fixedW=w;this.fixedH=h;this.autoSize=false}
+  w=this.autoSize?(this.host.clientWidth||300):(this.fixedW||600);
+  h=this.autoSize?(this.host.clientHeight||200):(this.fixedH||400);
   if(w===this.w&&h===this.h&&this.canvas.width)return;
+  const prevRange=this.w?this.visibleRange():null,prevPlot=this.w?this.plotWidth():0;
   this.w=w;this.h=h;this.dpr=clamp(window.devicePixelRatio||1,1,2);
   this.canvas.width=Math.round(w*this.dpr);this.canvas.height=Math.round(h*this.dpr);
   this.canvas.style.width=w+'px';this.canvas.style.height=h+'px';
+  if(prevRange&&this.ts.opts.lockVisibleTimeRangeOnResize&&prevPlot>0){
+   const span=prevRange.to-prevRange.from;
+   this.spacing=clamp(this.plotWidth()/span,this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
+   this.from=prevRange.from}
   for(const fn of this.ts.sizeSubs)try{fn({width:w,height:h})}catch{}
   this.requestDraw();this.emitRange()}
  // ---------- geometry ----------
@@ -170,9 +238,9 @@ export class LMChart{
  paneRect(i){return this.paneRects()[i]||null}
  visibleRange(){const span=this.plotWidth()/this.spacing;return {from:this.from,to:this.from+span}}
  setVisibleRange(r){if(!r||!finite(r.from)||!finite(r.to)||r.to<=r.from)return;
-  const span=clamp(r.to-r.from,3,20000);this.spacing=clamp(this.plotWidth()/span,this.ts.opts.minBarSpacing||.2,80);
+  const span=clamp(r.to-r.from,3,20000);this.spacing=clamp(this.plotWidth()/span,this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
   this.from=r.from;this.requestDraw();this.emitRange()}
- setSpacing(sp,keepRight=false){const before=this.visibleRange();this.spacing=clamp(sp,this.ts.opts.minBarSpacing||.2,80);
+ setSpacing(sp,keepRight=false){const before=this.visibleRange();this.spacing=clamp(sp,this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
   if(keepRight&&this.initialized)this.from=before.to-this.plotWidth()/this.spacing;this.requestDraw();this.emitRange()}
  logicalToX(i){return this.plotLeft()+(i-this.from)*this.spacing}
  xToLogical(x){return this.from+(x-this.plotLeft())/this.spacing}
@@ -185,7 +253,23 @@ export class LMChart{
  fitContent(){const n=this.master().length;if(!n)return;this.spacing=clamp(this.plotWidth()/Math.max(n,10),.5,30);
   this.from=-(this.ts.opts.rightOffset||0);this.initialized=true;this.requestDraw();this.emitRange()}
  scrollToRealTime(){const n=this.master().length;if(!n)return;
-  this.from=n-1+(this.ts.opts.rightOffset||7)-this.plotWidth()/this.spacing;this.requestDraw();this.emitRange()}
+  this.from=n-1+(this.ts.opts.rightOffset||7)-this.plotWidth()/this.spacing;this.clampFrom();this.requestDraw();this.emitRange()}
+ scrollToPosition(position){const n=this.master().length;if(!n||!finite(position))return;
+  this.from=n-1+position-this.plotWidth()/this.spacing;this.clampFrom();this.requestDraw();this.emitRange()}
+ coordinateToTime(x){const i=this.xToLogical(x),times=this.master();if(!times.length)return null;
+  if(i<=0)return times[0];if(i>=times.length-1)return times.at(-1);
+  const lo=Math.floor(i),a=times[lo],b=times[lo+1];return a+(b-a)*(i-lo)}
+ setVisibleTimeRange(r){if(!r)return;const a=this.timeToLogical(r.from),b=this.timeToLogical(r.to);
+  if(a!==null&&b!==null&&b>a)this.setVisibleRange({from:a,to:b})}
+ clampFrom(){const n=this.master().length,span=this.plotWidth()/this.spacing;
+  if(this.ts.opts.fixLeftEdge)this.from=Math.max(0,this.from);
+  if(this.ts.opts.fixRightEdge&&n)this.from=Math.min(this.from,n-1+(this.ts.opts.rightOffset||7)-span)}
+ onNewBar(oldLen,series,newLen){const n=newLen||this.master().length;
+  if(!this.initialized||n<=oldLen)return;
+  if(series!==this.series.find(s=>s.paneIndex===0)&&series.paneIndex!==0)return;
+  const r=this.visibleRange(),edge=oldLen-1+(this.ts.opts.rightOffset||7);
+  if(this.ts.opts.shiftVisibleRangeOnNewBar&&r.to>=edge-.5){this.from+=n-oldLen;this.emitRange()}
+  else if(this.ts.opts.rightBarStaysOnScroll&&r.to>=edge-.5){this.from+=n-oldLen;this.emitRange()}}
  emitRange(){const r=this.visibleRange();for(const fn of this.ts.rangeSubs)try{fn(r)}catch(e){console.warn(e)}}
  // ---------- price scale ----------
  scaleFor(s){return this.priceScale(s.opts.priceScaleId||('pane'+s.paneIndex))}
@@ -206,8 +290,11 @@ export class LMChart{
    for(const p of x.primitives){try{const info=p.autoscaleInfo?.();
      if(info?.priceRange){consider(info.priceRange.minValue);consider(info.priceRange.maxValue)}}catch{}}}
   if(!finite(lo)){lo=0;hi=1}if(hi<=lo){hi=lo+Math.abs(lo)*.01+1}
-  // Basis persen: nilai pertama yang terlihat dari seri utama skala ini.
+  // Basis persen/indeks: nilai pertama yang terlihat dari seri pertama skala ini.
   scale.base=lo;
+  outer:for(const x of this.series){if(this.scaleFor(x)!==scale||x.opts.visible===false)continue;
+   for(const d of x._data){const i=this.timeToLogical(d.time);
+    if(i!==null&&i>=r.from&&i<=r.to&&finite(d.close??d.value)){scale.base=d.close??d.value;break outer}}}
   const t=priceTransform(mode,scale.base);let tlo=t.fwd(lo),thi=t.fwd(hi);
   if(!finite(tlo)||!finite(thi)||thi<=tlo){tlo=lo;thi=hi}
   const m=scale.opts.scaleMargins||{top:.1,bottom:.06},span=thi-tlo;
@@ -218,11 +305,13 @@ export class LMChart{
  priceToY(s,price,rect){if(!rect||!finite(price))return null;const scale=this.computeScale(s,rect);
   const t=priceTransform(scale.opts.mode||0,scale.base);const v=t.fwd(price);
   const {min,max}=scale._t||{min:scale.range.min,max:scale.range.max};
-  if(!finite(v)||max<=min)return null;return rect.height-(v-min)/(max-min)*rect.height}
+  if(!finite(v)||max<=min)return null;const f=(v-min)/(max-min);
+  return (scale.opts.invertScale?f:1-f)*rect.height}
  yToPrice(s,y,rect){if(!rect||!finite(y))return null;const scale=this.computeScale(s,rect);
   const t=priceTransform(scale.opts.mode||0,scale.base);
   const {min,max}=scale._t||{min:scale.range.min,max:scale.range.max};
-  return t.inv(min+(rect.height-y)/rect.height*(max-min))}
+  const f=scale.opts.invertScale?y/rect.height:(rect.height-y)/rect.height;
+  return t.inv(min+f*(max-min))}
  // ---------- interaction ----------
  install(){
   const c=this.canvas;
@@ -234,49 +323,71 @@ export class LMChart{
      anchor:this.xToLogical((a.x+b.x)/2),midX:(a.x+b.x)/2};return}
    const inAxis=e.offsetX>this.plotLeft()+this.plotWidth()||e.offsetX<this.plotLeft();
    const inTime=e.offsetY>(this.h-this.timeAxisH);
-   this.drag={kind:inAxis?'price':inTime?'time':'pan',x:e.offsetX,y:e.offsetY,from:this.from,spacing:this.spacing,
+   const hs=normalizeHandleScroll(this.opts.handleScroll),hk=normalizeHandleScale(this.opts.handleScale);
+   const sep=this.opts.layoutPanes?.enableResize!==false&&this._panes.length>1
+    ?this.paneRects().slice(0,-1).findIndex(r=>Math.abs(e.offsetY-r.bottom)<=4):-1;
+   const tracking=this.opts.trackingMode&&e.pointerType==='touch'&&!inAxis&&!inTime;
+   this.drag={kind:sep>=0?'separator':tracking?'tracking':inAxis?'price':inTime?'time':'pan',
+    sep,x:e.offsetX,y:e.offsetY,from:this.from,spacing:this.spacing,
+    heights:this.paneRects().map(r=>r.height),hs,hk,pointerType:e.pointerType,
     t:performance.now(),vx:0,moved:false,
     scale:this.mainScale(),range:this.mainScale()?.range?{...this.mainScale().range}:null};
    if(!inAxis&&!inTime)this.updateCrosshair(e,true)});
   c.addEventListener('pointermove',e=>{
    if(this.pointers.has(e.pointerId))this.pointers.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
    const d=this.drag;
-   if(d?.kind==='pinch'&&this.pointers.size===2){const [a,b]=[...this.pointers.values()];
+   if(d?.kind==='pinch'&&this.pointers.size===2){if(!normalizeHandleScale(this.opts.handleScale).pinch)return;const [a,b]=[...this.pointers.values()];
     const dist=Math.max(10,Math.hypot(a.x-b.x,a.y-b.y));
-    this.spacing=clamp(d.spacing*dist/Math.max(10,d.dist),this.ts.opts.minBarSpacing||.2,80);
+    this.spacing=clamp(d.spacing*dist/Math.max(10,d.dist),this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
     this.from=d.anchor-(d.midX-this.plotLeft())/this.spacing;
     this.requestDraw();this.emitRange();return}
    if(d&&this.pointers.size===1){const dx=e.offsetX-d.x,dy=e.offsetY-d.y;
     if(Math.abs(dx)+Math.abs(dy)>2)d.moved=true;
-    if(d.kind==='pan'&&this.opts.handleScroll!==false){const now=performance.now();
+    if(d.kind==='separator'){const total=d.heights[d.sep]+d.heights[d.sep+1];
+     const h1=clamp(d.heights[d.sep]+dy,40,total-40);
+     this._panes[d.sep].fixedHeight=h1;this._panes[d.sep+1].fixedHeight=total-h1;
+     this.requestDraw();return}
+    if(d.kind==='tracking'){this.updateCrosshair(e,true);return}
+    const canPan=d.pointerType==='touch'?(d.hs.horzTouchDrag||d.hs.vertTouchDrag):d.hs.pressedMouseMove;
+    if(d.kind==='pan'&&canPan){const now=performance.now();
      d.vx=dx/Math.max(1,now-d.t)*16;d.t=now;d.x=e.offsetX;
-     this.from-=dx/this.spacing;this.requestDraw();this.emitRange();this.updateCrosshair(e,true);return}
-    if(d.kind==='price'&&d.scale&&d.range){const rect=this.paneRect(0),f=Math.exp(dy/180);
+     this.from-=dx/this.spacing;this.clampFrom();this.requestDraw();this.emitRange();this.updateCrosshair(e,true);return}
+    if(d.kind==='price'&&d.hk.axisPressedMouseMove.price&&d.scale&&d.range){const rect=this.paneRect(0),f=Math.exp(dy/180);
      const mid=(d.range.min+d.range.max)/2,half=(d.range.max-d.range.min)/2*f;
      d.scale.manual={min:mid-half,max:mid+half};d.scale.opts.autoScale=false;this.requestDraw();return}
-    if(d.kind==='time'&&this.opts.handleScale!==false){
-     this.spacing=clamp(d.spacing*Math.exp(dx/220),this.ts.opts.minBarSpacing||.2,80);
+    if(d.kind==='time'&&d.hk.axisPressedMouseMove.time){
+     this.spacing=clamp(d.spacing*Math.exp(dx/220),this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
      this.from=d.from;this.requestDraw();this.emitRange();return}}
    if(e.pointerType==='mouse')this.updateCrosshair(e,true)});
   const up=e=>{this.pointers.delete(e.pointerId);
-   if(this.drag?.kind==='pan'&&Math.abs(this.drag.vx)>2)this.kinetic=this.drag.vx;
+   const kin=this.opts.kineticScroll;
+   const kinOn=kin===false?false:this.drag?.pointerType==='touch'?kin?.touch!==false:kin?.mouse!==false;
+   if(this.drag?.kind==='pan'&&kinOn&&Math.abs(this.drag.vx)>2)this.kinetic=this.drag.vx;
    if(!this.pointers.size){this.drag=null;if(this.kinetic)this.glide()}};
   c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);
   c.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!this.drag){
    this.crosshair=null;this.emitCrosshair(null);this.requestDraw()}});
   c.addEventListener('wheel',e=>{e.preventDefault();const x=e.offsetX;
+   const hs=normalizeHandleScroll(this.opts.handleScroll),hk=normalizeHandleScale(this.opts.handleScale);
+   const zooming=e.ctrlKey||e.metaKey||Math.abs(e.deltaY)>=Math.abs(e.deltaX);
+   if(zooming?!hk.mouseWheel:!hs.mouseWheel)return;
    if(e.ctrlKey||e.metaKey||Math.abs(e.deltaY)>=Math.abs(e.deltaX)){
     const anchor=this.xToLogical(x),f=Math.exp(-e.deltaY/240);
-    this.spacing=clamp(this.spacing*f,this.ts.opts.minBarSpacing||.2,80);
+    this.spacing=clamp(this.spacing*f,this.ts.opts.minBarSpacing||.2,this.ts.opts.maxBarSpacing||80);
     this.from=anchor-(x-this.plotLeft())/this.spacing;
    }else this.from+=e.deltaX/this.spacing;
+   this.clampFrom();
    this.requestDraw();this.emitRange();this.updateCrosshair(e,true)},{passive:false});
-  c.addEventListener('dblclick',e=>{const s=this.mainScale();
-   if(s){s.manual=null;s.opts.autoScale=true}this.requestDraw()});
+  c.addEventListener('dblclick',e=>{
+   const inPrice=e.offsetX>this.plotLeft()+this.plotWidth()||e.offsetX<this.plotLeft();
+   const inTime=e.offsetY>(this.h-this.timeAxisH);
+   if(inPrice){const s=this.mainScale();if(s){s.manual=null;s.opts.autoScale=true}this.requestDraw()}
+   else if(inTime)this.scrollToRealTime()});
  }
  mainScale(){const s=this.series.find(x=>x.paneIndex===0);return s?this.scaleFor(s):this.priceScale('right')}
- glide(){if(this.destroyed||Math.abs(this.kinetic)<.4){this.kinetic=0;return}
-  this.from-=this.kinetic/this.spacing;this.kinetic*=.92;this.requestDraw();this.emitRange();
+ glide(){if(this.destroyed||!this.kinetic){this.kinetic=0;return}
+  this.from-=this.kinetic/this.spacing;this.clampFrom();
+  this.kinetic=kineticStep(this.kinetic);this.requestDraw();this.emitRange();
   requestAnimationFrame(()=>this.glide())}
  updateCrosshair(e,emit){
   const x=e.offsetX,y=e.offsetY,rects=this.paneRects();
@@ -284,12 +395,23 @@ export class LMChart{
   const logical=Math.round(this.xToLogical(x)),times=this.master();
   const time=times[clamp(logical,0,times.length-1)]??null;
   const main=this.series.find(s=>s.paneIndex===pane)||this.series[0];
-  const price=main?this.yToPrice(main,y-rects[pane].top,rects[pane]):null;
-  this.crosshair={x:this.logicalToX(logical),y,logical,time,price,pane};
+  let price=main?this.yToPrice(main,y-rects[pane].top,rects[pane]):null;
+  const mode=this.opts.crosshair.mode||0;
+  if(mode&&main&&time!==null){const bar=main._data.find(d=>d.time===time);
+   const snapped=magnetSnapPrice(mode,bar,price);
+   if(finite(snapped)){price=snapped;
+    const sy=rects[pane].top+this.priceToY(main,snapped,rects[pane]);
+    if(finite(sy))this._magnetY=sy}}
+  this.crosshair={x:this.logicalToX(logical),y:mode&&finite(this._magnetY)?this._magnetY:y,
+   logical,time,price,pane};this._magnetY=null;
   if(emit)this.emitCrosshair(e);
   this.requestDraw()}
  emitCrosshair(sourceEvent){const ch=this.crosshair;
-  const param=ch?{time:ch.time,point:{x:ch.x,y:ch.y},logical:ch.logical,
+  const seriesData=new Map();
+  if(ch)for(const s of this.series){const d=s._data.find(p=>p.time===ch.time);
+   if(d)seriesData.set(s,d)}
+  const param=ch?{time:ch.time,point:{x:ch.x,y:ch.y},logical:ch.logical,seriesData,
+   hoveredSeries:this.series.find(s=>s.paneIndex===ch.pane)||undefined,
    ...(sourceEvent?{sourceEvent}:{point:{x:ch.x,y:ch.y},time:ch.time})}:{time:undefined,point:undefined};
   for(const fn of this.crossSubs)try{fn(param)}catch(err){console.warn(err)}}
  requestDraw(){if(this.destroyed||this.raf)return;
@@ -310,7 +432,15 @@ export class LMChart{
   if(main){const scale=this.computeScale(main,rects[0]);
    const label=formatAxisValue(scale.range.max,main.opts.priceFormat);
    ctx.font=(o.layout.fontSize||12)+'px '+o.layout.fontFamily;
-   this.axisWidth=clamp(ctx.measureText(label).width+18,52,92)}
+   this.axisWidth=Math.max(this.priceScale('right').opts.minimumWidth||0,clamp(ctx.measureText(label).width+18,52,92))}
+  const wm=o.watermark;
+  if(wm?.visible&&wm.text){ctx.save();ctx.fillStyle=wm.color||'rgba(169,147,255,.08)';
+   ctx.font='700 '+(wm.fontSize||48)+'px '+(wm.fontFamily||o.layout.fontFamily);
+   ctx.textAlign=wm.horzAlign==='left'?'left':wm.horzAlign==='right'?'right':'center';
+   ctx.textBaseline=wm.vertAlign==='top'?'top':wm.vertAlign==='bottom'?'bottom':'middle';
+   const wx=wm.horzAlign==='left'?plotL+12:wm.horzAlign==='right'?plotL+plotW-12:plotL+plotW/2;
+   const wy=wm.vertAlign==='top'?12:wm.vertAlign==='bottom'?this.h-this.timeAxisH-12:(this.h-this.timeAxisH)/2;
+   ctx.fillText(wm.text,wx,wy);ctx.restore();ctx.textAlign='left';ctx.textBaseline='alphabetic'}
   for(const rect of rects)this.drawPane(rect,plotL,plotW,r);
   this.drawTimeAxis(plotL,plotW,r);
   this.drawCrosshair(rects,plotL,plotW);
@@ -349,7 +479,7 @@ export class LMChart{
   ctx.restore();
   this.drawPriceAxis(rect,plotL,plotW,inPane);
   // Garis pemisah pane.
-  ctx.strokeStyle=o.rightPriceScale?.borderColor||'#262c3b';ctx.lineWidth=1;ctx.beginPath();
+  ctx.strokeStyle=(rect.index<this._panes.length-1?o.layoutPanes?.separatorColor:null)||o.rightPriceScale?.borderColor||'#262c3b';ctx.lineWidth=1;ctx.beginPath();
   ctx.moveTo(0,Math.round(rect.bottom)+.5);ctx.lineTo(this.w,Math.round(rect.bottom)+.5);ctx.stroke();
  }
  pointsOf(s,r){const out=[];for(const d of s._data){const i=this.timeToLogical(d.time);
@@ -398,8 +528,13 @@ export class LMChart{
      g.addColorStop(0,color1);g.addColorStop(1,color2);ctx.fillStyle=g;ctx.fill();ctx.restore()};
     fill(true,o.topFillColor1||'rgba(183,156,255,.28)',o.topFillColor2||'rgba(183,156,255,.04)');
     fill(false,o.bottomFillColor1||'rgba(109,79,194,.04)',o.bottomFillColor2||'rgba(109,79,194,.28)')}
+   if(s.kind===BaselineSeries&&o.baseLineVisible!==false){const yBase=Y(o.baseValue?.price??0);
+    ctx.strokeStyle=o.baseLineColor||'#6e7688';ctx.lineWidth=o.baseLineWidth||1;
+    ctx.setLineDash(DASH[o.baseLineStyle]||[2,3]);ctx.beginPath();
+    ctx.moveTo(plotL,Math.round(yBase)+.5);ctx.lineTo(plotL+plotW,Math.round(yBase)+.5);ctx.stroke();ctx.setLineDash([])}
    if(o.lineVisible!==false){path();ctx.strokeStyle=o.color||o.lineColor||'#7c5cff';
-    ctx.lineWidth=o.lineWidth||2;ctx.lineJoin='round';ctx.stroke()}
+    ctx.lineWidth=o.lineWidth||2;ctx.lineJoin='round';
+    ctx.setLineDash(DASH[o.lineStyle]||[]);ctx.stroke();ctx.setLineDash([])}
    if(o.pointMarkersVisible){ctx.fillStyle=o.color||o.lineColor||'#7c5cff';
     for(const {d,x} of pts){const v=val(d);if(!finite(v))continue;
      ctx.beginPath();ctx.arc(x,Y(v),o.pointMarkersRadius||2.5,0,Math.PI*2);ctx.fill()}}}
@@ -407,16 +542,16 @@ export class LMChart{
   for(const m of s.markers||[]){const i=this.timeToLogical(m.time);
    if(i===null||i<r.from-2||i>r.to+2)continue;const x=this.logicalToX(i);
    const d=s._data.find(p=>p.time===m.time);if(!d)continue;
-   const above=m.position==='aboveBar',below=m.position==='belowBar';
+   const above=m.position==='aboveBar',below=m.position==='belowBar',ms=m.size||1;
    const anchor=above?(d.high??d.value):below?(d.low??d.value):(d.close??d.value);
    if(!finite(anchor))continue;let y=Y(anchor)+(above?-10:below?10:0);
    ctx.fillStyle=m.color||'#7c5cff';ctx.strokeStyle=m.color||'#7c5cff';
    const shape=m.shape||'circle';
    ctx.beginPath();
-   if(shape==='arrowUp'){ctx.moveTo(x,y-6);ctx.lineTo(x-5,y+4);ctx.lineTo(x+5,y+4);ctx.closePath();ctx.fill()}
-   else if(shape==='arrowDown'){ctx.moveTo(x,y+6);ctx.lineTo(x-5,y-4);ctx.lineTo(x+5,y-4);ctx.closePath();ctx.fill()}
-   else if(shape==='square'){ctx.fillRect(x-4,y-4,8,8)}
-   else{ctx.arc(x,y,4,0,Math.PI*2);ctx.fill()}
+   if(shape==='arrowUp'){ctx.moveTo(x,y-6*ms);ctx.lineTo(x-5*ms,y+4*ms);ctx.lineTo(x+5*ms,y+4*ms);ctx.closePath();ctx.fill()}
+   else if(shape==='arrowDown'){ctx.moveTo(x,y+6*ms);ctx.lineTo(x-5*ms,y-4*ms);ctx.lineTo(x+5*ms,y-4*ms);ctx.closePath();ctx.fill()}
+   else if(shape==='square'){ctx.fillRect(x-4*ms,y-4*ms,8*ms,8*ms)}
+   else{ctx.arc(x,y,4*ms,0,Math.PI*2);ctx.fill()}
    if(m.text){ctx.font='600 10px '+this.opts.layout.fontFamily;ctx.textAlign='center';
     ctx.fillText(m.text,x,y+(above?-12:below?18:-10));ctx.textAlign='left'}}
   // Last price line + tag digambar di axis; garis putus-putus di plot.
@@ -424,7 +559,7 @@ export class LMChart{
   if(last&&o.priceLineVisible){const v=last.close??last.value,y=Y(v);
    if(finite(y)&&y>=rect.top&&y<=rect.bottom){
     ctx.strokeStyle=o.priceLineColor||(s.kind===CandlestickSeries?(last.close>=last.open?o.upColor:o.downColor):o.color||o.lineColor||'#7c5cff');
-    ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();
+    ctx.lineWidth=o.priceLineWidth||1;ctx.setLineDash(DASH[o.priceLineStyle]||[3,3]);ctx.beginPath();
     ctx.moveTo(plotL,Math.round(y)+.5);ctx.lineTo(plotL+plotW,Math.round(y)+.5);ctx.stroke();ctx.setLineDash([])}}
  }
  drawPriceAxis(rect,plotL,plotW,inPane){
@@ -441,16 +576,18 @@ export class LMChart{
   for(const v of niceTicks(scale.range.min,scale.range.max,6)){
    const y=rect.top+this.priceToY(ref,v,rect);
    if(y<rect.top+7||y>rect.bottom-7)continue;
-   const label=mode===2?((v/scale.base-1)*100).toFixed(2)+'%':formatAxisValue(v,ref.opts.priceFormat);
+   if(scale.opts.entireTextOnly&&(y<rect.top+9||y>rect.bottom-9))continue;
+   const label=scaleModeLabel(mode,v,scale.base,ref.opts.priceFormat);
+   if(scale.opts.ticksVisible){ctx.strokeStyle=scale.opts.borderColor;ctx.beginPath();
+    const tx=left?axisX+axisW-4:axisX;ctx.moveTo(tx,Math.round(y)+.5);
+    ctx.lineTo(tx+4,Math.round(y)+.5);ctx.stroke();ctx.fillStyle=scale.opts.textColor||o.layout.textColor}
    ctx.textAlign=left?'right':'left';
    ctx.fillText(label,left?axisX+axisW-6:axisX+6,y)}
   ctx.textAlign='left';
   // Tag harga terakhir + price line tags.
-  const tag=(y,text,color)=>{if(!finite(y)||y<rect.top||y>rect.bottom)return;
-   ctx.fillStyle=color;const h=17;
-   ctx.beginPath();ctx.roundRect(axisX+1,y-h/2,axisW-2,h,4);ctx.fill();
-   ctx.fillStyle='#fff';ctx.font='600 11px '+o.layout.fontFamily;
-   ctx.fillText(text,axisX+6,y+.5)};
+  const tags=[];
+  const tag=(y,text,color,textColor)=>{if(finite(y)&&y>=rect.top&&y<=rect.bottom)
+   tags.push({y,text,color,textColor})};
   for(const s of inPane){const last=s.lastPoint();
    if(last&&s.opts.lastValueVisible){const v=last.close??last.value;
     const color=s.kind===CandlestickSeries?(last.close>=last.open?s.opts.upColor:s.opts.downColor)
@@ -459,7 +596,19 @@ export class LMChart{
    for(const line of s.priceLines){if(line.axisLabelVisible===false)continue;
     tag(rect.top+this.priceToY(s,line.price,rect),
      (line.title?line.title+' ':'')+formatAxisValue(line.price,s.opts.priceFormat),
-     line.color||'#787b86')}}
+     line.axisLabelColor||line.color||'#787b86',line.axisLabelTextColor)}}
+  // alignLabels: tag tidak bertabrakan (geser berurutan, tetap dalam pane).
+  if(scale.opts.alignLabels!==false){tags.sort((a,b)=>a.y-b.y);
+   for(let i=1;i<tags.length;i++)if(tags[i].y-tags[i-1].y<18)tags[i].y=tags[i-1].y+18;
+   for(let i=tags.length-2;i>=0;i--)if(tags[i+1].y-tags[i].y<18)tags[i].y=tags[i+1].y-18;
+   for(const t of tags)t.y=clamp(t.y,rect.top+9,rect.bottom-9)}
+  for(const t of tags){ctx.fillStyle=t.color;const h=17;
+   ctx.beginPath();ctx.roundRect(axisX+1,t.y-h/2,axisW-2,h,4);ctx.fill();
+   ctx.fillStyle=t.textColor||'#fff';ctx.font='600 11px '+o.layout.fontFamily;
+   ctx.fillText(t.text,axisX+6,t.y+.5)}
+  if(scale.opts.borderVisible!==false){ctx.strokeStyle=scale.opts.borderColor;ctx.lineWidth=1;
+   ctx.beginPath();const bx=left?axisX+axisW-.5:axisX+.5;
+   ctx.moveTo(bx,rect.top);ctx.lineTo(bx,rect.bottom);ctx.stroke()}
  }
  drawTimeAxis(plotL,plotW,r){
   const ctx=this.ctx,o=this.opts,top=this.h-this.timeAxisH;
@@ -477,7 +626,9 @@ export class LMChart{
   for(let i=Math.floor(r.from/stepBars)*stepBars;i<=r.to;i+=stepBars){
    if(i<0||i>=times.length)continue;const x=this.logicalToX(i);
    if(x<plotL+20||x>plotL+plotW-20)continue;
-   const label=fmt?fmt(times[i],4):defaultTickLabel(times[i],spanSec,this.ts.opts.secondsVisible);
+   const prevT=times[Math.max(0,i-stepBars)];
+   const label=fmt?fmt(times[i],tickMarkType(times[i],prevT,this.ts.opts.secondsVisible&&spanSec<3600))
+    :defaultTickLabel(times[i],spanSec,this.ts.opts.secondsVisible&&spanSec<3600);
    if(label)ctx.fillText(label,x,top+this.timeAxisH/2)}
   ctx.textAlign='left';
  }
@@ -493,15 +644,26 @@ export class LMChart{
    ctx.strokeStyle=h.color;ctx.setLineDash(DASH[h.style]||[3,3]);ctx.beginPath();
    ctx.moveTo(plotL,Math.round(ch.y)+.5);ctx.lineTo(plotL+plotW,Math.round(ch.y)+.5);ctx.stroke()}
   ctx.setLineDash([]);
-  // Label harga di axis + label waktu.
+  // Crosshair marker di seri pane aktif.
   const main=this.series.find(s=>s.paneIndex===ch.pane)||this.series[0];
+  if(main&&main.opts.crosshairMarkerVisible!==false&&ch.time!==null){
+   const d=main._data.find(p=>p.time===ch.time),v=d?(d.close??d.value):null;
+   if(finite(v)){const my=rect.top+this.priceToY(main,v,rect);
+    ctx.beginPath();ctx.arc(ch.x,my,main.opts.crosshairMarkerRadius||4,0,Math.PI*2);
+    ctx.fillStyle=main.opts.crosshairMarkerBackgroundColor||main.opts.color||main.opts.upColor||'#7c5cff';
+    ctx.fill();ctx.lineWidth=main.opts.crosshairMarkerBorderWidth||1.5;
+    ctx.strokeStyle=main.opts.crosshairMarkerBorderColor||'#0e121b';ctx.stroke()}}
+  // Label harga di axis + label waktu.
   if(main&&finite(ch.price)){const axisX=this.leftAxisW()>0?0:plotL+plotW;
    ctx.fillStyle=h.labelBackgroundColor||'#2a3042';
    ctx.beginPath();ctx.roundRect(axisX+1,ch.y-9,this.axisWidth-2,18,4);ctx.fill();
    ctx.fillStyle='#fff';ctx.font='11px '+o.layout.fontFamily;ctx.textBaseline='middle';
-   ctx.fillText(formatAxisValue(ch.price,main.opts.priceFormat),axisX+6,ch.y+.5)}
+   ctx.fillText(o.localization?.priceFormatter?o.localization.priceFormatter(ch.price):formatAxisValue(ch.price,main.opts.priceFormat,o.localization?.locale),axisX+6,ch.y+.5)}
   if(ch.time){const fmt=o.localization?.timeFormatter;
-   const label=fmt?fmt(ch.time):defaultTickLabel(ch.time,3600,this.ts.opts.secondsVisible);
+   const times=this.master(),dt=times.length>1?Math.abs(times[1]-times[0]):3600;
+   const label=fmt?fmt(ch.time):o.localization?.dateFormat&&dt>=86400
+    ?formatDateToken(ch.time,o.localization.dateFormat)
+    :defaultTickLabel(ch.time,dt*40,this.ts.opts.secondsVisible&&dt<60);
    if(label){ctx.font='11px '+o.layout.fontFamily;
     const w=ctx.measureText(label).width+14,x=clamp(ch.x-w/2,plotL,plotL+plotW-w);
     ctx.fillStyle=v.labelBackgroundColor||'#2a3042';
