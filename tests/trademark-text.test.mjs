@@ -14,10 +14,8 @@ test('UI text uses Tradingwise names instead of Pine/Supercharts/TradingView™'
  for(const bad of [/Pine/,/Supercharts/,/TradingView™/]){assert.ok(!bad.test(text),'visible text: '+bad);assert.ok(!bad.test(attrs),'attributes: '+bad);}
 });
 
-test('canvas engine sendiri, tanpa library chart pihak ketiga',()=>{
+test('Lightweight Charts attribution is kept',()=>{
  const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
- assert.ok(app.includes('LM Chart Engine'),'status bar engine label');
- assert.ok(!html.includes('lightweight-charts'),'no CDN library chart');
- const notices=readFileSync(new URL('../THIRD_PARTY_NOTICES.md',import.meta.url),'utf8');
- assert.ok(notices.includes('LM Chart Engine')&&!notices.includes('Lightweight Charts'));
+ assert.ok(app.includes("'TradingView Lightweight Charts'"),'status bar engine label');
+ assert.ok(readFileSync(new URL('../THIRD_PARTY_NOTICES.md',import.meta.url),'utf8').includes('TradingView Lightweight Charts'));
 });

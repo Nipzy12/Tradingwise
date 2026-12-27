@@ -306,5 +306,5 @@ test('pengaturan: hapus data — hapus akun server hanya bila auth terkonfiguras
  const signedIn=deleteDataPlan({authConfigured:true,signedIn:true});
  assert.equal(signedIn.server.available,true);
  assert.equal(CONTACT_EMAIL,'lumavunoffice@gmail.com');
- assert.match(OPEN_SOURCE_ATTRIBUTION,/LM Chart Engine/);assert.doesNotMatch(OPEN_SOURCE_ATTRIBUTION,/TradingView/);
+ assert.equal(OPEN_SOURCE_ATTRIBUTION,'TradingView Lightweight Charts™ (Apache License 2.0)');
 });

@@ -68,7 +68,7 @@ test('provider names hidden: badge text, menu labels, About modal, static HTML t
  const app=read('src/app.js');
  const about=app.slice(app.indexOf('function infoModal()'),app.indexOf('function menuModal()'));
  assert.match(about,/Tradingwise by LUMAVUN/);
- assert.match(about,/LM Chart Engine/);assert.doesNotMatch(about,/Lightweight Charts/);
+ assert.match(about,/TradingView Lightweight Charts™ \(Apache License 2\.0\)/);
  assert.match(about,/edukasi dan simulasi/);
  assert.doesNotMatch(about,PROVIDER);
  assert.doesNotMatch(about,/<strong>(Data|Editor|Backtester|Penyimpanan):<\/strong>/);
