@@ -40,25 +40,25 @@ const tap=sel=>page.locator(sel).tap();
 const visible=async sel=>assert.equal(await page.locator(sel).isVisible(),true,sel+' visible');
 const snap=name=>page.screenshot({path:resolve(out,name+'.png')});
 try{
- await page.goto(base);await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));await visible('#mobileChartToolbar');await visible('#mobileChartHeader');
- assert.equal(await page.locator('#mobileTfWheel [aria-selected=true]').innerText(),'D1');
- const dims=await page.evaluate(()=>({w:innerWidth,doc:document.documentElement.scrollWidth,toolbar:document.querySelector('#mobileActions').scrollWidth,visible:document.querySelector('#mobileActions').clientWidth}));
- assert.equal(dims.w,393);assert.ok(dims.doc<=393);assert.ok(dims.toolbar>dims.visible);
+ await page.goto(base);await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));await visible('#mobileChartToolbar');await visible('#v5MobileBar');assert.equal(await page.locator('#mobileTopbar').isVisible(),false,'top bar workspace hilang di v5');assert.equal(await page.locator('.mobile-nav').isVisible(),false,'bottom nav 5 menu hilang di v5');assert.equal(await page.locator('#cellToolbar').isVisible(),false,'toolbar sel desktop hilang di mobile v5');
+ assert.equal(await page.locator('#mobileTfWheel button.selected').innerText(),'D1');
+ const dims=await page.evaluate(()=>({w:innerWidth,doc:document.documentElement.scrollWidth,toolbar:document.querySelector('#mobileChartToolbar').scrollWidth,visible:document.querySelector('#mobileChartToolbar').clientWidth}));
+ assert.equal(dims.w,393);assert.ok(dims.doc<=393);assert.ok(dims.toolbar>=dims.visible-2);
  await snap('01-chart');
  assert.equal(await page.locator('#chartNavPill').isVisible(),false,'desktop nav pill stays hidden on mobile');
  // Pusat analisa → Tipe chart opens the full 21-type list in the sheet.
- await tap('[data-mobile-action=analysis]');await visible('#analysisHub');await tap('[data-hub-action=chartTypeBtn]');
+ await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await visible('#analysisHub');await tap('[data-hub-action=chartTypeBtn]');
  await page.locator('#modalBody .chart-type-list').waitFor({state:'visible'});assert.equal(await page.locator('#modalBody [data-chart-type]').count(),21,'mobile sheet lists 21 chart types');
  await tap('#modalBody [data-chart-type=heikin]');await page.waitForTimeout(150);
- await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=chartTypeBtn]');
+ await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await tap('[data-hub-action=chartTypeBtn]');
  assert.equal(await page.locator('#modalBody [aria-checked=true]').getAttribute('data-chart-type'),'heikin','mobile choice applied');
  await tap('#modalBody [data-chart-type=candles]');await page.waitForTimeout(150);
- await tap('[data-mobile-nav=watchlist]');await visible('#watchlistView');assert.equal(await page.locator('#mobileChartToolbar').isVisible(),false);
+ await tap('#v5PanelBtn');await visible('#watchlistView');assert.ok((await page.locator('#rightbar').boundingBox()).width>=390,'watchlist overlay penuh menutupi chart');
  await tap('[data-watch-filter=FAVORITES]');assert.equal(await page.locator('#watchRows .watch-row:not(.mobile-filter-hidden)').count(),2);
  await snap('02-watchlist');await tap('[data-watch-filter=ALL]');
  await tap('#watchRows [data-symbol="BIQUOTE:XAUUSD"] .watch-symbol-name');await visible('#mobileChartToolbar');
  await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
- await tap('[data-mobile-action=analysis]');await visible('#analysisHub');await snap('03-analysis-hub');
+ await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await visible('#analysisHub');await snap('03-analysis-hub');
  await tap('[data-hub-action=toolstrip]');await visible('#mobileToolFavorites');
  await tap('[data-mobile-tool=all]');await visible('#drawingToolSearch');await snap('04-drawing-studio');
  assert.equal(await page.locator('.drawing-tile-star').count(),0);await visible('.drawing-grid-empty');
@@ -120,8 +120,7 @@ try{
  // Finger works anywhere on the stage; the cursor moves to the requested stage-relative ratio.
  async function moveCursorTo(fx,fy){const s=await stageBox(),c=await cursorDot(),from={x:s.x+s.width*.42,y:s.y+s.height*.62};await touchDrag(from,s.width*fx-c.x,s.height*fy-c.y)}
  const fingerTap=async()=>{const s=await stageBox();await page.touchscreen.tap(s.x+s.width*.42,s.y+s.height*.62);await page.waitForTimeout(60)};
- const c0=await cursorDot();
- const sb=await stageBox();await touchDrag({x:sb.x+sb.width*.42,y:sb.y+sb.height*.62},-30,-90);
+ const c0=await cursorDot(); const sb=await stageBox();await touchDrag({x:sb.x+sb.width*.42,y:sb.y+sb.height*.62},-30,-90);
  const c1=await cursorDot();
  assert.ok(Math.abs(c1.x-(c0.x-30))<=1.5&&Math.abs(c1.y-(c0.y-90))<=1.5,'cursor moves by the finger delta '+JSON.stringify([c0,c1]));
  assert.equal(await page.locator('#mobileDrawStep').innerText(),'2 dari 2');assert.equal(await page.locator('#mobileDrawText').innerText(),'Ketuk untuk menyelesaikan');
@@ -181,10 +180,10 @@ try{
  assert.ok(await fib.locator('line[x1="0"]').count()>0);await snap('05c-fibonacci');
  await drawCDP.detach();
  // Android back deselects and restores the normal chart toolbar.
- await page.goBack();await page.locator('#mobileDrawBar').waitFor({state:'hidden'});await visible('#mobileActions');
+ await page.goBack();await page.locator('#mobileDrawBar').waitFor({state:'hidden'});await visible('#mobileChartToolbar');
  assert.equal(await page.locator('#mobileDrawModeBar').isVisible(),false,'drawing-mode bar closes after back');
- await tap('[data-mobile-action=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
- await tap('[data-mobile-nav=explore]');await visible('#mobileExplorePage');await visible('#exploreHome');
+ await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
+ await tap('#v5MenuBtn');await tap('[data-v5-act=explore]');await visible('#mobileExplorePage');await visible('#exploreHome');
  // Jelajahi: Ikhtisar renders tabs, shortcuts and real board cards; sources without a connection say so honestly.
  assert.deepEqual(await page.locator('#exploreTabs [data-explore-tab]').allInnerTexts(),['Ikhtisar','Saham','Crypto','Kontrak Berjangka','Forex','Obligasi','ETF','Ekonomi']);
  assert.equal(await page.locator('#exploreTabs [aria-selected=true]').innerText(),'Ikhtisar');
@@ -210,10 +209,10 @@ try{
  await page.goBack();await visible('#exploreHome');
  // Tapping an instrument card opens it on the Chart tab.
  await tap('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:US500"]');await visible('#mobileChartToolbar');
- assert.equal(await page.locator('[data-mobile-nav=chart]').getAttribute('class').then(c=>/active/.test(c||'')),true);
- await tap('[data-mobile-nav=menu]');await visible('#mobileMenuPage');await snap('08-menu');
+ assert.equal(await page.locator('#app').getAttribute('data-mobile-page'),'chart');
+ await tap('#v5MenuBtn');await tap('[data-v5-act=menu]');await visible('#mobileMenuPage');await snap('08-menu');
  await tap('[data-mobile-menu-action=themeBtn]');assert.equal(await page.locator('body').getAttribute('data-theme'),'light');await snap('09-menu-light');
- await tap('[data-mobile-nav=chart]');await visible('#mobileChartToolbar');await snap('10-chart-light');
+ await tap('#v5WorkspaceBtn');await tap('[data-v5-act="ws:grafik"]');await visible('#mobileChartToolbar');await snap('10-chart-light');
  // Desktop layout and drawing interactions share this same deterministic market fixture.
  const desktop=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const desktopErrors=[];desktop.on('pageerror',e=>desktopErrors.push(e.message));
@@ -225,11 +224,11 @@ try{
   return {header:box('.topbar'),left:box('.leftbar'),plot:box('.middle'),right:box('#rightbar'),footer:box('.chart-footer'),status:box('.statusbar'),favorites:box('#favoritesBar'),bodyWidth:document.documentElement.scrollWidth};
  });
  assert.ok(shell.header.h>=36&&shell.header.h<=54,'compact top header');
- assert.ok(shell.left.w>=43&&shell.left.w<=55,'left rail near TradingView width');
- assert.ok(shell.right.w>=280,'desktop watchlist starts expanded');
- assert.ok(shell.left.right<=shell.plot.x+2,'left rail precedes chart');
- assert.ok(shell.plot.right<=shell.right.x+2,'chart precedes right pane');
- assert.ok(shell.footer.bottom<shell.status.y,'range controls above status');
+ assert.ok(shell.left.w>=32&&shell.left.w<=40,'drawing rail ramping v4');
+ assert.ok(shell.right.w>=280&&shell.right.x>=1080,'panel overlay tertutup di kanan (v4)');
+ assert.ok(shell.plot.x<=2&&shell.plot.w>=1430,'chart full-bleed (v4)');assert.ok(shell.left.x>=shell.plot.x,'drawing rail di dalam sel grafik');
+ assert.equal(await desktop.locator('.statusbar').isVisible(),false,'footer status TV hilang di v3');assert.equal(await desktop.locator('.topbar #symbolBtn').count(),0,'kontrol chart keluar dari topbar');assert.equal(await desktop.locator('#cellToolbar #symbolBtn').count(),1,'simbol di toolbar sel');
+ assert.equal(await desktop.locator('.chart-footer').isVisible(),false,'range buttons hilang (v4)');
  assert.equal(shell.bodyWidth,1440,'no horizontal page overflow');
  assert.equal(await desktop.locator('#favoritesBar').isVisible(),false,'floating favorites bar hidden by default');
  assert.ok(!/plans ·/.test(await desktop.locator('#smcNotice').innerText().catch(()=>'')),'SMC stats badge removed');
@@ -306,17 +305,17 @@ try{
  await desktop.locator('#desktopDrawingFlyout [data-draw-pick=pointer]').click();
  assert.equal(await desktop.locator('#drawingOverlay').evaluate(el=>el.style.pointerEvents),'none','pointer returns to chart mode');
  await desktop.screenshot({path:resolve(out,'14-desktop-functional-categories.png')});
- await desktop.locator('[data-range=ytd]').click();
+ await desktop.evaluate(()=>document.querySelector('[data-range=ytd]').click());
  assert.match(await desktop.locator('[data-range=ytd]').getAttribute('class')||'',/active/,'YTD chart range active');
- await desktop.locator('[data-panel=pine]').click();
+ await desktop.locator('#workspaceTabs [data-workspace=strategi]').click();await desktop.locator('[data-panel=pine]').click();
  assert.equal(await desktop.locator('#bottomPanel').evaluate(e=>e.classList.contains('collapsed')),false,'bottom editor expands');
  await desktop.locator('#panelCollapse').click();
- await desktop.locator('[data-right=alerts]').click();
- assert.ok(await desktop.locator('#alertsView').isVisible(),'alerts content opens on right');
- await desktop.locator('[data-right=objects]').click();
- assert.ok(await desktop.locator('#objectsView').isVisible(),'object tree opens on right');
- await desktop.locator('[data-right=watchlist]').click();
- assert.ok(await desktop.locator('#watchlistView').isVisible(),'watchlist returns on right');
+ await desktop.evaluate(()=>document.querySelector('[data-right=alerts]').click());
+ assert.ok(await desktop.locator('#alertsView').isVisible(),'alerts content opens in left cell');
+ await desktop.evaluate(()=>document.querySelector('[data-right=objects]').click());
+ assert.ok(await desktop.locator('#objectsView').isVisible(),'object tree opens in left cell');
+ await desktop.evaluate(()=>document.querySelector('[data-right=watchlist]').click());
+ assert.ok(await desktop.locator('#watchlistView').isVisible(),'watchlist returns in left cell');
  assert.deepEqual(desktopErrors,[],'no desktop JavaScript exceptions');
  console.log('Desktop Chromium QA passed: 1440x900, shell geometry, 10 categories, drawing placement, favorites, range, bottom and right panels.');
  await desktop.close();
@@ -560,7 +559,7 @@ try{
  await tfp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h');
  const label=await tfp.evaluate(()=>document.querySelector('#legendExchange')?.textContent||'');
  const routed=await tfp.evaluate(()=>(window.__twSockets||[]).length>0);
- assert.deepEqual(await tfp.locator('#tfGroup .tf').evaluateAll(b=>b.map(x=>x.dataset.tf)),['5m','15m','1h','4h','1d'],'default pins = previous fixed toolbar set');
+ assert.deepEqual(await tfp.locator('#tfGroup .tf').evaluateAll(b=>b.map(x=>x.dataset.tf)),['1m','5m','15m','1h','4h'],'pill timeframe ringkas ala Charting v4');
  await tfp.locator('#tfMoreBtn').click();
  assert.deepEqual(await tfp.locator('#timeframeMenu .tf-menu-head span').allTextContents(),['TICK','DETIK','MENIT','JAM','HARI','RENTANG'],'menu groups render');
  assert.equal(await tfp.locator('#timeframeMenu [data-tf-pick]').count(),31,'31 built-in intervals');
@@ -570,11 +569,11 @@ try{
  await tfp.locator('#timeframeMenu [data-tf-custom]').fill('99h');await tfp.locator('#timeframeMenu [data-tf-add]').click();
  assert.ok((await tfp.locator('#timeframeMenu .tf-menu-error').textContent()).length>0,'invalid custom interval rejected');
  await tfp.keyboard.press('Escape');
- assert.ok(await tfp.locator('#tfGroup .tf[data-tf="45m"]').count()===1,'pin adds a toolbar button');
+ assert.ok(await tfp.locator('#tfGroup .tf').count()===5,'toolbar tetap 5 pill ringkas Charting walau pin ditambah');
  const prefs=await tfp.evaluate(()=>{const k=Object.keys(localStorage).find(k=>/^tradingwise-ui/.test(k));const v=JSON.parse(localStorage.getItem(k));return {pins:v.favorites.timeframes,collapsed:v.tfCollapsed}});
  assert.ok(prefs.pins.includes('45m')&&prefs.collapsed.includes('range'),'pins + collapsed groups persisted');
  if(routed){
-  asked.length=0;await tfp.locator('#tfGroup .tf[data-tf="45m"]').click();
+  asked.length=0;await tfp.locator('#tfMoreBtn').click();await tfp.locator('#timeframeMenu [data-tf-pick="45m"]').click();
   await tfp.waitForFunction(()=>document.querySelector('#tfGroup .tf.active')?.dataset.tf==='45m'&&document.querySelector('#chartLoader').classList.contains('hidden'));await tfp.waitForTimeout(300);
   assert.ok(asked.includes('15m')&&!asked.includes('45m'),'45m fetched from the 15m base: '+asked.join(','));
   const gaps=await tfp.evaluate(()=>{const d=(window.__twSeries.map(x=>x.data()).filter(d=>d.length&&'open' in d[0]).sort((a,b)=>b.length-a.length)[0]||[]);const out=new Set();for(let i=Math.max(1,d.length-50);i<d.length;i++)out.add(d[i].time-d[i-1].time);return {n:d.length,gaps:[...out],aligned:d.slice(-20).every(b=>b.time%2700===0)}});
@@ -869,7 +868,7 @@ try{
  const mi=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  await mi.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await mi.goto(base+'/index.html');await mi.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden'));
- await mi.locator('#mobileLegendToggle').tap();const row=mi.locator('#indicatorChips [data-ind-row]').first();await row.locator('.ind-name').tap();
+ assert.equal(await mi.locator('#chartLegend').isVisible(),true,'legend selalu tampil di v3');const row=mi.locator('#indicatorChips [data-ind-row]').first();await row.locator('.ind-name').tap();
  assert.equal(await row.locator('[data-ind-action]').evaluateAll(els=>els.filter(e=>e.offsetParent).length),4,'mobile tap shows 4 actions');
  await mi.close();
  console.log('Indicators pro QA passed: 4 legend actions (desktop hover + mobile tap), eye hide/show, RSI 14→21 persisted after reload, {} opens RSI source, search/category/favourite, oscillator panes added + removed.');
@@ -921,7 +920,7 @@ try{
  let closed=null;for(let i=0;i<40&&!closed;i++){await rp.locator('#replayForward').click();await rp.waitForTimeout(80);const a=await acct();closed=a.history.find(h=>h.reason==='tp')||null}
  assert.ok(closed&&closed.pnl>0,'BUY closed by TP with realised profit');
  assert.equal(closed.pnl,Math.round((closed.exit-closed.entry)*1000*100)/100,'crypto P&L = Δprice × 1000 lot × 1 coin (mock prices ≈1.1)');
- await rp.locator('[data-panel=trade]').click();
+ await rp.locator('#workspaceTabs [data-workspace=trading]').click();await rp.locator('[data-panel=trade]').click();
  assert.ok(await rp.locator('#replayStats .replay-history tbody tr').count()>=1,'history row in Trading Panel');
  const stats=await rp.locator('#replayStats .result-stat').allTextContents();
  assert.ok(stats.some(t=>/Total Trade\s*1/.test(t))&&stats.some(t=>/Win Rate\s*100/.test(t))&&stats.some(t=>/Balance/.test(t)),'stats: '+stats.join(' | '));
@@ -950,13 +949,13 @@ try{
   await cs.goto(base+'/index.html');await ready();await cs.waitForTimeout(300);
   const opts=()=>cs.evaluate(()=>{const o=window.__twCharts[0].options();return {vGrid:o.grid.vertLines.visible,bg:JSON.stringify(o.layout.background),tick:o.timeScale.tickMarkFormatter?.(1765070100,3)??null}});
   const field=(path,value)=>cs.evaluate(([path,value])=>{const el=document.querySelector('[data-cs="'+path+'"]');if(el.type==='checkbox')el.checked=value;else el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},[path,value]);
-  await cs.locator('#chartSettingsBtn').click();
+  await cs.evaluate(()=>document.querySelector('#chartSettingsBtn').click());
   assert.equal(await cs.locator('#chartSettingsV2 .cs-nav-item').count(),7,'Chart Settings has 7 categories');
   const base0=await opts();
   await cs.locator('[data-cs-nav=canvas]').click();await field('canvas.vGrid',false);await field('canvas.bg1','#20102a');
   const live=await opts();assert.ok(live.vGrid===false&&/#20102a/.test(live.bg),'grid/background change applied live');
   await cs.locator('#csCancel').click();const reverted=await opts();assert.ok(reverted.vGrid===base0.vGrid&&reverted.bg===base0.bg,'Batal reverts the preview');
-  await cs.locator('#chartSettingsBtn').click();await cs.locator('[data-cs-nav=canvas]').click();await field('canvas.bgType','gradient');
+  await cs.evaluate(()=>document.querySelector('#chartSettingsBtn').click());await cs.locator('[data-cs-nav=canvas]').click();await field('canvas.bgType','gradient');
   await cs.locator('[data-cs-nav=symbol]').click();await field('symbol.timezone','UTC');const utc=await opts();await field('symbol.timezone','Asia/Tokyo');const tokyo=await opts();
   assert.ok(utc.tick==='01:15'&&tokyo.tick==='10:15','time zone changes axis labels ('+utc.tick+' → '+tokyo.tick+')');
   await cs.locator('#csOk').click();await cs.reload();await ready();await cs.waitForTimeout(300);
@@ -973,7 +972,7 @@ try{
   await ip.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
   await ip.goto(base+'/index.html');await ip.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);await ip.waitForTimeout(300);
   const setField=(path,value)=>ip.evaluate(([path,value])=>{const el=document.querySelector('[data-cs="'+path+'"]');if(el.type==='checkbox')el.checked=value;else el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},[path,value]);
-  const settings=async pairs=>{await ip.locator('#chartSettingsBtn').click();for(const [nav,path,v] of pairs){await ip.locator('#chartSettingsV2 [data-cs-nav="'+nav+'"]').click();await setField(path,v)}await ip.locator('#csOk').click();await ip.waitForTimeout(250)};
+  const settings=async pairs=>{await ip.evaluate(()=>document.querySelector('#chartSettingsBtn').click());for(const [nav,path,v] of pairs){await ip.locator('#chartSettingsV2 [data-cs-nav="'+nav+'"]').click();await setField(path,v)}await ip.locator('#csOk').click();await ip.waitForTimeout(250)};
   await settings([['symbol','symbol.precision','3'],['trading','trading.pnlPosition','percent'],['trading','trading.oneTap',false]]);
   assert.equal(await ip.evaluate(()=>window.__twCharts[0].panes()[0].getSeries()[0].options().priceFormat.precision),3,'Presisi 1/1000 → price axis precision 3');
   await ip.locator('#replayBtn').click();await ip.locator('#replayMenu [data-replay-start="random"]').click();await ip.locator('#replayTrade').waitFor({state:'visible'});

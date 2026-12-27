@@ -371,11 +371,11 @@ src = input.source(close, "Sumber")
 plot(ta.stdev(src, len), "StdDev", #2962ff, 2)
 `},
 // ---------------------------------------------------------------- Volume
-{id:'volume',name:'Volume',category:'volume',aliases:'volume vol histogram',desc:'Histogram volume hijau/merah + MA volume',source:s`
+{id:'volume',name:'Volume',category:'volume',aliases:'volume vol histogram',desc:'Histogram volume violet + MA volume',source:s`
 //@version=6
 indicator("Volume", "Vol", overlay=true, scale=scale.none, format=format.volume)
-upColor = input.color(#08998166, "Warna naik")
-downColor = input.color(#f2364566, "Warna turun")
+upColor = input.color(#a78bfa66, "Warna naik")
+downColor = input.color(#6d4fc266, "Warna turun")
 showMA = input.bool(false, "Tampilkan MA volume")
 maLen = input.int(20, "Panjang MA", minval=1, maxval=500)
 plot(volume, "Volume", color = close >= open ? upColor : downColor, style=plot.style_columns)

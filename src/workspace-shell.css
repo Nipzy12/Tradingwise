@@ -1,0 +1,33 @@
+/* Workspace shell Fase 1: tab ruang kerja, watchlist kiri, bottom bar.
+   Token warna mengikuti tema existing (--panel/--border/--text/--muted/--accent),
+   jadi dark+light otomatis konsisten. Tanpa gradien/emoji-icon. */
+.workspace-tabs{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.workspace-tab{height:30px;padding:0 12px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:color .12s,background .12s,border-color .12s}
+.workspace-tab:hover{color:var(--text);background:var(--hover)}
+.workspace-tab.active{color:var(--text);background:var(--hover);border-color:var(--border)}
+.workspace-tab:focus-visible,.workspace-add:focus-visible,.bottombar-auto:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.workspace-add{width:28px;height:28px;border:1px dashed var(--border);border-radius:6px;background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer}
+.workspace-add:hover{color:var(--text);border-color:var(--muted)}
+#indicatorsBtn .ind-count{font-size:10px;font-weight:700;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 4px;margin-left:2px;font-variant-numeric:tabular-nums}
+/* Watchlist/panel samping di kiri: seluruh kolom panel pindah, rail ikon menghadap chart. */
+@media (min-width:761px){
+ body.wl-left .rightbar{order:-1;border-left:0;border-right:1px solid var(--border)}
+ body.wl-left .rightbar .right-inner{order:2}
+ body.wl-left .rightbar .right-icons{order:1}
+ body.wl-left .rightbar.expanded:not(.shrunk){left:49px;right:auto}
+}
+#watchlistSideBtn[aria-pressed="true"]{color:var(--accent);background:var(--hover)}
+/* Bottom bar: jam UTC/WITA, rentang terlihat, Auto skala. */
+.statusbar .bottombar-range{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.statusbar .bottombar-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bottombar-auto{height:18px;padding:0 8px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--muted);font-size:10px;font-weight:700;cursor:pointer}
+.bottombar-auto:hover{color:var(--text);background:var(--hover)}
+/* Mobile: bar ruang kerja ramping di atas header chart. */
+.mobile-workspace-bar{display:none}
+@media (max-width:760px){
+ .mobile-workspace-bar{display:flex;gap:2px;padding:6px 8px 0;overflow-x:auto;scrollbar-width:none}
+ .mobile-workspace-bar::-webkit-scrollbar{display:none}
+ .mobile-workspace-bar .workspace-tab{height:28px;padding:0 10px;font-size:11px}
+ .statusbar .bottombar-range{display:none}
+}
+@media (prefers-reduced-motion:reduce){.workspace-tab{transition:none}}

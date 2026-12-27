@@ -9,8 +9,8 @@
 // Di Bar Replay, Bid/Ask berasal dari mid ± spread/2 (spread default 0) — lihat replay.
 import {normalizeBarPosition,clampBar,barRatio,barFromRatio} from './mobile-drawing-model.js';
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-// Posisi default: pojok kanan bawah, tepat di atas sumbu waktu (time axis).
-export function normalizeBuySellPosition(v){return normalizeBarPosition(v)||{x:0.98,y:0.97}}
+// Posisi default: pojok kiri atas sel grafik (Fase 1). Posisi tersimpan user tidak diubah.
+export function normalizeBuySellPosition(v){return normalizeBarPosition(v)||{x:0.02,y:0.03}}
 // Harga yang ditampilkan widget dari harga last: bid = ask = last (tidak ada bid/ask asli).
 export function widgetPrices(last){const p=Number(last);return Number.isFinite(p)&&p>0?{bid:p,ask:p,bidAskAvailable:false,spread:null}:{bid:null,ask:null,bidAskAvailable:false,spread:null}}
 export const spreadLabel=()=>'–';

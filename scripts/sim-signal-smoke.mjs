@@ -50,7 +50,7 @@ async function run(width){
 
  // ---------- Task 2: signal overlay on the active chart + instant seeding ----------
  const drawingsBefore=await drawingCount();
- const openSignal=async()=>{await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await click('[data-hub-action=signal]');await page.waitForTimeout(500)};
+ const openSignal=async()=>{await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});await click('[data-hub-action=signal]');await page.waitForTimeout(500)};
  await openSignal();
  assert.equal(await page.getByText('Kelola Layout Sinyal').count(),0,'Kelola Layout Sinyal removed');
  // all methods OFF → overlay cleared
@@ -94,7 +94,7 @@ async function run(width){
  await click('#modalClose');await page.waitForTimeout(300);
 
  // ---------- Task 1: position rows, Edit Posisi, chart badge handles + drag ----------
- await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await click('[data-hub-action=paper]');
+ await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});await click('[data-hub-action=paper]');
  await page.locator('#paperSheet').waitFor({state:'visible'});
  await click('[data-paper-side=buy]');await page.waitForTimeout(400);
  const row=await page.evaluate(()=>{const r=document.querySelector('#paperOpenList .paper-row');const a=r.querySelector('.paper-row-actions');const kids=[...a.children].map(k=>({c:k.className,l:Math.round(k.getBoundingClientRect().left),t:Math.round((k.getBoundingClientRect().top+k.getBoundingClientRect().bottom)/2),r:Math.round(k.getBoundingClientRect().right)}));return {kids,rowRight:Math.round(r.getBoundingClientRect().right),vw:innerWidth}});

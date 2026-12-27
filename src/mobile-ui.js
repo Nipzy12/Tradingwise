@@ -64,6 +64,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  // Tahap 5 — Room Trabar Beta + auth Guest-First + Pengaturan aplikasi.
  let roomState=createRoomState(),roomChannel=null,wakeLockObj=null;
  const authState=createAuthState({storage:localStorage});
+ window.addEventListener('tw:auth-changed',e=>{const user=e.detail?.user;authState.status=user?'signed-in':'guest';authState.user=user?{uid:user.id,email:user.email,displayName:user.name||'',provider:'supabase'}:null;authState.configured=true;void renderMenuProfile()});
  const appSettings=()=>{try{return getAppSettings?.()||readAppSettings(localStorage)}catch{return readAppSettings(localStorage)}};
  const saveSettings=next=>{try{saveAppSettings?.(next)}catch{}writeAppSettings(localStorage,next)};
  const favoritesOpen=()=>prefs().showDrawingFavorites;
@@ -151,7 +152,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(page!=='menu')$('mobileSettingsPage')?.classList.add('hidden');
   $('app').classList.remove('mobile-focus');$('mobileChartToolbar').querySelector('[data-mobile-action="focus"]')?.setAttribute('aria-pressed','false');
   $('bottomPanel').classList.add('collapsed');
-  if(next.sidebar){setRight(next.sidebar,true);$('rightTitle').textContent=next.sidebar==='watchlist'?'Daftar Pantau':next.sidebar==='objects'?'Object tree':'Alert';updateWatchCount()}
+  if(next.sidebar){setRight(next.sidebar,true);$('rightTitle').textContent=next.sidebar==='watchlist'?'Watchlist saya':next.sidebar==='objects'?'Object tree':'Alert';updateWatchCount()}
   else{$('rightbar').classList.remove('expanded');$('rightbar').classList.add('shrunk');if(save){ui.setLayout('sidebarCollapsed',true);ui.setLayout('panelCollapsed',true)}}
   nav(next.tab);renderToolStrip();refreshMenu();if(page==='menu')void renderMenuProfile();if(page==='community')renderRoomAuth();if(page==='explore')explore?.open();if(page==='chart'){requestAnimationFrame(()=>{chart.resize();pairWheel.render(true);tfWheel.render(true)})}
  }
@@ -213,7 +214,7 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
   if(authState.status==='signed-in'){
    openModal('Keluar','<p class="modal-help">Keluar dari akun? Data lokal di perangkat ini TIDAK dihapus.</p><div class="modal-actions"><button class="mini-btn" id="logoutCancel">Batal</button><button class="primary-tiny" id="logoutConfirm">Keluar</button></div>',()=>{
     $('logoutCancel').onclick=closeModal;
-    $('logoutConfirm').onclick=()=>{Object.assign(authState,logout(authState));closeModal();void renderMenuProfile();toast('Keluar — kembali ke mode Guest')};
+    $('logoutConfirm').onclick=()=>{document.dispatchEvent(new CustomEvent('tw:auth-logout'));Object.assign(authState,logout(authState));closeModal();void renderMenuProfile();toast('Keluar — kembali ke mode Guest')};
    });
    return;
   }
@@ -335,14 +336,8 @@ export function mountMobileUI({state,chart,ui,drawingLayer,marketInfo,updateSymb
  // Modal Masuk / Daftar (Google / Email). Tombol login baru aktif setelah SDK Firebase +
  // config proyek dihubungkan; sampai itu tombol nonaktif dengan pesan singkat (tanpa config karangan).
  function loginModal(){
-  const gate=loginGate(authState,'masuk');
-  const ready=false; // SDK Firebase belum dihubungkan di repo ini.
-  const note=gate.reason==='unconfigured'||!ready?'<p class="login-note">Login belum tersedia. Semua fitur tetap bisa dipakai penuh sebagai Guest.</p>':'';
-  const dis=ready?'':' disabled';
-  openModal('Masuk / Daftar','<div class="login-sheet" id="loginSheet"><button type="button" class="login-provider" data-login="google"'+dis+'><span class="login-g" aria-hidden="true">G</span>Lanjut dengan Google</button><div class="login-sep"><span>atau</span></div><label class="login-field">Email<input type="email" id="loginEmail" autocomplete="email" placeholder="nama@email.com"'+dis+'></label><label class="login-field">Kata sandi<input type="password" id="loginPassword" autocomplete="current-password" placeholder="Kata sandi"'+dis+'></label><div class="login-actions"><button type="button" class="primary-tiny" data-login="email"'+dis+'>Masuk</button><button type="button" class="mini-btn" data-login="register"'+dis+'>Daftar</button></div>'+note+'<button type="button" class="mini-btn login-guest" id="loginClose">Lanjut sebagai Guest</button></div>',root=>{
-   $('loginClose').onclick=closeModal;
-   root.onclick=e=>{const b=e.target.closest('[data-login]');if(!b||b.disabled)return;toast('Login belum tersedia','error')};
-  });
+  // Login beneran via Supabase Auth (dialog gaya Charting di auth-ui.js).
+  document.dispatchEvent(new CustomEvent('tw:open-login'));
  }
  function backupModal(){
   openModal('Backup & Restore JSON','<div class="modal-list mobile-menu-list backup-list" id="backupSheet"><button type="button" class="modal-symbol" data-backup="saveBtn"><span><strong>Simpan workspace</strong><small>Simpan chart, drawing & indikator di perangkat ini</small></span><span class="right-tag">›</span></button><button type="button" class="modal-symbol" data-backup="exportWorkspace"><span><strong>Ekspor workspace</strong><small>Unduh file backup JSON</small></span><span class="right-tag">›</span></button><button type="button" class="modal-symbol" data-backup="import"><span><strong>Impor workspace</strong><small>Pulihkan dari file backup JSON</small></span><span class="right-tag">›</span></button></div>',root=>{
