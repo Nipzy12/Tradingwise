@@ -1,6 +1,6 @@
 // Chart Settings model (7 categories: Simbol, Baris status, Skala dan garis, Canvas, Trading, Peringatan, Peristiwa).
 // Pure helpers: schema + defaults, normalisation, lossless migration from the old flat `prefs.settings`,
-// option → LM engine applyOptions mapping, time-zone / countdown / session helpers. Used by node:test.
+// option → Lightweight Charts applyOptions mapping, time-zone / countdown / session helpers. Used by node:test.
 // Colours stored as null follow the active theme (dark / light); a picked colour is stored as #rrggbb.
 export const CHART_SETTINGS_VERSION=1;
 
@@ -33,7 +33,7 @@ export const DEFAULT_CHART_SETTINGS=Object.freeze({
   symbolLine:true,symbolLineColor:null,prevClose:false,prevCloseColor:'#9598a1',indicatorLabels:true,highLow:false,highLowColor:'#9598a1',
   bidAsk:false,bidColor:'#2962ff',askColor:'#f23645',
   barSpacing:8,dayOfWeek:false,dateFormat:"dd MMM 'yy",timeFormat:'24',keepLeftEdge:false,extraZoomOut:false},
- canvas:{bgType:'solid',bg1:null,bg2:null,vGrid:true,vGridColor:null,hGrid:true,hGridColor:null,crosshair:true,crosshairColor:null,crosshairStyle:'dashed',crosshairMode:'magnet',
+ canvas:{bgType:'solid',bg1:null,bg2:null,vGrid:true,vGridColor:null,hGrid:true,hGridColor:null,crosshair:true,crosshairColor:null,crosshairStyle:'dashed',
   watermark:'hidden',watermarkColor:'#a993ff',scaleText:null,scaleFont:12,scaleLine:null,navButtons:'hover',paneButtons:'hover',favoritesBar:false,
   marginTop:10,marginBottom:6,marginRight:7},
  trading:{oneTap:true,rejectOnly:false,positions:true,reverseButton:true,controls:'hidden',pnl:true,pnlPosition:'money',pnlBracket:'money',
@@ -47,7 +47,7 @@ const ENUMS={
  'statusLine.titleMode':['symbol','description'],
  'scales.currencyUnit':['always','hidden'],'scales.scaleMode':SCALE_MODES.map(x=>x[0]),'scales.placement':['auto','right'],
  'scales.dateFormat':DATE_FORMATS.map(x=>x[0]),'scales.timeFormat':['24','12'],
- 'canvas.bgType':['solid','gradient'],'canvas.crosshairStyle':LINE_STYLES.map(x=>x[0]),'canvas.crosshairMode':['normal','magnet','magnetOhlc'],'canvas.watermark':['ticker','lumavun','hidden'],
+ 'canvas.bgType':['solid','gradient'],'canvas.crosshairStyle':LINE_STYLES.map(x=>x[0]),'canvas.watermark':['ticker','lumavun','hidden'],
  'canvas.navButtons':['hover','always','hidden'],'canvas.paneButtons':['hover','always','hidden'],
  'trading.controls':['hidden','buysell'],'trading.pnlPosition':['money','ticks','percent'],'trading.pnlBracket':['money','ticks','percent'],'trading.align':['right','left'],
  'events.sessionStyle':LINE_STYLES.map(x=>x[0])
@@ -141,8 +141,7 @@ export function chartOptionsFromSettings(input,theme='dark'){
  return {
   layout:{background:cv.bgType==='gradient'?{type:'gradient',topColor:bg1,bottomColor:bg2}:{type:'solid',color:bg1},textColor:cv.scaleText||t.scaleText,fontSize:cv.scaleFont},
   grid:{vertLines:{visible:cv.vGrid,color:cv.vGridColor||t.vGridColor},horzLines:{visible:cv.hGrid,color:cv.hGridColor||t.hGridColor}},
-  crosshair:{mode:{normal:0,magnet:1,magnetOhlc:2}[cv.crosshairMode]??1,
-   vertLine:{visible:cv.crosshair,color:cv.crosshairColor||t.crosshairColor,style:lineStyleCode(cv.crosshairStyle,{crosshair:true}),labelBackgroundColor:t.label},
+  crosshair:{vertLine:{visible:cv.crosshair,color:cv.crosshairColor||t.crosshairColor,style:lineStyleCode(cv.crosshairStyle,{crosshair:true}),labelBackgroundColor:t.label},
    horzLine:{visible:cv.crosshair,color:cv.crosshairColor||t.crosshairColor,style:lineStyleCode(cv.crosshairStyle,{crosshair:true}),labelBackgroundColor:t.label}},
   rightPriceScale:{...scale,visible:!left},
   leftPriceScale:{...scale,visible:left},

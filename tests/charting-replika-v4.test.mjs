@@ -33,12 +33,11 @@ test('v4 bar widget bawah hanya saat widget aktif + AI melayang + candle violet'
 test('logo TV mati diganti mark LM, grid katalog keluar dari rail',()=>{
  const chart=readFileSync(new URL('../src/chart.js',import.meta.url),'utf8');
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
- assert.ok(!chart.includes('LightweightCharts')&&chart.includes('lm-chart-engine'));
- assert.ok(!html.includes('lightweight-charts'));
+ assert.ok(chart.includes('attributionLogo:false'));
  assert.ok(html.includes('class="lm-mark"')&&html.includes('>LM</div>'));
  // Katalog drawing pindah ke overflow toolbar, bukan di bawah rail lagi.
  assert.ok(app.includes("dt.innerHTML='<span>Semua drawing tools</span>'"));
  assert.ok(app.includes('overflow.insertBefore(dt,overflow.firstChild)'));
- // Engine sendiri: tidak ada atribusi library chart pihak ketiga.
- assert.ok(app.includes('LM Chart Engine'));assert.ok(!app.includes('Lightweight Charts'));
+ // Atribusi teks wajib tetap ada.
+ assert.ok(app.includes('TradingView Lightweight Charts™ (Apache License 2.0)'));
 });

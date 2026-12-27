@@ -1,6 +1,6 @@
 // Trading simulasi + Signal overlay QA (2026-12-10, 360 + 390 px). Same mocked transport idea as hotfix-smoke.mjs,
 // but with a seeded random-walk candle feed so the Signal Engine finds real signals in the last 100 candles.
-// Run: node scripts/build-static.mjs && node scripts/sim-signal-smoke.mjs (playwright, see mobile-smoke.mjs).
+// Run: node scripts/build-static.mjs && node scripts/sim-signal-smoke.mjs (playwright + lightweight-charts, see mobile-smoke.mjs).
 import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -28,6 +28,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=hermeticBrowser(await chromium.launch({headless:true,args:['--no-sandbox']})); // fixtures only, no internet (see smoke-net.mjs)
+const bundle=resolve('node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js');
 const base='http://127.0.0.1:'+server.address().port;
 const out=resolve('mobile-qa');await mkdir(out,{recursive:true});if(shots)await mkdir(shots,{recursive:true});
 async function shot(page,name){await page.evaluate(()=>{document.querySelectorAll('.signal-popup').forEach(e=>e.remove());const t=document.getElementById('toastContainer');if(t)t.innerHTML=''});await page.screenshot({path:resolve(out,'sim-'+name+'.png')});if(shots)await page.screenshot({path:resolve(shots,name+'.png')})}
@@ -36,7 +37,9 @@ async function run(width){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
  await page.addInitScript(()=>{
   localStorage.setItem('tradingwise-app-settings-v1',JSON.stringify({theme:'dark'}));
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);if(!window.__twChart)window.__twChart=c;return c}}}});
  });
+ await page.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await page.goto(base+'/?symbol=BIQUOTE:XAUUSD');await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
  const click=sel=>page.evaluate(sel=>document.querySelector(sel).click(),sel);
  const title=async()=>(await page.locator('#modalTitle').textContent()).trim();

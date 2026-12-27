@@ -1,4 +1,4 @@
-// Canvas overlays for chart types tanpa seri bawaan
+// Canvas overlays for chart types Lightweight Charts has no built-in series for
 // (Area HLC band, Kagi, Point & Figure, footprint / TPO / session volume profile estimates).
 // Attached as a series primitive; draws in media (CSS pixel) coordinates.
 import {footprintBar,groupSessions,sessionProfile,tpoProfile,withAlpha} from './chart-types.js';
