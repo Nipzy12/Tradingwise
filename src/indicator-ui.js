@@ -13,23 +13,30 @@ const ICON={
 export const LEGEND_ICONS=ICON;
 const fmt=v=>{const a=Math.abs(v);if(a>=1e9)return (v/1e9).toFixed(2)+'B';if(a>=1e6)return (v/1e6).toFixed(2)+'M';if(a>=100)return v.toFixed(2);if(a>=1)return v.toFixed(4).replace(/0{1,2}$/,'');return a===0?'0':v.toPrecision(4)};
 export function mountIndicatorUI({root,getState,dispatch,openModal,closeModal,toast,prefs,toggleFavorite,isMobile=()=>false,formatPrice=null}){
- const open=new Set();let structure='';
+ const open=new Set();let structure=null;
+ // Daftar indikator aktif buka-tutup (user 27 Des): header di bawah
+ // Buy/Sell, state tersimpan; baris = legend existing (mata/gear/hapus).
+ const LIST_KEY='tradingwise-indikator-list-open';
+ let listOpen=true;try{listOpen=localStorage.getItem(LIST_KEY)!=='0'}catch{}
  root.addEventListener('click',e=>{
+  if(e.target.closest('[data-ind-list-toggle]')){e.stopPropagation();listOpen=!listOpen;try{localStorage.setItem(LIST_KEY,listOpen?'1':'0')}catch{}applyListState();return}
   const btn=e.target.closest('[data-ind-action]');const row=e.target.closest('[data-ind-row]');if(!row)return;e.stopPropagation();
   if(btn){dispatch(btn.dataset.indAction,row.dataset.indRow);return}
   // Touch / click on the row reveals the 4 actions (they are also shown on hover with a mouse).
   const id=row.dataset.indRow;if(open.has(id))open.delete(id);else{open.clear();open.add(id)}renderOpenState();
  });
  function renderOpenState(){root.querySelectorAll('[data-ind-row]').forEach(r=>r.classList.toggle('show-actions',open.has(r.dataset.indRow)))}
+ function applyListState(){root.classList.toggle('ind-list-collapsed',!listOpen);const h=root.querySelector('[data-ind-list-toggle]');if(h){h.setAttribute('aria-expanded',String(listOpen));const c=h.querySelector('.ind-list-chev');if(c)c.textContent=listOpen?'∧':'∨'}}
  // rows: [{instanceId,label,color,hidden,error,values:[{v,color}],adapter}]
  // Title (direct text) and inputs (span) split so Chart Settings → Baris status can hide either one.
  const nameHtml=r=>{const t=String(r.title||''),l=String(r.label||'');if(t&&l.startsWith(t)&&l.length>t.length)return esc(t)+'<span class="ind-inputs">'+esc(l.slice(t.length))+'</span>';return esc(l)};
  function renderLegend(rows){
   const key=rows.map(r=>[r.instanceId,r.title||'',r.label,r.color,r.hidden?1:0,r.error?1:0].join('|')).join(';');
   if(key!==structure){structure=key;
-   root.innerHTML=rows.map(r=>'<div class="ind-row indicator-chip'+(r.hidden?' is-hidden':'')+(r.error?' has-error':'')+'" data-ind-row="'+esc(r.instanceId)+'" role="group" aria-label="'+esc(r.label)+'">'+
+   root.innerHTML='<button type="button" class="ind-list-head" data-ind-list-toggle aria-expanded="'+listOpen+'" title="Buka/tutup daftar indikator aktif"><span>Indikator ('+rows.length+')</span><span class="ind-list-chev" aria-hidden="true">'+(listOpen?'∧':'∨')+'</span></button><div class="ind-list-body">'+(rows.length?rows.map(r=>'<div class="ind-row indicator-chip'+(r.hidden?' is-hidden':'')+(r.error?' has-error':'')+'" data-ind-row="'+esc(r.instanceId)+'" role="group" aria-label="'+esc(r.label)+'">'+
     '<span class="chip-dot" style="background:'+esc(r.color)+'"></span><span class="ind-name" title="'+esc(r.error||r.label)+'">'+nameHtml(r)+'</span><span class="ind-values"></span>'+
-    '<span class="ind-actions">'+LEGEND_ACTIONS.map(a=>'<button type="button" class="ind-act ind-act-'+a.id+'" data-ind-action="'+a.id+'" title="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'" aria-label="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'">'+(a.id==='toggle'?(r.hidden?ICON.eyeoff:ICON.eye):ICON[a.icon])+'</button>').join('')+'</span></div>').join('');
+    '<span class="ind-actions">'+LEGEND_ACTIONS.map(a=>'<button type="button" class="ind-act ind-act-'+a.id+'" data-ind-action="'+a.id+'" title="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'" aria-label="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'">'+(a.id==='toggle'?(r.hidden?ICON.eyeoff:ICON.eye):ICON[a.icon])+'</button>').join('')+'</span></div>').join(''):'<div class="ind-list-empty">Belum ada indikator aktif</div>')+'</div>';
+   applyListState();
    for(const id of [...open])if(!rows.some(r=>r.instanceId===id))open.delete(id);renderOpenState();
   }
   rows.forEach(r=>{const el=root.querySelector('[data-ind-row="'+CSS.escape(r.instanceId)+'"] .ind-values');if(!el)return;const html=r.hidden?'':(r.error?'<b class="ind-err">error</b>':(r.values||[]).filter(v=>Number.isFinite(v.v)).slice(0,3).map(v=>'<b style="color:'+esc(v.color)+'">'+esc(fmt(v.v))+'</b>').join(''));if(el.dataset.html!==html){el.dataset.html=html;el.innerHTML=html}});

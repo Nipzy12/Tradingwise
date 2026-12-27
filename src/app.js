@@ -931,7 +931,7 @@ function installChartingShellV5(){
   legend.insertBefore(t,legend.firstChild);
   const count=document.createElement('button');count.type='button';count.className='v5-ind-count mobile-only';count.id='v5IndCount';
   count.title='Indikator aktif';count.setAttribute('aria-label','Tampilkan/sembunyikan indikator');
-  count.onclick=()=>{const chips=$id('indicatorChips');const hidden=chips?.classList.toggle('v5-chips-hidden');count.setAttribute('aria-expanded',String(!hidden));syncV5()};
+  count.onclick=()=>{$id('indicatorChips')?.querySelector('[data-ind-list-toggle]')?.click();syncV5()};
   legend.appendChild(count);
  }
  // Fullscreen lingkaran kanan atas.
@@ -1023,7 +1023,7 @@ function installChartingShellV5(){
   const title=$id('v5LegendTitle');
   if(title)title.textContent=(meta.name&&meta.name!==display?meta.name:display)+' · '+shortLabel(state.tf);
   const count=$id('v5IndCount');
-  if(count){const n=state.indicators?state.indicators.length:state.enabled.length;const hidden=$id('indicatorChips')?.classList.contains('v5-chips-hidden');count.textContent=(hidden?'∨ ':'∧ ')+n}
+  if(count){const n=state.indicators?state.indicators.length:state.enabled.length;const hidden=$id('indicatorChips')?.classList.contains('ind-list-collapsed');count.textContent=(hidden?'∨ ':'∧ ')+n}
   document.querySelectorAll('#mobilePairWheel button').forEach(b=>{const t=b.textContent.trim();if(/^[A-Z]{6,7}$/.test(t))b.textContent=t.endsWith('USDT')?t.slice(0,-4)+'/USDT':t.slice(0,-3)+'/'+t.slice(-3)});
   const label=$id('v5WsLabel');
   if(label)label.textContent=allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab)?.label||'Grafik';

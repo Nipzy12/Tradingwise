@@ -525,7 +525,7 @@ try{
  assert.equal(await tools.evaluate(()=>document.querySelector('.tf.active')?.dataset.tf||''),mainTf,'main chart interval unchanged');
  // Waktu sync: scrolling the main chart moves the right edge of a same-interval panel to the same time.
  await tools.locator('#layoutBtn').click();await tools.locator('#layoutMenu [data-sync=time]').check({force:true});await tools.keyboard.press('Escape');
- await tools.locator('#chartGrid .chart-cell[data-panel="0"]').click({position:{x:200,y:200}});
+ await tools.locator('#chartGrid .chart-cell[data-panel="0"]').click({position:{x:340,y:280}});
  await tools.evaluate(()=>{const ts=window.__twCharts[0].timeScale(),r=ts.getVisibleLogicalRange();ts.setVisibleLogicalRange({from:r.from-40,to:r.to-40})});await tools.waitForTimeout(300);
  const edge=await tools.evaluate(()=>{const n=window.__twCharts.length,a=window.__twCharts[0].timeScale().getVisibleRange(),b=window.__twCharts[n-1].timeScale().getVisibleRange();return {a:a?.to,b:b?.to}});
  assert.ok(edge.a&&Math.abs(edge.a-edge.b)<=3600,'Waktu sync aligns right edges '+JSON.stringify(edge));
