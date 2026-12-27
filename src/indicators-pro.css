@@ -65,3 +65,26 @@
  .chart-window.mobile-info-open .chart-header-overlay:not(.hidden){top:70px;left:8px;max-height:min(44vh,300px);overflow:auto;background:color-mix(in srgb,var(--tw-bg) 82%,transparent);border-radius:6px;padding:4px}
  .chart-header-overlay .indicator-chips{max-height:none;overflow:visible}
 }
+/* Daftar indikator aktif buka-tutup di bawah Buy/Sell (user 27 Des 2026):
+   header ringkas selalu tampil, badan scroll maks 40% tinggi layar. */
+.indicator-chips{max-height:none;overflow:visible}
+.ind-list-head{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:2px 9px;border-radius:6px;background:color-mix(in srgb,var(--tw-raised,#1d2230) 88%,transparent);border:1px solid var(--tw-line,#2a3042);color:var(--tw-text,#d6dae3);font-size:11px;font-weight:650;cursor:pointer;pointer-events:auto}
+.ind-list-head:hover{filter:brightness(1.15)}
+.ind-list-chev{font-size:12px;line-height:1;color:var(--tw-muted,#9aa3b5)}
+.ind-list-body{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px;max-height:40vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;pointer-events:auto}
+.indicator-chips.ind-list-collapsed .ind-list-body{display:none}
+.ind-list-empty{font-size:11px;color:var(--tw-muted,#9aa3b5);padding:3px 8px;border-radius:6px;background:color-mix(in srgb,var(--tw-raised,#1d2230) 75%,transparent)}
+.ind-list-body .ind-row .ind-actions{display:inline-flex}
+@media(max-width:760px){
+ .ind-list-head{min-height:40px;padding:2px 12px;font-size:12px}
+ .ind-list-body{max-height:38vh;max-width:78vw}
+ .ind-list-body .ind-row.indicator-chip{min-height:40px}
+ .ind-list-body .ind-act{width:32px;height:40px}
+ body.charting-v5 .v5-ind-count{display:none!important}
+}
+@media(max-width:760px){
+ .ind-list-body .ind-values{display:none}
+ .ind-list-body .ind-name{max-width:none;flex:1 1 auto}
+ .ind-list-body .ind-row.indicator-chip{width:min(78vw,320px)}
+}
+@media(max-width:760px){.chart-header-overlay .indicator-chips{max-width:min(82vw,330px)}}

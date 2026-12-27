@@ -553,3 +553,6 @@ body.charting-v4 .cell-overflow .overflow-text-btn{justify-content:flex-start}
  body.charting-v5 .mobile-pair-wheel button.selected{font-size:13.5px}
  body.charting-v5 .mobile-tf-wheel button.selected{font-size:14px}
 }
+@media(max-width:760px){
+ body.charting-v5 .ind-list-body .indicator-chip{max-width:82vw}
+}
