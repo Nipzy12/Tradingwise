@@ -104,7 +104,7 @@ export function visibilityFromGroups(state){const on=VISIBILITY_GROUPS.filter(g=
 // 1) exact bar time -> timeScale().timeToCoordinate(); 2) otherwise floor to the bar with candle.time <= time (binary search)
 // plus the proportional offset inside that bar (10:05 on M15 sits 1/3 of the way from the 10:00 bar to the 10:15 bar, which
 // keeps a trendline's slope identical on every timeframe); 3) after the last / before the first loaded bar the bar spacing is
-// extrapolated with (possibly negative) logical indexes, which Lightweight Charts can convert to coordinates.
+// extrapolated with (possibly negative) logical indexes, yang bisa dikonversi engine ke koordinat.
 export function resolveLogical(targetTime,candles){
  if(!Number.isFinite(targetTime)||!candles?.length)return null;
  return logicalAt(candles,targetTime,null);
@@ -119,7 +119,7 @@ export function resolveCoordinateX(targetTime,candles,scale){
  const logical=resolveLogical(targetTime,candles);if(logical===null||!Number.isFinite(logical))return null;
  return logicalToX(logical,scale);
 }
-// Lightweight Charts v5 only converts whole logical indexes (a fractional index returns 0), so interpolate between the two
+// indeks logis pecahan diinterpolasi di antara dua
 // neighbouring whole indexes. Whole indexes outside the loaded data (negative / future) are supported by the library.
 export function logicalToX(logical,scale){
  if(!Number.isFinite(logical)||!scale?.logicalToCoordinate)return null;

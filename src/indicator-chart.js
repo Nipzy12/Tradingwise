@@ -1,4 +1,5 @@
-// Indicator rendering for the Lightweight Charts engine (v5 panes API).
+// Indicator rendering untuk LM Chart Engine (canvas sendiri, panes API).
+import * as LM from './lm-chart-engine.js';
 // - One LWC series per plot; overlay=false indicators get their own pane below the main chart (dynamic indexes),
 //   panes disappear when the indicator is removed or hidden.
 // - Structural changes rebuild the series; otherwise only data changes are pushed (series.update() for the
@@ -71,7 +72,7 @@ export class StudyRenderer{
   for(const [s,p] of this.prims){try{s.detachPrimitive(p)}catch{}}this.prims.clear();for(const [,m] of this.markerApis){try{m.setMarkers([])}catch{}}this.markerApis.clear();this.sig='';this.removeEmptyPanes(1)}
  removeEmptyPanes(keep){const chart=this.lw.chart;try{const panes=chart.panes();for(let i=panes.length-1;i>=keep;i--){if(!panes[i].getSeries().length)chart.removePane(i)}}catch{}}
  seriesFor(line){
-  const L=window.LightweightCharts,base={priceLineVisible:false,lastValueVisible:line.pane!=='volume'&&!line.hidden,crosshairMarkerVisible:false,visible:!line.hidden};
+  const L=LM,base={priceLineVisible:false,lastValueVisible:line.pane!=='volume'&&!line.hidden,crosshairMarkerVisible:false,visible:!line.hidden};
   let def=L.LineSeries,opts={...base,color:line.color,lineWidth:line.lineWidth||2};
   if(line.kind==='stepline')opts.lineType=L.LineType?.WithSteps??1;
   if(line.kind==='circles'){opts.lineVisible=false;opts.pointMarkersVisible=true;opts.pointMarkersRadius=1.2+(line.lineWidth||1)*.5;opts.lastValueVisible=false}
@@ -98,7 +99,7 @@ export class StudyRenderer{
      if(l.pane==='volume')s.priceScale().applyOptions({scaleMargins:{top:.78,bottom:0},visible:false});
      s.setData(l.values);this.entries.set(l.key,{series:s,len:l.values.length,first:l.values[0]?.time,last:l.values.at(-1)?.time,pane:l.pane});if(l.pane==='main')this.lw.priceSeries.push(s)}catch(e){console.warn('Indicator render:',l.key,e)}}
    // Separate panes that only carry drawings (hlines) still need a host series.
-   for(const pk of order.slice(1)){if([...this.entries.values()].some(e=>e.pane===pk))continue;try{const s=chart.addSeries(window.LightweightCharts.LineSeries,{visible:false,priceLineVisible:false,lastValueVisible:false},order.indexOf(pk));this.entries.set(pk+':host',{series:s,len:0,pane:pk})}catch{}}
+   for(const pk of order.slice(1)){if([...this.entries.values()].some(e=>e.pane===pk))continue;try{const s=chart.addSeries(LM.LineSeries,{visible:false,priceLineVisible:false,lastValueVisible:false},order.indexOf(pk));this.entries.set(pk+':host',{series:s,len:0,pane:pk})}catch{}}
    this.removeEmptyPanes(order.length);this.sig=sig;this.layoutPanes(order.length);
   }else{
    for(const l of show){const e=this.entries.get(l.key);if(!e)continue;const d=l.values,s=e.series;
@@ -123,7 +124,7 @@ export class StudyRenderer{
   // Detach primitives whose host no longer exists in this layout.
   for(const [s,p] of this.prims)if(!byHost.has(s)){try{s.detachPrimitive(p)}catch{}this.prims.delete(s)}
   for(const [s,m] of this.markerApis)if(!byHost.has(s)){try{m.setMarkers([])}catch{}this.markerApis.delete(s)}
-  const L=window.LightweightCharts;
+  const L=LM;
   for(const [host,g] of byHost){
    let prim=this.prims.get(host);if(!prim&&(g.items.length||g.title.length)){prim=new StudyPrimitive(this);try{host.attachPrimitive(prim);this.prims.set(host,prim)}catch{prim=null}}
    prim?.update(g.items,g.title,g.pane!=='main'&&g.pane!=='volume');

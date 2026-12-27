@@ -244,7 +244,7 @@ export class DrawingLayer{
  undo(){if(!this.undoStack.length)return;this.redoStack.push(deep(this.drawings));this.drawings=this.undoStack.pop();this.selected=null;this.changed()}
  redo(){if(!this.redoStack.length)return;this.undoStack.push(deep(this.drawings));this.drawings=this.redoStack.pop();this.selected=null;this.changed()}
  load(items){this.ready=this.chart.candles.length>0;this.pending=null;this.preview=null;this.gesture=null;this.drawings=(Array.isArray(items)?items:[]).slice(0,MAX_DRAWINGS).map(x=>normalizeDrawing(x,this.chart.candles)).filter(Boolean);this.undoStack=[];this.redoStack=[];this.selected=null;this.changed();this.renderSoon()}
- // Re-render once more after Lightweight Charts has applied the new data / visible range (timeframe switch, fit, resize).
+ // Re-render once more after the LM engine has applied the new data / visible range (timeframe switch, fit, resize).
  renderSoon(){if(this.soonFrame)return;const raf=globalThis.requestAnimationFrame||(f=>setTimeout(f,16));this.soonFrame=raf(()=>{this.soonFrame=null;this.render()})}
  changed(){this.render();this.onChange?.();this.onSelect?.()}
  point(p){if(!p)return null;const x=Number.isFinite(p.time)&&p.time>0?resolveCoordinateX(p.time,this.chart.candles,this.chart):this.chart.logicalToCoordinate(p.logical),y=this.chart.priceToCoordinate(p.price);return x!==null&&y!==null&&Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null}

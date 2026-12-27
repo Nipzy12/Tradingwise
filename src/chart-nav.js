@@ -4,7 +4,7 @@
 export const NAV_ZOOM_STEP=1.25;
 export const NAV_SCROLL_FRACTION=0.2;
 
-// Pure helpers (unit tested). Ranges are Lightweight Charts logical ranges {from,to}.
+// Pure helpers (unit tested). Ranges are logical ranges {from,to}.
 export function zoomRange(range,factor,{minSpan=5,maxSpan=3000}={}){
  if(!range||!(factor>0))return range;
  const span=Math.max(minSpan,Math.min(maxSpan,(range.to-range.from)/factor));

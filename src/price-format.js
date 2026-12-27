@@ -67,7 +67,7 @@ export function displaySymbolPrice(price,symbol,overridePrecision){const n=Numbe
 // Value for <input type=number>: plain digits, no separators, step = one unit of the last decimal.
 export const inputPrice=(price,symbol,overridePrecision)=>{const n=Number(price);if(price===null||price===undefined||price===''||!Number.isFinite(n))return '';const base=fixPrecision(overridePrecision)??pricePrecision(symbol,{price:n}),p=Math.max(base,userPrecisionOverride(symbol)??0);const out=n.toFixed(p);return out==='-'+(0).toFixed(p)?(0).toFixed(p):out};
 export const priceStep=(symbol,price)=>{const p=pricePrecision(symbol,{price});return p?(1/10**p).toFixed(p):'1'};
-// Lightweight Charts priceFormat for the main series.
+// LM engine priceFormat for the main series.
 export function lwPriceFormat(symbol,price){const p=userPrecisionOverride(symbol)??pricePrecision(symbol,{price});return {type:'price',precision:p,minMove:Number((1/10**p).toFixed(p))}}
 // Strip float artefacts from any number shown in text (ratios, R/R, amounts): 2.3800000001 -> "2.38".
 export const fmtNum=(v,d=2)=>{const n=Number(v);if(!Number.isFinite(n))return '–';const s=n.toFixed(d);return s==='-'+(0).toFixed(d)?(0).toFixed(d):s};
