@@ -107,7 +107,10 @@ export function mountChartSettingsOverlay({stage,chart,getSymbol,getCandles,peri
   if(left===null||y===null||y<0||y>geo.paneH){cd.classList.add('hidden');return}
   cd.textContent=formatCountdown(left);cd.classList.remove('hidden');
   const up=last.close>=last.open,s=cs.symbol;cd.style.background=up?s.bodyUp:s.bodyDown;
-  const leftSide=cs.scales.placement==='left';cd.style.width=Math.max(40,geo.scaleW)+'px';cd.style.left=(leftSide?0:geo.plotW)+'px';cd.style.top=Math.round(y+10)+'px';
+  const leftSide=cs.scales.placement==='left';cd.style.width=Math.max(40,geo.scaleW)+'px';cd.style.left=(leftSide?0:geo.plotW)+'px';
+  // Di bawah price tag (tinggi 17, tengah di y); bila mepet bawah pane, pindah ke atas tag.
+  const cdH=16;let top=y+10;if(top+cdH>geo.paneH)top=y-10-cdH;
+  cd.style.top=Math.round(Math.max(0,Math.min(geo.paneH-cdH,top)))+'px';
  }
  function watermark(cs){
   const wm=stage.querySelector('.chart-watermark');if(!wm)return;const mode=cs.canvas.watermark;
