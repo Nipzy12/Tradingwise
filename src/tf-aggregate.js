@@ -2,7 +2,7 @@
 // - resampleCandles: base OHLCV -> any time tf (45m from 15m, 3h from 1h, 3M from 1M or 1d, W from 1d ...)
 // - BucketAggregator: live base candles -> the forming aggregated candle (feeds series.update())
 // - SecondBucketer / TickCounter / RangeBuilder: raw ticks/trades -> bars for DETIK / TICK / RENTANG
-// Tick and range bars use synthetic sequential times (SYNTHETIC_T0 + n) so Lightweight Charts never sees two bars
+// Tick and range bars use synthetic sequential times (SYNTHETIC_T0 + n) so the chart engine never sees two bars
 // with the same time; the real time of the bar's first tick is kept in `realTime` (axis labels use it).
 import {parseTf,bucketStart} from './timeframes.js';
 

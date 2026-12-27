@@ -1,6 +1,6 @@
 // Chart Settings model (7 categories: Simbol, Baris status, Skala dan garis, Canvas, Trading, Peringatan, Peristiwa).
 // Pure helpers: schema + defaults, normalisation, lossless migration from the old flat `prefs.settings`,
-// option → Lightweight Charts applyOptions mapping, time-zone / countdown / session helpers. Used by node:test.
+// option → LM engine applyOptions mapping, time-zone / countdown / session helpers. Used by node:test.
 // Colours stored as null follow the active theme (dark / light); a picked colour is stored as #rrggbb.
 export const CHART_SETTINGS_VERSION=1;
 

@@ -6,11 +6,11 @@
 // - Bahasa: hanya Indonesia yang diterjemahkan penuh; pilihan lain berstatus
 //   "sebagian" — jangan klaim semua string sudah diterjemahkan.
 // - Layar Informasi Kontak hanya menampilkan email resmi + atribusi
-//   TradingView Lightweight Charts™ (Apache License 2.0); tidak ada daftar
+//   LM Chart Engine buatan sendiri; tidak ada daftar
 //   API/sumber data pasar/kalender/berita di layar itu.
 export const APP_SETTINGS_KEY='tradingwise-app-settings-v1';
 export const CONTACT_EMAIL='lumavunoffice@gmail.com';
-export const OPEN_SOURCE_ATTRIBUTION='TradingView Lightweight Charts™ (Apache License 2.0)';
+export const OPEN_SOURCE_ATTRIBUTION='LM Chart Engine — canvas engine buatan LUMAVUN, tanpa library chart pihak ketiga';
 export const PUSH_NOTIFICATION_NOTE='Notifikasi push membutuhkan service worker + server. Saat ini notifikasi hanya lokal/in-app — preferensi di bawah mengatur notifikasi lokal tersebut.';
 export const LANGUAGE_NOTE='Hanya Bahasa Indonesia yang diterjemahkan penuh. Pilihan lain masih menampilkan sebagian string dalam Bahasa Indonesia.';
 
