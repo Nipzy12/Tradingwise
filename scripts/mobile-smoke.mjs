@@ -1,5 +1,5 @@
 // Real mobile Chromium viewport; only the market transport is mocked for reproducible UI QA.
-// Run with npm install --no-save --no-package-lock playwright@1.65.1.
+// Run with npm install --no-save --no-package-lock playwright@1.65.1 lightweight-charts@5.0.8.
 import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -33,6 +33,8 @@ const out=resolve('mobile-qa');await mkdir(out,{recursive:true});
 // Tahap 5: app theme defaults to "Sistem" (follows prefers-color-scheme); pin dark so the theme-toggle check is deterministic.
 const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1,colorScheme:'dark'});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const bundle=resolve('node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js');
+await page.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
 const base='http://127.0.0.1:'+server.address().port;
 const tap=sel=>page.locator(sel).tap();
 const visible=async sel=>assert.equal(await page.locator(sel).isVisible(),true,sel+' visible');
@@ -214,6 +216,7 @@ try{
  // Desktop layout and drawing interactions share this same deterministic market fixture.
  const desktop=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const desktopErrors=[];desktop.on('pageerror',e=>desktopErrors.push(e.message));
+ await desktop.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await desktop.goto(base);
  await desktop.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
  const shell=await desktop.evaluate(()=>{
@@ -319,6 +322,7 @@ try{
  // Infinite historical scroll: Binance klines (with endTime paging) and the kline WebSocket are mocked in this page only.
  const hist=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const histErrors=[],klineCalls=[];hist.on('pageerror',e=>histErrors.push(e.message));
+ await hist.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  const H=3600,histNow=Math.floor(Date.now()/1000/H)*H,histFirst=histNow-1800*H; // fixture history: 1800 hourly bars
  await hist.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;klineCalls.push(Object.fromEntries(q));
   const limit=Number(q.get('limit')||500),end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-H:histNow;const rows=[];
@@ -328,6 +332,7 @@ try{
   try{localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'1h'}))}catch{}
   const Real=window.WebSocket;window.__twSockets=[];
   window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(kind,...r)=>{const sr=add(kind,...r);if(kind===v.CandlestickSeries||!window.__twMain)window.__twMain=sr;return sr};return c}}}});
  });
  await hist.goto(base);
  await hist.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&window.__twMain?.data().length>0);
@@ -365,6 +370,7 @@ try{
  {// Drawings across timeframes: stored per symbol, anchored by UTC time, drawn inside the matching bar on 15m / 1h.
  const dtf=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const dtfErrors=[];dtf.on('pageerror',e=>dtfErrors.push(e.message));
+ await dtf.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  const SEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
  await dtf.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams,step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
   const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-2000*step,rows=[];
@@ -374,6 +380,7 @@ try{
   try{if(!sessionStorage.getItem('dtf')){sessionStorage.setItem('dtf','1');const t=Math.floor(Date.now()/1000/900)*900-900*20;
    localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'5m',drawings:{'BINANCE:BTCUSDT:15m':[{id:'legacy-h',type:'horizontal',a:{time:t,price:63000,logical:0},b:{time:t,price:63000,logical:0}}]}}))}}catch{}
   const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;return c}}}});
  });
  await dtf.goto(base);
  await dtf.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='5m');
@@ -411,9 +418,11 @@ try{
  const tools=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  await tools.addInitScript(()=>{
   window.__twCharts=[];let L;
+  Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}});
  });
  const toolErrors=[];tools.on('pageerror',e=>toolErrors.push(e.message));
  const snapTools=name=>tools.screenshot({path:resolve(out,'tools-'+name+'.png')});
+ await tools.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  // Mocked /api/calendar for the badge checks (same shape as the live endpoint).
  const calNow=Math.floor(Date.now()/1000/3600)*3600-7200;
  await tools.route(/\/api\/calendar/,route=>route.fulfill({contentType:'application/json',body:JSON.stringify({updatedAt:Date.now()/1000,source:'QA mock',items:[
@@ -533,6 +542,7 @@ try{
  {// Timeframe menu: grouped accordion, pin star → toolbar, 45m resampled from 15m, 100-tick stream with Live Stream badge.
  const tfp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const tfErrors=[];tfp.on('pageerror',e=>tfErrors.push(e.message));
+ await tfp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};const asked=[];
  await tfp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;asked.push(q.get('interval'));const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
   const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
@@ -543,6 +553,7 @@ try{
   try{if(!sessionStorage.getItem('tfq')){sessionStorage.setItem('tfq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({symbol:'BINANCE:BTCUSDT',tf:'1h'}))}}catch{}
   let tid=5000;const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3;clearInterval(s.iv)}};window.__twSockets.push(s);
    setTimeout(()=>{s.readyState=1;s.onopen?.({});if(/@trade/.test(url))s.iv=setInterval(()=>{if(s.readyState!==1)return;for(let k=0;k<10;k++){tid++;s.onmessage?.({data:JSON.stringify({e:'trade',s:'BTCUSDT',t:tid,p:String(63000+Math.sin(tid/7)*30),q:'0.02',T:Date.now()})})}},100)},30);return s};
+  let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
  });
  await tfp.goto(base);
  await tfp.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden')&&document.querySelector('#tfGroup .tf.active')?.dataset.tf==='1h');
@@ -592,6 +603,7 @@ try{
  const H=3600,NOW=Math.floor(Date.now()/1000/H)*H;
  const seed=[{id:'qa-fib',type:'fibo',a:{time:NOW-35*H,price:63100},b:{time:NOW-15*H,price:62900}},{id:'qa-xabcd',type:'xabcd',a:{time:NOW-90*H,price:62800},b:{time:NOW-80*H,price:63200},c:{time:NOW-70*H,price:62900},d:{time:NOW-60*H,price:63150},e:{time:NOW-50*H,price:62850}}];
  const setup=async(p,seed)=>{
+  await p.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
   await p.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
    const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
    for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
@@ -599,6 +611,7 @@ try{
   await p.addInitScript(seed=>{
    try{if(!sessionStorage.getItem('dq')){sessionStorage.setItem('dq','1');localStorage.setItem('lumavun-supercharts-workspace',JSON.stringify({version:1,symbol:'BINANCE:BTCUSDT',tf:'1h',drawings:{'BINANCE:BTCUSDT':seed}}))}}catch{}
    const Real=window.WebSocket;window.__twSockets=[];window.WebSocket=function(url,...rest){if(!String(url).includes('binance'))return new Real(url,...rest);const s={url,readyState:0,send(){},close(){this.readyState=3}};window.__twSockets.push(s);setTimeout(()=>{s.readyState=1;s.onopen?.({})},30);return s};
+   let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);if(!window.__twChart)window.__twChart=c;const add=c.addSeries.bind(c);c.addSeries=(...b)=>{const sr=add(...b);(window.__twSeries||=[]).push(sr);return sr};return c}}}});
   },seed);
  };
  const dp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
@@ -708,6 +721,7 @@ try{
  const H=3600,NOW=Math.floor(Date.now()/1000/H)*H;
  const fp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const fErr=[];fp.on('pageerror',e=>fErr.push(e.message));
+ await fp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await fp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
   const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
   for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
@@ -758,6 +772,7 @@ try{
  const SEC={'1m':60,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400};
  const pp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const pErr=[];pp.on('pageerror',e=>pErr.push(e.message));
+ await pp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await pp.route(/\/api\/v3\/klines\?/,route=>{const q=new URL(route.request().url()).searchParams;const step=SEC[q.get('interval')]||3600,limit=Number(q.get('limit')||500);
   const last=Math.floor(Date.now()/1000/step)*step,end=q.get('endTime')?Math.floor((Number(q.get('endTime'))+1)/1000)-step:last,first=last-3000*step,rows=[];
   for(let t=end;t>=first&&rows.length<limit;t-=step){const x=t/3600,o=63000+Math.sin(x/5)*400+Math.sin(x/1.7)*90;rows.unshift([t*1000,String(o),String(o+40),String(o-40),String(o+Math.sin(x)*20),'5',t*1000+step*1000-1])}
@@ -810,7 +825,9 @@ try{
  // favourite, oscillator panes added and removed. Own page so it merges independently of other smoke sections.
  {
  const ind=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ await ind.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
  const indErrors=[];ind.on('pageerror',e=>indErrors.push(e.message));
+ await ind.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  const ready=()=>ind.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);
  await ind.goto(base+'/index.html');await ready();await ind.waitForTimeout(400);
  const panes=()=>ind.evaluate(()=>window.__twCharts[0].panes().length);
@@ -849,6 +866,7 @@ try{
  await ind.close();
  // Mobile: tapping a legend row reveals the 4 actions.
  const mi=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ await mi.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await mi.goto(base+'/index.html');await mi.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden'));
  assert.equal(await mi.locator('#chartLegend').isVisible(),true,'legend selalu tampil di v3');const row=mi.locator('#indicatorChips [data-ind-row]').first();await row.locator('.ind-name').tap();
  assert.equal(await row.locator('[data-ind-action]').evaluateAll(els=>els.filter(e=>e.offsetParent).length),4,'mobile tap shows 4 actions');
@@ -860,7 +878,9 @@ try{
  {
  const rp=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  await rp.addInitScript(()=>{try{if(!sessionStorage.getItem('rp')){const k='lumavun-supercharts-workspace';const w=JSON.parse(localStorage.getItem(k)||'{}');localStorage.setItem(k,JSON.stringify({...w,symbol:'BINANCE:BTCUSDT',tf:'15m'}));localStorage.removeItem('tw-replay-v1');sessionStorage.setItem('rp','1')}}catch{}});
+ await rp.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
  const rErrors=[];rp.on('pageerror',e=>rErrors.push(e.message));
+ await rp.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  const rready=tf=>rp.waitForFunction(tf=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0&&(!tf||document.querySelector('#tfGroup .tf.active')?.dataset.tf===tf),tf,{timeout:15000});
  await rp.goto(base+'/index.html');await rready();
  await rp.locator('#tfGroup [data-tf="15m"]').click();await rready('15m');await rp.waitForTimeout(400);
@@ -911,6 +931,7 @@ try{
  await rp.close();
  // 360 px phone: player toolbar + trading panel fit.
  const rm=await browser.newPage({viewport:{width:360,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ await rm.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await rm.goto(base+'/index.html');await rm.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden'));
  await rm.evaluate(()=>document.querySelector('#replayBtn').click());await rm.locator('#replayMenu [data-replay-start="random"]').tap();await rm.waitForTimeout(400);
  const fit=await rm.evaluate(()=>{const b=document.querySelector('#replayBar').getBoundingClientRect(),p=document.querySelector('#replayTrade').getBoundingClientRect();return {b:[b.left,b.right],p:[p.left,p.right],sw:document.documentElement.scrollWidth}});
@@ -921,7 +942,9 @@ try{
  // Chart Settings v2: 7 categories, live preview, Batal reverts, Ok persists after reload, time zone → axis labels.
  {
   const cs=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+  await cs.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
   const csErrors=[];cs.on('pageerror',e=>csErrors.push(e.message));
+  await cs.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
   const ready=()=>cs.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);
   await cs.goto(base+'/index.html');await ready();await cs.waitForTimeout(300);
   const opts=()=>cs.evaluate(()=>{const o=window.__twCharts[0].options();return {vGrid:o.grid.vertLines.visible,bg:JSON.stringify(o.layout.background),tick:o.timeScale.tickMarkFormatter?.(1765070100,3)??null}});
@@ -944,7 +967,9 @@ try{
   // Integration (Update 23): Chart Settings "Presisi" + Trading prefs drive the Bar Replay panel / lines.
   {
   const ip=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+  await ip.addInitScript(()=>{window.__twCharts=[];let L;Object.defineProperty(window,'LightweightCharts',{configurable:true,get:()=>L,set:v=>{const create=v.createChart;L={...v,createChart:(...a)=>{const c=create(...a);window.__twCharts.push(c);return c}}}})});
   const iErrors=[];ip.on('pageerror',e=>iErrors.push(e.message));let dialogs=0;ip.on('dialog',d=>{dialogs++;d.accept()});
+  await ip.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
   await ip.goto(base+'/index.html');await ip.waitForFunction(()=>document.querySelector('#chartLoader')?.classList.contains('hidden')&&window.__twCharts.length>0);await ip.waitForTimeout(300);
   const setField=(path,value)=>ip.evaluate(([path,value])=>{const el=document.querySelector('[data-cs="'+path+'"]');if(el.type==='checkbox')el.checked=value;else el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},[path,value]);
   const settings=async pairs=>{await ip.evaluate(()=>document.querySelector('#chartSettingsBtn').click());for(const [nav,path,v] of pairs){await ip.locator('#chartSettingsV2 [data-cs-nav="'+nav+'"]').click();await setField(path,v)}await ip.locator('#csOk').click();await ip.waitForTimeout(250)};
