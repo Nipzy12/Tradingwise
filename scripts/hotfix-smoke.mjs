@@ -1,5 +1,5 @@
 // Hotfix 2026-12-09 mobile QA (360 + 390 px). Same mocked transport + dist/ build as mobile-smoke.mjs.
-// Run: node scripts/build-static.mjs && node scripts/hotfix-smoke.mjs (playwright + lightweight-charts via npm install --no-save, see mobile-smoke.mjs).
+// Run: node scripts/build-static.mjs && node scripts/hotfix-smoke.mjs (playwright via npm install --no-save, see mobile-smoke.mjs).
 import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -29,13 +29,11 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=hermeticBrowser(await chromium.launch({headless:true,args:['--no-sandbox']})); // fixtures only, no internet (see smoke-net.mjs)
-const bundle=resolve('node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js');
 const base='http://127.0.0.1:'+server.address().port;
 const out=resolve('mobile-qa');await mkdir(out,{recursive:true});
 async function run(width){
  const page=await browser.newPage({viewport:{width,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
- await page.route('https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/**',route=>route.fulfill({path:bundle,contentType:'application/javascript'}));
  await page.goto(base);await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
  const click=sel=>page.evaluate(sel=>document.querySelector(sel).click(),sel);
  const nav=async id=>{await click('[data-mobile-nav="'+id+'"]');await page.waitForTimeout(400)};
