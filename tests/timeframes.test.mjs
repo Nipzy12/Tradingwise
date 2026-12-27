@@ -261,7 +261,7 @@ test('menu + toolbar markup: six groups, stars, custom input, disabled reasons, 
  assert.match(html,/data-tf-pick="100t"[^>]*disabled[^>]*title="Biquote tidak punya data tick\/detik"/);
  const bar=toolbarHtml({pins:['5m','45m','1d'],active:'3h'});
  assert.deepEqual([...bar.matchAll(/data-tf="([^"]+)"/g)].map(m=>m[1]),['5m','45m','3h','1d'],'active non-pinned interval shown in order');
- assert.match(bar,/data-tf="1d"[^>]*>D</);
+ assert.match(bar,/data-tf="1d"[^>]*>1D</);
 });
 test('wiring: toolbar rendered from pins, badge, synthetic axis guards',()=>{
  const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');

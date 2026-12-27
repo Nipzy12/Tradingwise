@@ -24,7 +24,7 @@ export function timeframeMenuHtml({active,pins=[],custom=[],collapsed=[],availab
 // Toolbar buttons: pinned intervals plus the active one (if not pinned), smallest first.
 export function toolbarHtml({pins=[],active}){
  const list=sortTfs([...new Set([...pins,active].filter(Boolean))]);
- return list.map(id=>'<button class="tf'+(id===active?' active':'')+'" data-tf="'+id+'" title="'+esc(fullLabel(id))+'">'+esc(shortLabel(id))+'</button>').join('');
+ return list.map(id=>'<button class="tf'+(id===active?' active':'')+'" data-tf="'+id+'" title="'+esc(fullLabel(id))+'">'+esc({ '1d':'1D','1w':'1W','1mo':'1M','1h':'1h','4h':'4h'}[id]||shortLabel(id))+'</button>').join('');
 }
 
 // prefs: {get(): uiPrefs, togglePin(id), addCustom(id), removeCustom(id), toggleGroup(group)}

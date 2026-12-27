@@ -1,7 +1,7 @@
 // Desktop right sidebar panels (icon rail). Pure data + helpers, shared by app.js, ui-preferences.js and node:test.
 // `source` documents where each panel's content comes from; 'none' panels render an honest empty state.
 export const RIGHT_PANELS=Object.freeze([
- {id:'watchlist',title:'Watchlist',label:'Watchlist & detail simbol',icon:'list',source:'market'},
+ {id:'watchlist',title:'Watchlist saya',label:'Watchlist & detail simbol',icon:'list',source:'market'},
  {id:'alerts',title:'Alerts',label:'Alerts',icon:'alarm',source:'alerts'},
  {id:'objects',title:'Object Tree',label:'Object tree & data window',icon:'layers',source:'chart'},
  {id:'hotlists',title:'Hotlists',label:'Hotlists: top gainers, losers, paling aktif',icon:'flame',source:'binance-24h'},

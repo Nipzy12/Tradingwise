@@ -39,7 +39,7 @@ async function run(width){
  await page.goto(base);await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
  const click=sel=>page.evaluate(sel=>document.querySelector(sel).click(),sel);
  const nav=async id=>{await click('[data-mobile-nav="'+id+'"]');await page.waitForTimeout(400)};
- const bottomClear=sel=>page.evaluate(sel=>{const s=document.querySelector(sel+' .mobile-page-scroll');s.scrollTop=s.scrollHeight;const last=[...s.children].filter(c=>c.offsetParent).at(-1).getBoundingClientRect().bottom,navTop=document.querySelector('.mobile-nav').getBoundingClientRect().top;return {pad:parseFloat(getComputedStyle(s).paddingBottom),gap:navTop-last}},sel);
+ const bottomClear=sel=>page.evaluate(sel=>{const s=document.querySelector(sel+' .mobile-page-scroll');s.scrollTop=s.scrollHeight;const last=[...s.children].filter(c=>c.offsetParent).at(-1).getBoundingClientRect().bottom,navTop=document.querySelector('#v5MobileBar').getBoundingClientRect().top;return {pad:parseFloat(getComputedStyle(s).paddingBottom),gap:navTop-last}},sel);
  const banned=['bukan forum atau media sosial','Semua data di atas berasal','signaling server','Kosong = 0','service worker','Firebase terkonfigurasi','[object Object]'];
  const noBanned=async(sel,label)=>{const t=await page.locator(sel).innerText();for(const b of banned)assert.ok(!t.includes(b),label+' still shows: '+b)};
  // 1. Komunitas / Menu / Pengaturan: notes gone, 96px bottom padding, last item clear of nav.
@@ -53,9 +53,9 @@ async function run(width){
  await page.evaluate(()=>document.querySelector('#mobileMenuPage .mobile-page-scroll').scrollTop=0);
  assert.equal(await page.locator('#mobileLoginPill').isVisible(),true,'Masuk / Daftar pill visible for Guest');
  await page.screenshot({path:resolve(out,'hotfix-'+width+'-menu.png')});
- await page.locator('#mobileLoginPill').tap();await page.locator('#loginSheet').waitFor({state:'visible'});
- assert.ok(await page.locator('#loginSheet [data-login=google]').count()===1&&await page.locator('#loginEmail').count()===1,'login sheet has Google + Email');
- await click('#loginClose');await page.waitForTimeout(300);
+ await page.locator('#mobileLoginPill').tap();await page.locator('.auth-card').waitFor({state:'visible'});
+ assert.ok(await page.locator('#authGoogle').count()===1&&await page.locator('#authEmail').count()===1,'dialog login Supabase: Google + Email');
+ await click('#authClose');await page.waitForTimeout(300);
  await click('[data-mobile-menu-action=backup]');await page.locator('#backupSheet').waitFor({state:'visible'});
  assert.equal(await page.locator('#backupSheet [data-backup]').count(),3,'backup sheet: Simpan, Ekspor, Impor');
  await page.keyboard.press('Escape');await click('#modalClose').catch(()=>{});await page.waitForTimeout(300);
@@ -70,7 +70,7 @@ async function run(width){
  await page.screenshot({path:resolve(out,'hotfix-'+width+'-settings.png')});
  await click('#mobileSettingsBack');await nav('chart');
  // 3. Pusat analisa: half sheet, Sinyal tab = methods + WR + Riwayat only, WR text, drag to full, backdrop closes.
- await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
+ await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
  const snap=()=>page.evaluate(()=>document.querySelector('#modalBackdrop .modal').dataset.sheetSnap);
  assert.equal(await snap(),'half','Pusat analisa opens at half');
  // Update 26: no tab bar; main list straight away; Peralatan row 1 = Indikator | Signal | Bandingkan, rest 2 columns.
@@ -113,13 +113,13 @@ async function run(width){
  await page.goBack();await page.waitForTimeout(400);
  assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'second Android back closes sheet');
  // ✕ on a sub-page closes the sheet and leaves no stale history entry.
- await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(400);
+ await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(400);
  await click('[data-hub-action=technical]');await page.waitForTimeout(300);
  assert.equal((await page.locator('#modalTitle').textContent()).trim(),'Teknikal','Teknikal sub-page');
  await click('#modalClose');await page.waitForTimeout(500);
  assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'✕ closes the sheet from a sub-page');
  assert.equal(await page.evaluate(()=>!!history.state?.twSheet),false,'no stale sheet history entry after ✕');
- await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
+ await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});await page.waitForTimeout(500);
  assert.equal(await snap(),'half','reopened at half');
  const grip=await page.locator('#modalBackdrop .mobile-sheet-grip').boundingBox();
  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(grip.x+grip.width/2,40,{steps:8});await page.mouse.up();await page.waitForTimeout(400);
@@ -127,7 +127,7 @@ async function run(width){
  await page.mouse.click(width/2,10);await page.waitForTimeout(500);
  assert.equal(await page.locator('#modalBackdrop').isHidden(),true,'backdrop tap closes Pusat analisa');
  // 4. Trading simulasi: empty TP/SL honest, SL/TP one row, thin banner.
- await click('[data-mobile-action=analysis]');await page.locator('#analysisHub').waitFor({state:'visible'});
+ await click('.cell-analysis-btn');await page.locator('#analysisHub').waitFor({state:'visible'});
  await click('[data-hub-action=paper]');await page.locator('#paperSheet').waitFor({state:'visible'});await page.waitForTimeout(500);
  assert.equal(await snap(),'half','Trading simulasi opens at half');
  assert.equal((await page.locator('#paperFormEst').textContent()).trim(),'TP: Belum diatur • SL: Belum diatur');

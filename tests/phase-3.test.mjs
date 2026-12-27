@@ -109,6 +109,6 @@ test('buy/sell widget: no bid/ask feed → SELL/BUY show last, spread is –',()
  assert.deepEqual([p.bid,p.ask,p.bidAskAvailable,p.spread],[3756.11,3756.11,false,null]);
  assert.equal(spreadLabel(),'–');
  assert.deepEqual(widgetPrices(null),{bid:null,ask:null,bidAskAvailable:false,spread:null});
- assert.deepEqual(normalizeBuySellPosition(null),{x:0.98,y:0.97});
+ assert.deepEqual(normalizeBuySellPosition(null),{x:0.02,y:0.03});
  assert.deepEqual(normalizeBuySellPosition({x:0.5,y:0.5}),{x:0.5,y:0.5});
 });

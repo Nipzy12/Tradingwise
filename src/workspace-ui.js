@@ -55,7 +55,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   }
   // Toolbar interval buttons = pinned intervals (+ the active one), rebuilt from prefs; disabled ones carry a reason.
   const group=el('tfGroup');
-  if(group){fill(group,toolbarHtml({pins:prefs.favorites.timeframes,active:state.tf}));
+  if(group){fill(group,toolbarHtml({pins:['1m','5m','15m','1h','4h'],active:state.tf}));
    group.querySelectorAll('[data-tf]').forEach(b=>{const a=tfAvailability(b.dataset.tf)||{ok:true};b.disabled=!a.ok;b.title=a.ok?fullLabel(b.dataset.tf):a.reason;b.classList.toggle('active',b.dataset.tf===state.tf)})}
   tfMenu?.render();
   const root=el('favoritesBar');if(!root)return;

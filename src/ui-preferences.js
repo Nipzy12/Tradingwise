@@ -22,7 +22,7 @@ export const DEFAULT_UI_PREFS=Object.freeze({
  settings:{
   grid:true,crosshair:true,lastPrice:true,legend:true,watermark:false,
   barSpacing:8,rightOffset:7,priceScale:'normal',
-  upColor:'#089981',downColor:'#f23645'
+  upColor:'#b79cff',downColor:'#6d4fc2'
  },
  watchlistSort:'manual',
  showFavoritesBar:false,

@@ -25,8 +25,8 @@ const LW_SCALE_MODE={normal:0,logarithmic:1,percentage:2,indexed:3};
 
 export const DEFAULT_CHART_SETTINGS=Object.freeze({
  version:CHART_SETTINGS_VERSION,
- symbol:{body:true,bodyUp:'#089981',bodyDown:'#f23645',borders:false,borderUp:'#089981',borderDown:'#f23645',
-  wick:true,wickUp:'#089981',wickDown:'#f23645',session:'eth',ethBg:'#2962ff',precision:'default',timezone:'browser'},
+ symbol:{body:true,bodyUp:'#b79cff',bodyDown:'#6d4fc2',borders:false,borderUp:'#b79cff',borderDown:'#6d4fc2',
+  wick:true,wickUp:'#b79cff',wickDown:'#6d4fc2',session:'eth',ethBg:'#2962ff',precision:'default',timezone:'browser'},
  statusLine:{show:true,logo:true,title:true,titleMode:'description',marketStatus:true,ohlc:true,barChange:true,volume:false,dayChange:false,
   indTitle:true,indInputs:true,indValues:true,bg:false,bgOpacity:60},
  scales:{currencyUnit:'always',scaleMode:'normal',lockRatio:false,placement:'auto',noOverlap:true,plusButton:true,countdown:true,

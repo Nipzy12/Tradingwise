@@ -2,6 +2,7 @@ import {inputPrice,roundPrice,setUserPrecisionScope} from './price-format.js';
 import {startCtraderLogin,ctraderAccounts,selectCtraderAccount} from './ctrader.js';
 import {mountWorkspaceUI} from './workspace-ui.js';
 import {mountMobileUI, isMobileLayout} from './mobile-ui.js';
+import {mountAuth} from './auth-ui.js';
 await window.lwcReady;
 import {MARKETS,marketInfo,defaultWatchlist,displayNum,getCandles,subscribeMarket,fetchTickers,searchSymbols,storeMarketInfo,hydrateMarketInfo,legacyId,tickToCandle} from './market.js';
 import {ema as emaSeries} from './indicators.js';
@@ -35,6 +36,7 @@ import {positionEditHtml,bindPositionEdit} from './position-edit.js';
 import {stepLevel,ticksBetween,positionTick} from './position-model.js';
 import {journalEntryFromTrade,journalStats,filterJournal,mergeJournalEntries} from './trading-journal.js';
 import {mountBuySellWidget} from './buy-sell-widget.js';
+import {WORKSPACE_KEY,normalizeWorkspaceState,allWorkspaces,addCustomWorkspace,workspaceLayout,indicatorCountLabel,visibleRangeLabel,clockLabels} from './workspace-model.js';
 import {currentChartSettings,getTradingDisplayPrefs,getChartTimezone} from './chart-settings-store.js';
 import {mountChartSettingsOverlay} from './chart-settings-overlay.js';
 import {dayChangePercent,pnlText,tickSizeFor,offsetLabel,zonedParts,formatClock,sessionFor} from './chart-settings-model.js';
@@ -548,18 +550,18 @@ function stopSocket(){if(state.cancelSocket){state.cancelSocket();state.cancelSo
 function stopReplay(){replay?.exit()}
 function showLegend(bar){if(!bar)return;const time=$('drawingDataTime'),values=$('drawingDataValues');if(time&&values){time.textContent=new Date(bar.time*1000).toLocaleString();renderDataWindow(bar);values.textContent='O '+chart.formatPrice(bar.open)+'  ·  H '+chart.formatPrice(bar.high)+'  ·  L '+chart.formatPrice(bar.low)+'  ·  C '+chart.formatPrice(bar.close)+'  ·  Vol '+(Number.isFinite(bar.volume)?nf(bar.volume,2):'–')} const change=(bar.close/bar.open-1)*100,color=change>=0?'up':'down';$('oVal').textContent=chart.formatPrice(bar.open);$('hVal').textContent=chart.formatPrice(bar.high);$('lVal').textContent=chart.formatPrice(bar.low);$('cVal').textContent=chart.formatPrice(bar.close);$('chgVal').textContent=`${pct(change)}`;for(const id of ['oVal','hVal','lVal','cVal','chgVal'])$(id).className=color;
  const vol=$('volVal');if(vol)vol.textContent=Number.isFinite(bar.volume)?compactVolume(bar.volume):'–';
- const dc=$('dayChgVal');if(dc){const v=dayChangePercent(state.candles,getChartTimezone(),tfSeconds(state.tf)||60);dc.textContent=v===null?'':'Hari ini '+pct(v);dc.className='cs-daychg '+(v===null?'':v>=0?'up':'down')}}
+ const lc=$('legendChange');if(lc){const d=bar.close-bar.open;lc.textContent=(d>=0?'+':'')+chart.formatPrice(d)+' · '+Math.abs(change).toFixed(2)+'%';lc.className='legend-change '+(change>=0?'up':'down')}const dc=$('dayChgVal');if(dc){const v=dayChangePercent(state.candles,getChartTimezone(),tfSeconds(state.tf)||60);dc.textContent=v===null?'':'Hari ini '+pct(v);dc.className='cs-daychg '+(v===null?'':v>=0?'up':'down')}}
 // Baris status toggles → classes on #chartLegend (CSS hides parts), title symbol vs description, logo letter.
 function applyLegendSettings(){const leg=$('chartLegend');if(!leg)return;const st=currentChartSettings().statusLine,meta=sym();
  const flags={logo:st.logo,title:st.title,status:st.marketStatus,ohlc:st.ohlc,chg:st.barChange,vol:st.volume,daychg:st.dayChange,indtitle:st.indTitle,indinputs:st.indInputs,indvalues:st.indValues,bg:st.bg};
  for(const [k,v] of Object.entries(flags))leg.classList.toggle('cs-no-'+k,!v);leg.style.setProperty('--cs-legend-bg-pct',st.bgOpacity+'%');
- $('legendTitle').textContent=st.titleMode==='symbol'?(meta.symbol||state.symbol):meta.name;
+ $('legendTitle').textContent=(meta.symbol||state.symbol)+' '+(meta.name&&meta.name!==meta.symbol?meta.name:'');
  const logo=$('legendLogo');if(logo){logo.textContent=meta.icon||(meta.symbol||'?').slice(0,1);logo.style.background=meta.provider==='BINANCE'?'#dda743':'#8e85da'}
  const cur=$('priceCurrency');if(cur)cur.classList.toggle('hidden',currentChartSettings().scales.currencyUnit==='hidden')}
 function renderDataWindow(bar){const root=$('dataWindowTable');if(!root)return;const rows=dataWindowRows(bar,chart.lines||[],{formatPrice:v=>chart.formatPrice(v),formatVolume:v=>compactVolume(v)});const next=rows.map(r=>'<div class="dw-row'+(r.group?' dw-ind':'')+'" role="row"><span role="cell">'+(r.color?'<i style="background:'+esc(r.color)+'"></i>':'')+esc(r.label)+'</span><b role="cell" class="'+esc(r.tone||'')+'">'+esc(r.value)+'</b></div>').join('');if(root.dataset.markup!==next){root.dataset.markup=next;root.innerHTML=next}}
 function renderHeader(){
  const meta=sym(),provider=meta.provider,display=meta.symbol||state.symbol;
- $('currentSymbol').textContent=display;$('legendTitle').textContent=meta.name;if(csOverlay.lastSymbol!==state.symbol){csOverlay.lastSymbol=state.symbol;csOverlay.symbolChanged()}$('legendInterval').textContent=state.tf.toUpperCase();renderSourceLabel();
+ $('currentSymbol').textContent=display;$('legendTitle').textContent=display+' '+(meta.name&&meta.name!==display?meta.name:'');if(csOverlay.lastSymbol!==state.symbol){csOverlay.lastSymbol=state.symbol;csOverlay.symbolChanged()}$('legendInterval').textContent=state.tf.toUpperCase();renderSourceLabel();
  $('priceCurrency').textContent=mobile.currencyLabel()||meta.quoteAsset||'QUOTE';$('detailSymbol').textContent=display;$('detailName').textContent=meta.name;$('detailMarket').textContent=meta.market;
  $('detailTF').textContent=shortLabel(state.tf);$('detailLogo').textContent=meta.icon;$('detailLogo').style.background=provider==='BINANCE'?'#dda743':'#8e85da';
  document.title=`${display} ${shortLabel(state.tf)} | LUMAVUN Supercharts`;
@@ -618,7 +620,8 @@ function applyIndicators(){econBadges.render();csOverlay.render();updateAutoFibo
 // Live ticks: indicators recompute at most every 500 ms (trailing), candles keep their own 260 ms cadence.
 function applyIndicatorsLive(){const wait=500-(Date.now()-indLastLive);if(wait<=0){indLastLive=Date.now();applyIndicators();return}if(!indLiveTimer)indLiveTimer=setTimeout(()=>{indLiveTimer=0;indLastLive=Date.now();applyIndicators()},wait)}
 function syncEnabled(){state.enabled=enabledIds(state.indicators)}
-function indicatorsChanged(){syncEnabled();applyIndicators();persist();mobile?.render?.()}
+function syncIndicatorCount(){const el=$('indicatorCount');if(el)el.textContent=indicatorCountLabel(state.indicators.length,MAX_INSTANCES)}
+function indicatorsChanged(){syncEnabled();applyIndicators();persist();syncIndicatorCount();mobile?.render?.()}
 function plotValueAtLast(p,n){const k=n-1-(p.offset||0);return k>=0&&k<p.values.length?p.values[k]:NaN}
 function renderChips(){const n=state.candles.length;indUI.renderLegend(state.indicators.map(inst=>{const def=getDefinition(inst.indicatorId,state.customScripts);
   if(def?.adapter)return {instanceId:inst.instanceId,label:def.name,color:'#16c79d',hidden:inst.hidden,error:'',values:[]};
@@ -690,6 +693,348 @@ function restoreLeftEdge(){const p=pendingLeftEdge;pendingLeftEdge=null;if(!p||!
 // Satu preferensi (Chart Settings → Trading → `controls`) dikontrol dari tiga tempat:
 // Chart Settings, checkbox Panel Trading, dan menu ••• (Pusat Analisa); semuanya lewat
 // ui.setTradingControls → 'tw:chart-settings' → renderTradeControls() di sini.
+let workspaceState=(()=>{try{return normalizeWorkspaceState(JSON.parse(localStorage.getItem(WORKSPACE_KEY)||'null'))}catch{return normalizeWorkspaceState(null)}})();
+function persistWorkspace(){try{localStorage.setItem(WORKSPACE_KEY,JSON.stringify(workspaceState))}catch{}}
+function renderWorkspaceTabs(){
+ const WS_ICON={grafik:'▦',trading:'⇄',strategi:'∿'};const html=allWorkspaces(workspaceState).map(w=>'<button type="button" class="workspace-tab'+(w.id===workspaceState.tab?' active':'')+'" data-workspace="'+esc(w.id)+'" aria-pressed="'+(w.id===workspaceState.tab)+'"><span class="ws-tab-icon" aria-hidden="true">'+(WS_ICON[w.id]||'▢')+'</span>'+esc(w.label)+'</button>').join('')
+  +'<button type="button" class="workspace-add" data-workspace-add title="Buat ruang kerja" aria-label="Buat ruang kerja">+</button>';
+ for(const id of ['workspaceTabs','mobileWorkspaceTabs']){const el=$(id);if(el)el.innerHTML=html}
+ document.body.classList.toggle('wl-left',workspaceState.watchlistSide==='left');
+ $('watchlistSideBtn')?.setAttribute('aria-pressed',String(workspaceState.watchlistSide==='left'));
+}
+function applyWorkspace(tab,{announce=true}={}){
+ workspaceState=normalizeWorkspaceState({...workspaceState,tab});persistWorkspace();renderWorkspaceTabs();document.body.dataset.workspace=workspaceState.tab;
+ const layout=workspaceLayout(workspaceState.tab);
+ if(layout.bottomPanel)setPanel(layout.bottomPanel);else $('bottomPanel')?.classList.add('collapsed');
+ if(layout.rightPanel&&!isMobileLayout()&&workspaceState.tab!=='strategi')setRight(layout.rightPanel,true);else if(workspaceState.tab==='strategi')setRight('signal',false);
+ renderTradeControls();
+ if(announce)toast('Ruang kerja: '+(allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab)?.label||workspaceState.tab));
+}
+function installWorkspaceShell(){
+ renderWorkspaceTabs();
+ document.addEventListener('click',e=>{
+  const tab=e.target.closest?.('.workspace-tab[data-workspace]');if(tab){applyWorkspace(tab.dataset.workspace);return}
+  if(e.target.closest?.('[data-workspace-add]')){
+   const name=window.prompt('Nama ruang kerja baru (maks 3 kustom):','Ruang saya');if(name===null)return;
+   const next=addCustomWorkspace(workspaceState,name);
+   if(!next){toast('Ruang kerja kustom sudah maksimal 3 atau nama kosong','error');return}
+   workspaceState=next;persistWorkspace();applyWorkspace(workspaceState.tab);return;
+  }
+ });
+ $('watchlistSideBtn')?.addEventListener('click',()=>{
+  workspaceState={...workspaceState,watchlistSide:workspaceState.watchlistSide==='left'?'right':'left'};
+  persistWorkspace();renderWorkspaceTabs();
+  toast('Panel watchlist di '+(workspaceState.watchlistSide==='left'?'kiri':'kanan'));
+ });
+ $('bottomAutoBtn')?.addEventListener('click',()=>{chart.autoScale();toast('Skala harga otomatis')});
+}
+const WIDGET_CATALOG=[
+ {id:'watchlist',icon:'≡',title:'Watchlist',desc:'Daftar simbol, grup, harga dan perubahan persen.',chip:'Panel',act:()=>setRight('watchlist')},
+ {id:'signal',icon:'◎',title:'Signal',desc:'Mesin sinyal 5 metode, confluence, dan riwayat.',chip:'Panel',act:()=>setRight('signal')},
+ {id:'alerts',icon:'◔',title:'Alerts',desc:'Alert harga dan event SMC ke webhook.',chip:'Panel',act:()=>setRight('alerts')},
+ {id:'calendar',icon:'▦',title:'Kalender Ekonomi',desc:'Jadwal rilis berdampak tinggi dan filter mata uang.',chip:'Panel',act:()=>setRight('calendar')},
+ {id:'news',icon:'▤',title:'Berita Pasar',desc:'Headline pasar dari sumber publik.',chip:'Panel',act:()=>setRight('news')},
+ {id:'copilot',icon:'✦',title:'AI Copilot',desc:'Agent chart dan penulis Chart Script, pakai key sendiri.',chip:'Panel',act:()=>setRight('copilot')},
+ {id:'editor',icon:'</>',title:'Script Editor',desc:'Tulis indikator kustom dan terapkan ke chart.',chip:'Strategi',act:()=>applyWorkspace('strategi')},
+ {id:'tester',icon:'∿',title:'Strategy Tester',desc:'Uji strategi di data historis chart ini.',chip:'Strategi',act:()=>{applyWorkspace('strategi');setPanel('tester')}},
+ {id:'trade',icon:'⇄',title:'Trading Simulasi',desc:'Order, posisi, dan drag TP/SL langsung di chart.',chip:'Trading',act:()=>applyWorkspace('trading')},
+ {id:'hotlists',icon:'♨',title:'Hotlists',desc:'Top gainers, losers, dan paling aktif 24 jam.',chip:'Panel',act:()=>setRight('hotlists')},
+ {id:'objects',icon:'⧉',title:'Object Tree',desc:'Kelola drawing dan data window candle.',chip:'Panel',act:()=>setRight('objects')},
+ {id:'screener',icon:'⌗',title:'Screener',desc:'Belum tersedia — belum ada sumber data screener gratis yang terhubung.',chip:'Belum tersedia',disabled:true},
+];
+function installWidgetCatalog(){
+ const back=document.createElement('div');back.className='widget-drawer-backdrop';back.id='widgetDrawerBackdrop';
+ const drawer=document.createElement('aside');drawer.className='widget-drawer';drawer.id='widgetDrawer';drawer.setAttribute('role','dialog');drawer.setAttribute('aria-label','Tambah widget');
+ drawer.innerHTML='<div class="widget-drawer-head"><strong>Tambah Widget</strong><span>Panel & ruang kerja Tradingwise</span><button type="button" class="widget-drawer-close" id="widgetDrawerClose" aria-label="Tutup">×</button></div><div class="widget-grid">'
+  +WIDGET_CATALOG.map(w=>'<button type="button" class="widget-card" data-widget="'+w.id+'"'+(w.disabled?' disabled':'')+'><span class="wc-icon" aria-hidden="true">'+esc(w.icon)+'</span><strong>'+esc(w.title)+'</strong><small>'+esc(w.desc)+'</small><span class="wc-chip">'+esc(w.chip)+'</span></button>').join('')+'</div>';
+ document.body.append(back,drawer);
+ const close=()=>{back.classList.remove('open');drawer.classList.remove('open')};
+ const open=()=>{back.classList.add('open');drawer.classList.add('open')};
+ $('widgetCatalogBtn')?.addEventListener('click',open);
+ $('tradeCtaBtn')?.addEventListener('click',()=>applyWorkspace('trading'));
+ back.addEventListener('click',close);
+ drawer.querySelector('#widgetDrawerClose').addEventListener('click',close);
+ drawer.addEventListener('click',e=>{const card=e.target.closest?.('[data-widget]');if(!card||card.disabled)return;const w=WIDGET_CATALOG.find(x=>x.id===card.dataset.widget);close();w?.act?.()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+}
+
+// ---- Replika Charting v3 STRUKTURAL (27 Des 2026) ----
+// Struktur TV dibongkar: topbar hanya logo+tab workspace+aksi global; kontrol
+// chart pindah ke toolbar SEL grafik; watchlist jadi sel widget KIRI; rail
+// kanan ikon saja (panel mengganti sel kiri); tab bawah + footer status hilang
+// dari tampilan default. Node dipindah, id dipertahankan: semua wiring lama jalan.
+function installChartingShellV3(){
+ const $id=id=>document.getElementById(id);
+ const chartWindow=$id('chartWindow'),workbench=document.querySelector('.workbench');
+ if(!chartWindow||!workbench||$id('cellToolbar'))return;
+ // Toolbar sel grafik 40px
+ const bar=document.createElement('div');bar.className='cell-toolbar';bar.id='cellToolbar';
+ bar.innerHTML='<span class="cell-grip" aria-hidden="true">⠿</span>';
+ const overflow=document.createElement('div');overflow.className='cell-overflow hidden';overflow.id='cellOverflow';
+ const overflowBtn=document.createElement('button');overflowBtn.type='button';overflowBtn.className='iconbtn cell-overflow-btn';overflowBtn.title='Lainnya';overflowBtn.setAttribute('aria-label','Menu sel grafik lainnya');overflowBtn.innerHTML='<svg aria-hidden="true"><use href="#i-more"/></svg>';
+ overflowBtn.onclick=e=>{e.stopPropagation();overflow.classList.toggle('hidden')};
+ document.addEventListener('click',e=>{if(!overflow.contains(e.target))overflow.classList.add('hidden')});
+ const move=(id,parent)=>{const el=$id(id);if(el)parent.appendChild(el);return el};
+ for(const id of ['symbolBtn','symbolFavoriteBtn','compareBtn'])move(id,bar);
+ const sep=()=>{const x=document.createElement('span');x.className='vsep cell-sep';bar.appendChild(x)};
+ sep();move('tfGroup',bar);move('tfMoreBtn',bar);sep();
+ for(const id of ['chartTypeBtn','indicatorsBtn','layoutBtn','undoBtn','redoBtn','alertBtn','replayBtn','cameraBtn','chartSettingsBtn','fullscreenBtn'])move(id,bar);
+ const drawBtn=document.createElement('button');drawBtn.type='button';drawBtn.className='iconbtn cell-draw-btn mobile-only';drawBtn.title='Alat gambar';drawBtn.setAttribute('aria-label','Alat gambar');drawBtn.innerHTML='<svg aria-hidden="true"><use href="#i-trend"/></svg>';
+ drawBtn.onclick=()=>document.querySelector('#mobileActions [data-mobile-action="drawing"]')?.click();
+ bar.appendChild(drawBtn);
+ const analysisBtn=document.createElement('button');analysisBtn.type='button';analysisBtn.className='iconbtn cell-analysis-btn mobile-only';analysisBtn.title='Pusat analisa';analysisBtn.setAttribute('aria-label','Pusat analisa');analysisBtn.dataset.mobileAction='analysis';analysisBtn.innerHTML='<svg aria-hidden="true"><use href="#i-more"/></svg>';
+ analysisBtn.onclick=()=>document.querySelector('#mobileActions [data-mobile-action="analysis"]')?.click();
+ bar.appendChild(analysisBtn);bar.appendChild(overflowBtn);bar.appendChild(overflow);
+ for(const id of ['saveBtn','watchlistSideBtn','exportWorkspace','importWorkspace'])move(id,overflow);
+ chartWindow.insertBefore(bar,chartWindow.firstChild);
+ // Drawing rail di DALAM sel + canvas wrap (legend overlay ikut wrap)
+ const body=document.createElement('div');body.className='chart-cell-body';
+ const wrap=document.createElement('div');wrap.className='chart-canvas-wrap';
+ const leftbar=document.querySelector('.leftbar');
+ chartWindow.appendChild(body);
+ if(leftbar)body.appendChild(leftbar);
+ body.appendChild(wrap);
+ for(const id of ['chartLegend','chartStage'])move(id,wrap);
+ const footer=chartWindow.querySelector('.chart-footer');if(footer)wrap.appendChild(footer);
+ // Bottom sel: % / log / auto + jam UTC (footer existing sudah punya range+clock+Auto)
+ if(footer&&!$id('scalePctBtn')){
+  const mk=(id,label,title,mode)=>{const b=document.createElement('button');b.type='button';b.id=id;b.className='mini-btn scale-mode-btn';b.textContent=label;b.title=title;b.onclick=()=>{try{ui.setChartPreference('priceScale',mode)}catch{}toast(title)};return b};
+  const auto=$id('resetChart');
+  footer.insertBefore(mk('scalePctBtn','%','Skala persen','percentage'),auto);
+  footer.insertBefore(mk('scaleLogBtn','log','Skala logaritmik','logarithmic'),auto);
+ }
+ // Sel panel KIRI + rail kanan ikon saja
+ const rightbar=$id('rightbar'),middle=document.querySelector('.middle'),icons=document.querySelector('.right-icons');
+ if(rightbar&&middle){workbench.insertBefore(rightbar,middle);rightbar.classList.add('panel-cell')}
+ if(icons)workbench.appendChild(icons);
+ // Topbar: Katalog + bell + bantuan + avatar (menu)
+ const topRight=document.querySelector('.top-right');
+ if(topRight&&!$id('katalogBtn')){
+  const kat=document.createElement('button');kat.type='button';kat.id='katalogBtn';kat.className='widget-add-btn optional';kat.textContent='Katalog';kat.title='Katalog widget';
+  kat.onclick=()=>$('widgetCatalogBtn')?.click();
+  topRight.insertBefore(kat,topRight.firstChild);
+  const bell=document.createElement('button');bell.type='button';bell.id='topBellBtn';bell.className='iconbtn optional';bell.title='Notifikasi';bell.setAttribute('aria-label','Notifikasi');bell.innerHTML='<svg aria-hidden="true"><use href="#i-bell"/></svg>';
+  bell.onclick=()=>setRight('notifications');
+  const trade=$id('tradeCtaBtn');topRight.insertBefore(bell,trade);
+  move('infoBtn',topRight);const info=$id('infoBtn');if(info)topRight.insertBefore(info,trade);
+  const menu=$id('menuBtn');if(menu){menu.classList.add('avatar-btn');menu.title='Menu & akun';topRight.appendChild(menu)}
+ }
+ const mTabs=$id('mobileWorkspaceTabs');
+ if(mTabs&&!$id('mobileTopbar')){
+  const mt=document.createElement('div');mt.className='mobile-topbar mobile-only';mt.id='mobileTopbar';
+  mt.innerHTML='<span class="brand-mark" aria-hidden="true">◕</span>';
+  chartWindow.insertBefore(mt,chartWindow.firstChild);
+  mt.appendChild(mTabs);
+  const mTrade=document.createElement('button');mTrade.type='button';mTrade.className='trade-cta mobile-trade';mTrade.textContent='Trade';
+  mTrade.onclick=()=>applyWorkspace('trading');mt.appendChild(mTrade);
+ }
+ const drawMode=$id('mobileDrawModeBar');if(drawMode)chartWindow.appendChild(drawMode);
+ document.body.classList.add('charting-v3');
+}
+
+// ---- Replika Charting v4: samakan struktur desktop screenshot user ----
+// Chart full-bleed di bawah topbar tipis; TIDAK ada watchlist kiri permanen,
+// right rail, kartu sel/gutter. Panel = overlay drawer kanan. Toolbar pill
+// kecil melayang kiri atas canvas, legend ringkas + Buy/Sell, chip indikator,
+// bar widget bawah hanya saat widget aktif, AI melayang kanan bawah.
+function installChartingShellV4(){
+ const $id=id=>document.getElementById(id);
+ const chartWindow=$id('chartWindow');if(!chartWindow||$id('v4TradeRow'))return;
+ document.body.classList.add('charting-v4');
+ const topRight=document.querySelector('.top-right');
+ if(topRight&&!$id('langPill')){
+  const lang=document.createElement('button');lang.type='button';lang.id='langPill';lang.className='lang-pill optional';lang.textContent='ID';lang.title='Bahasa: Indonesia';
+  lang.onclick=()=>toast('Bahasa antarmuka: Indonesia');
+  const ctrl=document.createElement('span');ctrl.className='ctrl-chip optional';ctrl.textContent='Ctrl /';ctrl.title='Pintasan keyboard';
+  const wl=document.createElement('button');wl.type='button';wl.id='watchlistToggleBtn';wl.className='iconbtn optional';wl.title='Watchlist';wl.setAttribute('aria-label','Buka watchlist');
+  wl.innerHTML='<svg aria-hidden="true"><use href="#i-list"/></svg>';
+  wl.onclick=()=>{const rb=$id('rightbar');if(rb&&!rb.classList.contains('shrunk')&&state.rightView==='watchlist'){rb.classList.add('shrunk');rb.classList.remove('expanded');syncRightToggle()}else setRight('watchlist')};
+  topRight.insertBefore(lang,topRight.firstChild);
+  const kat=$id('katalogBtn');if(kat)kat.after(ctrl);
+  const widget=$id('widgetCatalogBtn');if(widget)widget.after(wl);
+ }
+ // Toolbar pill kecil: grip, TF ringkas+chevron, tipe, indikator n/30, VS,
+ // layout, Scan AI, Replay, undo/redo, overflow. Simbol pindah ke legend.
+ const bar=$id('cellToolbar'),overflow=$id('cellOverflow');
+ if(bar){
+  const scan=document.createElement('button');scan.type='button';scan.id='scanAiBtn';scan.className='header-action scan-ai-btn';scan.title='Scan AI — AI Copilot';
+  scan.innerHTML='<svg aria-hidden="true"><use href="#i-sparkle"/></svg><span>Scan AI</span>';
+  scan.onclick=()=>setRight('copilot');
+  const replay=$id('replayBtn');if(replay)bar.insertBefore(scan,replay);else bar.appendChild(scan);
+  const cmp=$id('compareBtn');if(cmp){cmp.classList.add('vs-btn');cmp.innerHTML='<span>VS</span>'}
+  if(overflow)for(const id of ['alertBtn','cameraBtn','chartSettingsBtn','fullscreenBtn','watchlistSideBtn']){const el=$id(id);if(el)overflow.appendChild(el)}
+  // Katalog drawing (ikon grid) keluar dari bawah rail (user 27 Des):
+  // fungsinya pindah ke overflow toolbar sel grafik sebagai baris teks.
+  const dt=$id('drawingToolsBtn');
+  if(dt&&overflow){dt.classList.remove('tool','draw-catalog-trigger');dt.classList.add('overflow-text-btn');dt.innerHTML='<span>Semua drawing tools</span>';overflow.insertBefore(dt,overflow.firstChild)}
+  for(const id of ['tfGroup','tfMoreBtn','chartTypeBtn','indicatorsBtn','compareBtn','layoutBtn','scanAiBtn','replayBtn','undoBtn','redoBtn']){const el=$id(id);if(el)bar.appendChild(el)}
+  const ob=bar.querySelector('.cell-overflow-btn');if(ob)bar.appendChild(ob);if(overflow)bar.appendChild(overflow);
+ }
+ // Legend ringkas: klik judul = cari simbol; pill perubahan; Buy/Sell row.
+ const legend=$id('chartLegend');
+ if(legend){
+  const title=$id('legendTitle');
+  if(title){title.classList.add('legend-title-click');title.title='Cari simbol';title.onclick=()=>$('symbolBtn')?.click()}
+  const line=legend.querySelector('.symbol-line');
+  if(line&&!$id('legendChange')){const ch=document.createElement('span');ch.id='legendChange';ch.className='legend-change';ch.textContent='–';line.appendChild(ch)}
+  const row=document.createElement('div');row.className='v4-trade-row';row.id='v4TradeRow';
+  row.innerHTML='<button type="button" class="v4-buy" id="v4BuyBtn">Buy</button><button type="button" class="v4-sell" id="v4SellBtn">Sell</button><button type="button" class="v4-connect" id="v4ConnectBtn">Connect Account</button><span class="v4-sim-chip" title="Order di Tradingwise adalah simulasi lokal">SIMULASI</span>';
+  const chips=$id('indicatorChips');
+  if(chips)legend.insertBefore(row,chips);else legend.appendChild(row);
+  const openTrade=side=>{applyWorkspace('trading');setPanel('trade');const sel=$('paperSide');if(sel){sel.value=side;sel.dispatchEvent(new Event('input',{bubbles:true}))}};
+  row.querySelector('#v4BuyBtn').onclick=()=>openTrade('buy');
+  row.querySelector('#v4SellBtn').onclick=()=>openTrade('sell');
+  row.querySelector('#v4ConnectBtn').onclick=()=>window.dispatchEvent(new Event('tw:open-login'));
+ }
+ // Bar widget bawah HANYA ada saat widget aktif (user 27 Des): tanpa widget
+ // aktif tidak ada bar/tab melayang sama sekali, chart full sampai bawah.
+ // Membuka editor/tester/trading menampilkan panel dengan bar tab + × tutup;
+ // menutupnya menyembunyikan bar lagi. Akses via + Widget/Katalog/Strategi.
+ const pc=$id('panelCollapse');
+ if(pc){pc.innerHTML='×';pc.title='Tutup widget';pc.setAttribute('aria-label','Tutup widget')}
+ // AI melayang kanan bawah
+ const fab=document.createElement('button');fab.type='button';fab.id='v4AiFab';fab.className='v4-ai-fab';fab.title='AI Copilot';fab.setAttribute('aria-label','Buka AI Copilot');
+ fab.innerHTML='<svg aria-hidden="true"><use href="#i-sparkle"/></svg>';
+ fab.onclick=()=>setRight('copilot');
+ chartWindow.appendChild(fab);
+ // Panel overlay: tombol tutup di header panel + Esc
+ const sideHead=document.querySelector('.side-header');
+ if(sideHead&&!$id('panelCloseBtn')){
+  const x=document.createElement('button');x.type='button';x.id='panelCloseBtn';x.className='iconbtn panel-close-btn';x.title='Tutup panel';x.setAttribute('aria-label','Tutup panel');x.textContent='×';
+  x.onclick=()=>{const rb=$id('rightbar');rb?.classList.add('shrunk');rb?.classList.remove('expanded');syncRightToggle()};
+  sideHead.appendChild(x);
+ }
+ document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const rb=$id('rightbar');
+  if(rb&&!rb.classList.contains('shrunk')&&!isMobileLayout()){rb.classList.add('shrunk');rb.classList.remove('expanded');syncRightToggle()}
+ });
+}
+
+// ---- Replika Charting v5 MOBILE (screenshot user 27 Des 2026) ----
+// Chart full-bleed; legend kiri atas; toolbar bawah chart (simbol|TF roda +
+// tombol lingkaran); bar paling bawah layout/workspace/panel/menu. Tanpa top
+// bar workspace dan tanpa bottom nav 5 menu. Desktop v4 tidak disentuh:
+// semua elemen baru mobile-only dan CSS v5 hanya di <=760px.
+function installChartingShellV5(){
+ const $id=id=>document.getElementById(id);
+ const chartWindow=$id('chartWindow'),bottom=$id('mobileBottom');
+ if(!chartWindow||!bottom||$id('v5MobileBar'))return;
+ document.body.classList.add('charting-v5');
+ const clickId=id=>$id(id)?.click();
+ const navClick=name=>document.querySelector('[data-mobile-nav="'+name+'"]')?.click();
+ const actionClick=name=>document.querySelector('#mobileActions [data-mobile-action="'+name+'"]')?.click();
+ // Legend mobile: "Gold / US Dollar · 5m" + chip hitungan indikator.
+ const legend=$id('chartLegend');
+ if(legend&&!$id('v5LegendTitle')){
+  const t=document.createElement('div');t.className='v5-legend-title mobile-only';t.id='v5LegendTitle';
+  legend.insertBefore(t,legend.firstChild);
+  const count=document.createElement('button');count.type='button';count.className='v5-ind-count mobile-only';count.id='v5IndCount';
+  count.title='Indikator aktif';count.setAttribute('aria-label','Tampilkan/sembunyikan indikator');
+  count.onclick=()=>{const chips=$id('indicatorChips');const hidden=chips?.classList.toggle('v5-chips-hidden');count.setAttribute('aria-expanded',String(!hidden));syncV5()};
+  legend.appendChild(count);
+ }
+ // Fullscreen lingkaran kanan atas.
+ if(!$id('v5FullscreenBtn')){
+  const fs=document.createElement('button');fs.type='button';fs.id='v5FullscreenBtn';fs.className='v5-circle v5-fullscreen mobile-only';
+  fs.title='Fullscreen';fs.setAttribute('aria-label','Fullscreen');
+  fs.innerHTML='<svg aria-hidden="true"><use href="#i-max"/></svg>';
+  fs.onclick=()=>actionClick('focus');
+  chartWindow.appendChild(fs);
+ }
+ // Toolbar bawah chart: roda simbol|TF existing + tombol lingkaran.
+ const toolbar=$id('mobileChartToolbar');
+ if(toolbar&&!$id('v5SymbolIcon')){const ic=document.createElement('span');ic.id='v5SymbolIcon';ic.className='v5-symbol-icon mobile-only';ic.setAttribute('aria-hidden','true');ic.textContent='Au';toolbar.insertBefore(ic,toolbar.firstChild)}
+ if(toolbar&&!$id('v5CircleRow')){
+  const row=document.createElement('div');row.className='v5-circle-row mobile-only';row.id='v5CircleRow';
+  const mk=(id,label,icon,fn,text)=>{const b=document.createElement('button');b.type='button';b.id=id;b.className='v5-circle';b.title=label;b.setAttribute('aria-label',label);b.innerHTML=text||'<svg aria-hidden="true"><use href="#'+icon+'"/></svg>';b.onclick=fn;row.appendChild(b);return b};
+  mk('v5ChartTypeBtn','Tipe grafik','i-candles',()=>clickId('chartTypeBtn'));
+  mk('v5IndicatorsBtn','Indikator','',()=>clickId('indicatorsBtn'),'<span class="v5-fx" aria-hidden="true">fx+</span>');
+  mk('v5DrawingBtn','Alat gambar','i-pencil',()=>actionClick('drawing'));
+  mk('v5AlertBtn','Alert','i-bell',()=>clickId('alertBtn'));
+  mk('v5OverflowBtn','Lainnya','i-more',()=>toggleSheet('overflow'));
+  toolbar.appendChild(row);
+ }
+ // Bar paling bawah: layout | workspace pill | panel + hamburger.
+ const bar=document.createElement('div');bar.className='v5-mobile-bar mobile-only';bar.id='v5MobileBar';
+ bar.innerHTML='<button type="button" class="v5-layout-pill" id="v5LayoutBtn" title="Widget & layout" aria-label="Widget dan layout"><svg aria-hidden="true"><use href="#i-grid"/></svg><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
+  +'<button type="button" class="v5-workspace-pill" id="v5WorkspaceBtn" aria-haspopup="menu"><span class="v5-ws-icon" id="v5WsIcon" aria-hidden="true">Au</span><span id="v5WsLabel">Grafik</span><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
+  +'<button type="button" class="v5-circle" id="v5PanelBtn" title="Watchlist" aria-label="Buka watchlist"><svg aria-hidden="true"><use href="#i-list"/></svg></button>'
+  +'<button type="button" class="v5-circle v5-menu-btn" id="v5MenuBtn" title="Menu" aria-label="Menu utama" aria-haspopup="menu"><svg aria-hidden="true"><use href="#i-menu"/></svg><span class="v5-menu-dot" aria-hidden="true"></span></button>';
+ const nav=bottom.querySelector('.mobile-nav');
+ bottom.insertBefore(bar,nav||null);
+ // Sheet menu (workspace / hamburger / overflow) gaya Charting.
+ const backdrop=document.createElement('div');backdrop.className='v5-sheet-backdrop mobile-only hidden';backdrop.id='v5SheetBackdrop';
+ const sheet=document.createElement('div');sheet.className='v5-sheet mobile-only hidden';sheet.id='v5Sheet';sheet.setAttribute('role','menu');
+ document.body.append(backdrop,sheet);
+ let sheetKind=null;
+ const closeSheet=()=>{sheetKind=null;sheet.classList.add('hidden');backdrop.classList.add('hidden')};
+ backdrop.onclick=closeSheet;
+ const item=(act,label,sub='')=>'<button type="button" class="v5-sheet-item" data-v5-act="'+act+'"><span>'+esc(label)+'</span>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</button>';
+ function openSheet(kind){
+  sheetKind=kind;
+  if(kind==='workspace'){
+   sheet.innerHTML='<div class="v5-sheet-head">Ruang kerja</div>'
+    +allWorkspaces(workspaceState).map(w=>item('ws:'+w.id,w.label,w.id===workspaceState.tab?'Aktif':'')).join('')
+    +item('ws-add','+ Ruang kerja baru');
+  }else if(kind==='overflow'){
+   sheet.innerHTML='<div class="v5-sheet-head">Lainnya</div>'
+    +item('buy','Buy','Trading simulasi')+item('sell','Sell','Trading simulasi')+item('connect','Connect Account','Masuk / hubungkan akun')
+    +item('analysis','Pusat analisa')+item('paper','Trading simulasi')+item('replay','Replay')
+    +item('undo','Undo')+item('redo','Redo')+item('snapshot','Snapshot chart')+item('settings','Pengaturan chart');
+  }else{
+   const user=window.__twAuth?.user;
+   sheet.innerHTML='<div class="v5-sheet-head">Menu</div>'
+    +item('watchlist','Watchlist')+item('signal','Signal')+item('calendar','Kalender ekonomi')+item('news','Berita pasar')
+    +item('explore','Jelajahi')+item('community','Komunitas')+item('copilot','AI Copilot')
+    +item('buy','Buy','Trading simulasi')+item('sell','Sell','Trading simulasi')
+    +item('login',user?(user.name||user.email||'Akun'):'Masuk / Daftar',user?'Akun & Keluar':'Connect Account')
+    +item('settings','Pengaturan chart')+item('menu','Menu lengkap');
+  }
+  sheet.classList.remove('hidden');backdrop.classList.remove('hidden');
+ }
+ function toggleSheet(kind){if(sheetKind===kind)closeSheet();else openSheet(kind)}
+ sheet.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-v5-act]');if(!b)return;
+  const act=b.dataset.v5Act;closeSheet();
+  if(act.startsWith('ws:')){navClick('chart');applyWorkspace(act.slice(3));syncV5();return}
+  if(act==='ws-add'){document.querySelector('[data-workspace-add]')?.click();return}
+  const panel=name=>{navClick('chart');setTimeout(()=>setRight(name),30)};
+  const acts={
+   watchlist:()=>navClick('watchlist'),explore:()=>navClick('explore'),community:()=>navClick('community'),menu:()=>navClick('menu'),
+   signal:()=>panel('signal'),calendar:()=>panel('calendar'),news:()=>panel('news'),copilot:()=>panel('copilot'),
+   buy:()=>clickId('v4BuyBtn'),sell:()=>clickId('v4SellBtn'),
+   connect:()=>window.dispatchEvent(new Event('tw:open-login')),
+   login:()=>clickId('authBtn'),
+   analysis:()=>document.querySelector('.cell-analysis-btn')?.click(),
+   paper:()=>actionClick('paper'),replay:()=>clickId('replayBtn'),
+   undo:()=>clickId('undoBtn'),redo:()=>clickId('redoBtn'),snapshot:()=>clickId('cameraBtn'),
+   settings:()=>clickId('chartSettingsBtn'),
+  };
+  acts[act]?.();
+ });
+ bar.querySelector('#v5LayoutBtn').onclick=()=>clickId('widgetCatalogBtn');
+ bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('workspace');
+ bar.querySelector('#v5PanelBtn').onclick=()=>navClick('watchlist');
+ bar.querySelector('#v5MenuBtn').onclick=()=>toggleSheet('menu');
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+ function syncV5(){
+  const meta=sym(),display=meta.symbol||state.symbol;
+  const title=$id('v5LegendTitle');
+  if(title)title.textContent=(meta.name&&meta.name!==display?meta.name:display)+' · '+shortLabel(state.tf);
+  const count=$id('v5IndCount');
+  if(count){const n=state.indicators?state.indicators.length:state.enabled.length;const hidden=$id('indicatorChips')?.classList.contains('v5-chips-hidden');count.textContent=(hidden?'∨ ':'∧ ')+n}
+  document.querySelectorAll('#mobilePairWheel button').forEach(b=>{const t=b.textContent.trim();if(/^[A-Z]{6,7}$/.test(t))b.textContent=t.endsWith('USDT')?t.slice(0,-4)+'/USDT':t.slice(0,-3)+'/'+t.slice(-3)});
+  const label=$id('v5WsLabel');
+  if(label)label.textContent=allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab)?.label||'Grafik';
+  const icon=$id('v5WsIcon');if(icon)icon.textContent=meta.icon||'•';const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
+ }
+ window.addEventListener('tw:ui-render',syncV5);
+ window.addEventListener('tw:auth-changed',syncV5);
+ setInterval(syncV5,700);
+ syncV5();
+}
+
 let buySellWidget=null;
 function renderTradeControls(){
  const on=getTradingDisplayPrefs().controls==='buysell';
@@ -697,12 +1042,12 @@ function renderTradeControls(){
  if(!buySellWidget){
   buySellWidget=mountBuySellWidget({
    stage:$('chartStage'),
-   getVisible:()=>getTradingDisplayPrefs().controls==='buysell',
+   getVisible:()=>getTradingDisplayPrefs().controls==='buysell'||workspaceState.tab==='trading',
    getPrice:()=>paperPrice(state.symbol),
    getLot:()=>Number($('paperQty')?.value)||0.01,
    setLot:v=>{const q=$('paperQty');if(q)q.value=v},
-   onBuy:lot=>{try{paperOpen({side:'buy',qty:lot,leverage:1})}catch(err){toast(err.message,'error')}},
-   onSell:lot=>{try{paperOpen({side:'sell',qty:lot,leverage:1})}catch(err){toast(err.message,'error')}},
+   onBuy:lot=>{try{paperOpen({side:'buy',qty:lot,leverage:1});setPanel('trade')}catch(err){toast(err.message,'error')}},
+   onSell:lot=>{try{paperOpen({side:'sell',qty:lot,leverage:1});setPanel('trade')}catch(err){toast(err.message,'error')}},
    formatPrice:v=>displayNum(v,state.symbol),
    loadPosition:()=>{try{return hybridStorage().light.getCategory('widgetPositions',{}).buySell||null}catch{return null}},
    savePosition:pos=>{try{const all=hybridStorage().light.getCategory('widgetPositions',{});hybridStorage().light.setCategory('widgetPositions',{...all,buySell:pos})}catch{}}
@@ -1141,7 +1486,7 @@ function installEvents(){
  $('hotlistRows').onclick=e=>{const row=e.target.closest('[data-hot-symbol]');if(row)openHotSymbol(row.dataset.hotSymbol)};$('hotlistRows').onkeydown=e=>{const row=e.target.closest('[data-hot-symbol]');if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openHotSymbol(row.dataset.hotSymbol)}};
  document.querySelectorAll('[data-notif-filter]').forEach(b=>b.onclick=()=>{notifFilter=b.dataset.notifFilter;renderNotifications()});$('notifReadAll').onclick=()=>{notifications.markAllRead();updateNotifBadge();renderNotifications()};$('notifClear').onclick=()=>{notifications.clear();updateNotifBadge();renderNotifications()};
  $('rightToggle').onclick=()=>{const sidebar=$('rightbar');sidebar.classList.toggle('shrunk');sidebar.classList.toggle('expanded',!sidebar.classList.contains('shrunk'));ui.setLayout('sidebarCollapsed',sidebar.classList.contains('shrunk'));syncRightToggle();if(!sidebar.classList.contains('shrunk')&&state.rightView==='hotlists')void loadHotlists()};$('rightMoreBtn').onclick=ui.watchlistSettings;
- document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));$('panelCollapse').onclick=()=>{const panel=$('bottomPanel');panel.classList.toggle('collapsed');ui.setLayout('panelCollapsed',panel.classList.contains('collapsed'))};let resizing=null;$('panelResizer').addEventListener('pointerdown',e=>{if(e.button!==0)return;resizing={y:e.clientY,height:$('bottomPanel').getBoundingClientRect().height};$('panelResizer').setPointerCapture(e.pointerId);e.preventDefault()});$('panelResizer').addEventListener('pointermove',e=>{if(!resizing)return;const h=Math.max(100,Math.min(innerHeight-190,resizing.height+resizing.y-e.clientY));$('bottomPanel').style.height=h+'px';$('bottomPanel').classList.remove('collapsed');ui.setLayout('panelCollapsed',false)});$('panelResizer').addEventListener('pointerup',()=>resizing=null);$('panelResizer').addEventListener('pointercancel',()=>resizing=null);$('pineCode').value=state.pineCode;renderCodeLines();$('pineCode').oninput=()=>{state.pineCode=$('pineCode').value;renderCodeLines()};$('pineCode').onscroll=e=>{$('lineNumbers').style.transform=`translateY(-${e.target.scrollTop}px)`};$('pineCode').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target,pos=t.selectionStart;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');renderCodeLines()}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();executePine()}};$('runPine').onclick=executePine;$('savePineNew').onclick=saveScriptAsNew;renderEditorLabel();$('loadExample').onclick=()=>{$('pineCode').value=EXAMPLE;state.pineCode=EXAMPLE;state.editorTarget=null;renderEditorLabel();renderCodeLines();toast('Example script loaded')};$('exportPine').onclick=()=>download($('pineCode').value,`${state.symbol}-study.pine`);
+ document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));$('panelCollapse').onclick=()=>{const panel=$('bottomPanel');panel.classList.add('collapsed');ui.setLayout('panelCollapsed',true)};let resizing=null;$('panelResizer').addEventListener('pointerdown',e=>{if(e.button!==0)return;resizing={y:e.clientY,height:$('bottomPanel').getBoundingClientRect().height};$('panelResizer').setPointerCapture(e.pointerId);e.preventDefault()});$('panelResizer').addEventListener('pointermove',e=>{if(!resizing)return;const h=Math.max(100,Math.min(innerHeight-190,resizing.height+resizing.y-e.clientY));$('bottomPanel').style.height=h+'px';$('bottomPanel').classList.remove('collapsed');ui.setLayout('panelCollapsed',false)});$('panelResizer').addEventListener('pointerup',()=>resizing=null);$('panelResizer').addEventListener('pointercancel',()=>resizing=null);$('pineCode').value=state.pineCode;renderCodeLines();$('pineCode').oninput=()=>{state.pineCode=$('pineCode').value;renderCodeLines()};$('pineCode').onscroll=e=>{$('lineNumbers').style.transform=`translateY(-${e.target.scrollTop}px)`};$('pineCode').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target,pos=t.selectionStart;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');renderCodeLines()}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();executePine()}};$('runPine').onclick=executePine;$('savePineNew').onclick=saveScriptAsNew;renderEditorLabel();$('loadExample').onclick=()=>{$('pineCode').value=EXAMPLE;state.pineCode=EXAMPLE;state.editorTarget=null;renderEditorLabel();renderCodeLines();toast('Example script loaded')};$('exportPine').onclick=()=>download($('pineCode').value,`${state.symbol}-study.pine`);
  $('runBacktest').onclick=runBacktest;$('paperSubmit').onclick=paperOrder;
  $('paperOrderType').onchange=()=>{const pending=$('paperOrderType').value!=='market';$('paperPriceWrap').classList.toggle('hidden',!pending);if(pending&&!$('paperOrderPrice').value){const last=paperPrice(state.symbol);if(last)$('paperOrderPrice').value=last}};
  $('paperCloseAll').onclick=()=>{if(!state.paper.positions.length)return toast('Tidak ada posisi','');const last=paperPrice(state.symbol);if(!last)return toast('Harga belum tersedia','error');const closed=closeAllPositions(state.paper,state.symbol,last,{reason:'manual'});journalTradesLive(closed);paperChanged();renderJournal();tradeToast('Tutup semua: '+closed.length+' posisi ditutup','success')};
@@ -1171,7 +1516,7 @@ function installEvents(){
   if(window.matchMedia('(pointer: coarse)').matches)return;
   const id=e.target.closest('[data-drawing-id]')?.dataset.drawingId;if(id){drawingLayer.select(id);drawingLayer.onEdit(id);return}const cm=$('contextMenu');cm.style.left=Math.min(innerWidth-200,e.clientX)+'px';cm.style.top=Math.min(innerHeight-120,e.clientY)+'px';cm.classList.remove('hidden')});document.addEventListener('click',e=>{if(!e.target.closest('#contextMenu'))$('contextMenu').classList.add('hidden')});$('contextReset').onclick=()=>{chart.fit();$('contextMenu').classList.add('hidden')};$('contextScreenshot').onclick=snapshot;$('contextClear').onclick=()=>{drawingLayer.clear();$('contextMenu').classList.add('hidden')};
  $('exportWorkspace').onclick=exportWorkspace;$('importWorkspace').onclick=()=>$('workspaceFile').click();$('workspaceFile').onchange=e=>{if(e.target.files[0])importWorkspace(e.target.files[0]);e.target.value=''};
- setInterval(refreshTickers,15000);setInterval(()=>{let t='';try{t=sessionStorage.getItem('lumavun-alert-token')||''}catch{}if(t)void loadServerAlerts({interactive:false})},60000);setInterval(()=>{const date=new Date();$('localTime').textContent=date.toLocaleTimeString('en-GB',{hour12:false})+' local';{const tz=getChartTimezone(),sec=date.getTime()/1000;$('chartClock').textContent=formatClock(zonedParts(sec,tz),currentChartSettings().scales.timeFormat,true)+' ('+offsetLabel(sec,tz)+')'}},1000);
+ setInterval(refreshTickers,15000);setInterval(()=>{let t='';try{t=sessionStorage.getItem('lumavun-alert-token')||''}catch{}if(t)void loadServerAlerts({interactive:false})},60000);setInterval(()=>{const date=new Date();$('localTime').textContent=date.toLocaleTimeString('en-GB',{hour12:false})+' local';{const c=clockLabels(date);if($('utcClock'))$('utcClock').textContent=c.utc;if($('witaClock'))$('witaClock').textContent=c.wita;if($('visibleRangeLabel'))$('visibleRangeLabel').textContent=visibleRangeLabel(state.candles,chart.visibleLogicalRange?.()||{from:0,to:state.candles.length-1})}{const tz=getChartTimezone(),sec=date.getTime()/1000;$('chartClock').textContent=formatClock(zonedParts(sec,tz),currentChartSettings().scales.timeFormat,true)+' ('+offsetLabel(sec,tz)+')'}},1000);
  installLevelDrag();installPaperOverlay();renderPositions();
 }
 // Tahap 5 — Tema aplikasi (Gelap/Terang/Sistem) dari Pengaturan.
@@ -1183,7 +1528,7 @@ function setAppThemePreference(themeId){
  writeAppSettings(localStorage,{...readAppSettings(localStorage),theme:themeId});
  applyAppTheme();
 }
-function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installEvents();mobile.install();ui.install();applyAppTheme();window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(readAppSettings(localStorage).theme==='system')applyAppTheme()});applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',ui.sidebarCollapsed);$('rightbar').classList.toggle('expanded',!ui.sidebarCollapsed);if(!isMobileLayout()&&ui.rightPanel!=='watchlist')setRight(ui.rightPanel,false);syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers();
+function boot(){searchSymbols({provider:'ALL',q:'',limit:100}).then(data=>{storeMarketInfo(data.items);renderHeader();renderWatchlist()}).catch(e=>console.warn('Catalog initial load:',e.message)).then(()=>hydrateMarketInfo([state.symbol,...state.watchlist])).then(found=>{if(found){renderHeader();renderWatchlist()}}).catch(e=>console.warn('Watchlist metadata:',e.message));installChartingShellV3();installChartingShellV4();installChartingShellV5();installEvents();mobile.install();ui.install();installWorkspaceShell();installWidgetCatalog();mountAuth({toast});syncIndicatorCount();applyAppTheme();window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(readAppSettings(localStorage).theme==='system')applyAppTheme()});applyChartType();ui.apply();multi=mountMultiChart({stage:$('chartStage'),chart,getMain:()=>({symbol:state.symbol,tf:state.tf,type:state.type,theme:state.theme,candles:state.candles}),marketInfo,getPrefs:()=>ui.exportPrefs(),savePref:(k,v)=>ui.setLayout(k,v),dataMode:()=>ui.exportPrefs().dataSource||'auto',isMobile:isMobileLayout,toast,button:$('layoutBtn'),onSidebarToggle:toggleRightSidebar});renderHeader();renderWatchlist();setRight('watchlist',false);if(!isMobileLayout()){try{const migrated='tradingwise-desktop-shell-v1';if(localStorage.getItem(migrated)!=='1'){ui.setLayout('sidebarCollapsed',false);localStorage.setItem(migrated,'1')}}catch{}}$('rightbar').classList.toggle('shrunk',isMobileLayout()?ui.sidebarCollapsed:true);$('rightbar').classList.toggle('expanded',isMobileLayout()?!ui.sidebarCollapsed:false);if(!isMobileLayout()){setRight('watchlist',false);$('rightbar').classList.add('shrunk');$('rightbar').classList.remove('expanded')}syncRightToggle();$('bottomPanel').classList.toggle('collapsed',ui.panelCollapsed);if(isMobileLayout())mobile.showChart(false);renderPositions();renderAlerts();loadMarket();refreshTickers();applyWorkspace(workspaceState.tab,{announce:false});
  // Tahap 4 — Cooldown Auto-Purge Layout Signal: tiap 60 detik hapus layout signal yang
  // sinyalnya sudah berstatus Hit TP/SL/Invalid > 30 menit lalu (ditunda bila snapshot sedang dibuka).
  purgeLegacySignalLayouts();document.body.classList.remove('signal-snapshot');
