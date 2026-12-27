@@ -76,7 +76,7 @@ export function mountChartSettingsModal({openModal,closeModal,getSettings,getUse
     row('Latar belakang',select('canvas.bgType',[['solid','Solid'],['gradient','Gradien']],{label:'Latar belakang'})+color('canvas.bg1','bg1','Warna latar 1')+(d.canvas.bgType==='gradient'?color('canvas.bg2','bg2','Warna latar 2'):''))+
     check('canvas.vGrid','Garis grid vertikal',{extra:color('canvas.vGridColor','vGridColor','Warna grid vertikal')})+
     check('canvas.hGrid','Garis grid horizontal',{extra:color('canvas.hGridColor','hGridColor','Warna grid horizontal')})+
-    check('canvas.crosshair','Crosshair',{extra:color('canvas.crosshairColor','crosshairColor','Warna crosshair')+select('canvas.crosshairStyle',LINE_STYLES,{label:'Gaya crosshair'})+select('canvas.crosshairMode',[['normal','Normal'],['magnet','Magnet'],['magnetOhlc','Magnet OHLC']],{label:'Mode crosshair'})})+
+    check('canvas.crosshair','Crosshair',{extra:color('canvas.crosshairColor','crosshairColor','Warna crosshair')+select('canvas.crosshairStyle',LINE_STYLES,{label:'Gaya crosshair'})})+
     row('Watermark',select('canvas.watermark',[['ticker','Ticker dan interval'],['lumavun','LUMAVUN'],['hidden','Tersembunyi']],{label:'Watermark'})+color('canvas.watermarkColor',null,'Warna watermark'))+
     head('Skala')+row('Teks',color('canvas.scaleText','scaleText','Warna teks skala')+select('canvas.scaleFont',[9,10,11,12,13,14,16].map(n=>[n,n+' px']),{label:'Ukuran huruf'}))+
     row('Garis',color('canvas.scaleLine','scaleLine','Warna garis skala'))+
