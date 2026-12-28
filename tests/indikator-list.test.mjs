@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountIndicatorUI} from '../src/indicator-ui.js';
+import {readFileSync} from 'node:fs';
 
 function fakeRoot(){
  const classes=new Set();let click=null;
@@ -41,4 +42,13 @@ test('daftar indikator kosong: tidak ada pill toggle',()=>{
  const ui=mountIndicatorUI({root,getState:()=>({customScripts:[],indicators:[]}),dispatch(){},openModal(){},closeModal(){},toast(){},prefs:()=>({favorites:{indicators:[]}}),toggleFavorite(){}});
  ui.renderLegend([]);
  assert.equal(root.innerHTML,'');
+});
+
+test('chip indikator kecil rapat gaya Charting, bukan kartu besar full-width',()=>{
+ const css=readFileSync(new URL('../src/indicators-pro.css',import.meta.url),'utf8');
+ assert.match(css,/\.ind-list-body \.ind-row\.indicator-chip\{box-sizing:border-box;width:fit-content;max-width:min\(70vw,420px\);min-height:28px/);
+ assert.match(css,/font-size:13px/);
+ assert.doesNotMatch(css,/width:min\(78vw,320px\)/);
+ assert.doesNotMatch(css,/\.ind-list-body \.ind-row\.indicator-chip\{min-height:40px\}/);
+ assert.match(css,/\.ind-list-body \.ind-act\{width:32px;height:30px\}/);
 });

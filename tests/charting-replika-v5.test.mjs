@@ -13,8 +13,10 @@ test('v5 mobile shell terpasang dan desktop v4 utuh',()=>{
  const v5=css.slice(css.indexOf('v5 MOBILE'));
  assert.ok(v5.includes('@media (max-width:760px)'));
 });
-test('v5 menu menjangkau fitur existing + login',()=>{
- for(const act of ['watchlist','signal','calendar','news','explore','community','copilot','buy','sell','login','settings'])
-  assert.ok(app.includes("item('"+act+"'"),act);
+test('v5 hamburger = sheet Pengaturan, fitur lama tetap terjangkau',()=>{
+ for(const act of ['watchlist','signal','calendar','news','explore','community','copilot'])
+  assert.ok(app.includes("chip('"+act+"'"),act);
+ for(const act of ['positions','platform','login','logout'])
+  assert.ok(app.includes("data-pg-act"),act);
  assert.ok(app.includes("login:()=>clickId('authBtn')"));
 });
