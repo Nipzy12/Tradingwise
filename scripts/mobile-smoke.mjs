@@ -47,10 +47,10 @@ try{
  await snap('01-chart');
  assert.equal(await page.locator('#chartNavPill').isVisible(),false,'desktop nav pill stays hidden on mobile');
  // Pusat analisa → Tipe chart opens the full 21-type list in the sheet.
- await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await visible('#analysisHub');await tap('[data-hub-action=chartTypeBtn]');
+ await tap('#v5ChartTypeBtn');
  await page.locator('#modalBody .chart-type-list').waitFor({state:'visible'});assert.equal(await page.locator('#modalBody [data-chart-type]').count(),21,'mobile sheet lists 21 chart types');
  await tap('#modalBody [data-chart-type=heikin]');await page.waitForTimeout(150);
- await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await tap('[data-hub-action=chartTypeBtn]');
+ await tap('#v5ChartTypeBtn');
  assert.equal(await page.locator('#modalBody [aria-checked=true]').getAttribute('data-chart-type'),'heikin','mobile choice applied');
  await tap('#modalBody [data-chart-type=candles]');await page.waitForTimeout(150);
  await tap('#v5PanelBtn');await visible('#watchlistView');assert.ok((await page.locator('#rightbar').boundingBox()).width>=390,'watchlist overlay penuh menutupi chart');
@@ -58,7 +58,7 @@ try{
  await snap('02-watchlist');await tap('[data-watch-filter=ALL]');
  await tap('#watchRows [data-symbol="BIQUOTE:XAUUSD"] .watch-symbol-name');await visible('#mobileChartToolbar');
  await page.waitForFunction(()=>document.querySelector('#chartLoader').classList.contains('hidden'));
- await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await visible('#analysisHub');await snap('03-analysis-hub');
+ await page.evaluate(()=>document.querySelector('.cell-analysis-btn')?.click());await visible('#analysisHub');await snap('03-analysis-hub');
  await tap('[data-hub-action=toolstrip]');await visible('#mobileToolFavorites');
  await tap('[data-mobile-tool=all]');await visible('#drawingToolSearch');await snap('04-drawing-studio');
  assert.equal(await page.locator('.drawing-tile-star').count(),0);await visible('.drawing-grid-empty');
@@ -182,7 +182,7 @@ try{
  // Android back deselects and restores the normal chart toolbar.
  await page.goBack();await page.locator('#mobileDrawBar').waitFor({state:'hidden'});await visible('#mobileChartToolbar');
  assert.equal(await page.locator('#mobileDrawModeBar').isVisible(),false,'drawing-mode bar closes after back');
- await tap('#v5OverflowBtn');await tap('[data-v5-act=analysis]');await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
+ await page.evaluate(()=>document.querySelector('.cell-analysis-btn')?.click());await tap('[data-hub-action=objects]');await visible('#objectsView');assert.ok(await page.locator('[data-object-action=edit]').count()>=3);await snap('06-objects');
  await tap('#v5MenuBtn');await tap('[data-v5-act=explore]');await visible('#mobileExplorePage');await visible('#exploreHome');
  // Jelajahi: Ikhtisar renders tabs, shortcuts and real board cards; sources without a connection say so honestly.
  assert.deepEqual(await page.locator('#exploreTabs [data-explore-tab]').allInnerTexts(),['Ikhtisar','Saham','Crypto','Kontrak Berjangka','Forex','Obligasi','ETF','Ekonomi']);
@@ -210,9 +210,9 @@ try{
  // Tapping an instrument card opens it on the Chart tab.
  await tap('#explore-sec-indexCards [data-explore-symbol="BIQUOTE:US500"]');await visible('#mobileChartToolbar');
  assert.equal(await page.locator('#app').getAttribute('data-mobile-page'),'chart');
- await tap('#v5MenuBtn');await tap('[data-v5-act=menu]');await visible('#mobileMenuPage');await snap('08-menu');
+ await tap('#v5MenuBtn');await visible('.pg-profile');await tap('[data-pg-act=platform]');await page.locator('#mobileSettingsPage').waitFor({state:'visible'});await tap('#mobileSettingsBack');await visible('#mobileMenuPage');await snap('08-menu');
  await tap('[data-mobile-menu-action=themeBtn]');assert.equal(await page.locator('body').getAttribute('data-theme'),'light');await snap('09-menu-light');
- await tap('#v5WorkspaceBtn');await tap('[data-v5-act="ws:grafik"]');await visible('#mobileChartToolbar');await snap('10-chart-light');
+ await tap('#v5LayoutBtn');await visible('.ruang-card.current');await tap('.ruang-widget-row[data-ruang="open:grafik:grafik"]');await visible('#mobileChartToolbar');await snap('10-chart-light');
  // Desktop layout and drawing interactions share this same deterministic market fixture.
  const desktop=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
  const desktopErrors=[];desktop.on('pageerror',e=>desktopErrors.push(e.message));
