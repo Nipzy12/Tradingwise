@@ -14,8 +14,9 @@ export const LEGEND_ICONS=ICON;
 const fmt=v=>{const a=Math.abs(v);if(a>=1e9)return (v/1e9).toFixed(2)+'B';if(a>=1e6)return (v/1e6).toFixed(2)+'M';if(a>=100)return v.toFixed(2);if(a>=1)return v.toFixed(4).replace(/0{1,2}$/,'');return a===0?'0':v.toPrecision(4)};
 export function mountIndicatorUI({root,getState,dispatch,openModal,closeModal,toast,prefs,toggleFavorite,isMobile=()=>false,formatPrice=null}){
  const open=new Set();let structure=null;
- // Daftar indikator aktif buka-tutup (user 27 Des): header di bawah
- // Buy/Sell, state tersimpan; baris = legend existing (mata/gear/hapus).
+ // Daftar indikator aktif buka-tutup gaya Charting (user 28 Des): baris
+ // indikator tampil, di bawahnya pill kecil "^ n" / "∨ n"; state tersimpan.
+ // Kosong = tidak ada tombol (tidak ada yang dibuka).
  const LIST_KEY='tradingwise-indikator-list-open';
  let listOpen=true;try{listOpen=localStorage.getItem(LIST_KEY)!=='0'}catch{}
  root.addEventListener('click',e=>{
@@ -33,9 +34,9 @@ export function mountIndicatorUI({root,getState,dispatch,openModal,closeModal,to
  function renderLegend(rows){
   const key=rows.map(r=>[r.instanceId,r.title||'',r.label,r.color,r.hidden?1:0,r.error?1:0].join('|')).join(';');
   if(key!==structure){structure=key;
-   root.innerHTML='<button type="button" class="ind-list-head" data-ind-list-toggle aria-expanded="'+listOpen+'" title="Buka/tutup daftar indikator aktif"><span>Indikator ('+rows.length+')</span><span class="ind-list-chev" aria-hidden="true">'+(listOpen?'∧':'∨')+'</span></button><div class="ind-list-body">'+(rows.length?rows.map(r=>'<div class="ind-row indicator-chip'+(r.hidden?' is-hidden':'')+(r.error?' has-error':'')+'" data-ind-row="'+esc(r.instanceId)+'" role="group" aria-label="'+esc(r.label)+'">'+
+   root.innerHTML=rows.length?'<div class="ind-list-body">'+rows.map(r=>'<div class="ind-row indicator-chip'+(r.hidden?' is-hidden':'')+(r.error?' has-error':'')+'" data-ind-row="'+esc(r.instanceId)+'" role="group" aria-label="'+esc(r.label)+'">'+
     '<span class="chip-dot" style="background:'+esc(r.color)+'"></span><span class="ind-name" title="'+esc(r.error||r.label)+'">'+nameHtml(r)+'</span><span class="ind-values"></span>'+
-    '<span class="ind-actions">'+LEGEND_ACTIONS.map(a=>'<button type="button" class="ind-act ind-act-'+a.id+'" data-ind-action="'+a.id+'" title="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'" aria-label="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'">'+(a.id==='toggle'?(r.hidden?ICON.eyeoff:ICON.eye):ICON[a.icon])+'</button>').join('')+'</span></div>').join(''):'<div class="ind-list-empty">Belum ada indikator aktif</div>')+'</div>';
+    '<span class="ind-actions">'+LEGEND_ACTIONS.map(a=>'<button type="button" class="ind-act ind-act-'+a.id+'" data-ind-action="'+a.id+'" title="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'" aria-label="'+esc(a.id==='toggle'?(r.hidden?'Tampilkan':'Sembunyikan'):a.label)+'">'+(a.id==='toggle'?(r.hidden?ICON.eyeoff:ICON.eye):ICON[a.icon])+'</button>').join('')+'</span></div>').join('')+'</div><button type="button" class="ind-list-toggle" data-ind-list-toggle aria-expanded="'+listOpen+'" title="Buka/tutup daftar indikator aktif" aria-label="Buka/tutup daftar indikator aktif"><span class="ind-list-chev" aria-hidden="true">'+(listOpen?'∧':'∨')+'</span><span>'+rows.length+'</span></button>':'';
    applyListState();
    for(const id of [...open])if(!rows.some(r=>r.instanceId===id))open.delete(id);renderOpenState();
   }
