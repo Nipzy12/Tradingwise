@@ -226,6 +226,7 @@ export function mountWorkspaceUI({state,chart,drawingLayer,marketInfo,CATALOG,to
   // Trading → Kontrol trading: satu preferensi untuk saklar "Tampilkan Tombol Beli/Jual"
   // di Chart Settings, Panel Trading, dan menu ••• (Pusat Analisa).
   setTradingControls(value){prefs.chartSettings=normalizeChartSettings({...prefs.chartSettings,trading:{...prefs.chartSettings.trading,controls:value==='buysell'?'buysell':'hidden'}});save();apply()},
+  patchChartSettings(section,patch){prefs.chartSettings=normalizeChartSettings({...prefs.chartSettings,[section]:{...prefs.chartSettings[section],...patch}});save();apply()},
   isBuySellVisible(){return prefs.chartSettings?.trading?.controls==='buysell'},
   // Tahap 5 — Pengaturan → Daftar Pantau → Getaran Chart (haptics global).
   setHaptics(value){prefs.haptics=Boolean(value);save();render()},

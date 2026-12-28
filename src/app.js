@@ -36,7 +36,7 @@ import {positionEditHtml,bindPositionEdit} from './position-edit.js';
 import {stepLevel,ticksBetween,positionTick} from './position-model.js';
 import {journalEntryFromTrade,journalStats,filterJournal,mergeJournalEntries} from './trading-journal.js';
 import {mountBuySellWidget} from './buy-sell-widget.js';
-import {WORKSPACE_KEY,normalizeWorkspaceState,allWorkspaces,addCustomWorkspace,workspaceLayout,indicatorCountLabel,visibleRangeLabel,clockLabels} from './workspace-model.js';
+import {WORKSPACE_KEY,normalizeWorkspaceState,allWorkspaces,addCustomWorkspace,renameWorkspace,duplicateWorkspace,deleteWorkspace,moveWorkspace,addWorkspaceWidget,removeWorkspaceWidget,moveWorkspaceWidget,focusWorkspaceWidget,workspaceWidgets,workspaceLayout,indicatorCountLabel,visibleRangeLabel,clockLabels} from './workspace-model.js';
 import {currentChartSettings,getTradingDisplayPrefs,getChartTimezone} from './chart-settings-store.js';
 import {mountChartSettingsOverlay} from './chart-settings-overlay.js';
 import {dayChangePercent,pnlText,tickSizeFor,offsetLabel,zonedParts,formatClock,sessionFor} from './chart-settings-model.js';
@@ -715,9 +715,9 @@ function installWorkspaceShell(){
  document.addEventListener('click',e=>{
   const tab=e.target.closest?.('.workspace-tab[data-workspace]');if(tab){applyWorkspace(tab.dataset.workspace);return}
   if(e.target.closest?.('[data-workspace-add]')){
-   const name=window.prompt('Nama ruang kerja baru (maks 3 kustom):','Ruang saya');if(name===null)return;
+   const name=window.prompt('Nama ruang kerja baru:','Ruang saya');if(name===null)return;
    const next=addCustomWorkspace(workspaceState,name);
-   if(!next){toast('Ruang kerja kustom sudah maksimal 3 atau nama kosong','error');return}
+   if(!next){toast('Ruang kerja kustom sudah maksimal atau nama kosong','error');return}
    workspaceState=next;persistWorkspace();applyWorkspace(workspaceState.tab);return;
   }
  });
@@ -971,30 +971,290 @@ function installChartingShellV5(){
  const closeSheet=()=>{sheetKind=null;sheet.classList.add('hidden');backdrop.classList.add('hidden')};
  backdrop.onclick=closeSheet;
  const item=(act,label,sub='')=>'<button type="button" class="v5-sheet-item" data-v5-act="'+act+'"><span>'+esc(label)+'</span>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</button>';
+
+ let ruangEditId=null,ruangAddId=null,ruangSort=false;
+ const WIDGET_META={grafik:{icon:'▦',title:'Grafik'},watchlist:{icon:'≡',title:'Watchlist'},signal:{icon:'◎',title:'Signal'},alerts:{icon:'◔',title:'Alerts'},calendar:{icon:'▦',title:'Kalender Ekonomi'},news:{icon:'▤',title:'Berita Pasar'},copilot:{icon:'✦',title:'AI Copilot'},editor:{icon:'</>',title:'Script Editor'},tester:{icon:'∿',title:'Strategy Tester'},trade:{icon:'⇄',title:'Trading Simulasi'},hotlists:{icon:'♨',title:'Hotlists'},objects:{icon:'⧉',title:'Object Tree'}};
+ function openWorkspaceWidget(wsId,widget){
+  const next=focusWorkspaceWidget(workspaceState,wsId,widget);
+  if(next){workspaceState=next;persistWorkspace()}
+  navClick('chart');applyWorkspace(wsId,{announce:false});syncV5();
+  const panel=name=>setTimeout(()=>setRight(name),30);
+  if(widget==='grafik'){$('bottomPanel')?.classList.add('collapsed')}
+  else if(widget==='editor')setPanel('pine');
+  else if(widget==='tester')setPanel('tester');
+  else if(widget==='trade')setPanel('trade');
+  else panel(widget);
+ }
+ function ruangSymbolLabel(){
+  const bare=String(state.symbol||'').split(':').pop().toUpperCase();
+  const m=bare.match(/^(.+?)(USDT|USDC|USD|JPY|EUR|GBP|IDR)$/);
+  return m?m[1]+'/'+m[2]:bare;
+ }
+ function ruangWidgetName(id){
+  if(id==='grafik')return ruangSymbolLabel();
+  return WIDGET_META[id]?.title||id;
+ }
+ function ruangSheetHtml(){
+  if(ruangAddId){
+   const have=workspaceWidgets(workspaceState,ruangAddId);
+   const ws=allWorkspaces(workspaceState).find(w=>w.id===ruangAddId);
+   return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Tambah widget</strong><span class="ruang-head-sub">'+esc(ws?.label||'')+'</span><button type="button" class="ruang-icon-btn" data-ruang="back" aria-label="Kembali">‹</button><button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
+    +'<div class="ruang-add-list">'+Object.entries(WIDGET_META).filter(([id])=>!have.includes(id)).map(([id,m])=>'<button type="button" class="ruang-add-item" data-ruang="add:'+ruangAddId+':'+id+'"><span class="ruang-w-icon" aria-hidden="true">'+esc(m.icon)+'</span><span>'+esc(m.title)+'</span><span class="ruang-plus" aria-hidden="true">+</span></button>').join('')
+    +'<div class="ruang-add-item disabled"><span class="ruang-w-icon" aria-hidden="true">⌗</span><span>Screener</span><small>Belum tersedia</small></div></div>';
+  }
+  const all=allWorkspaces(workspaceState);
+  const active=all.find(w=>w.id===workspaceState.tab)||all[0];
+  const others=all.filter(w=>w.id!==active.id);
+  const widgets=workspaceWidgets(workspaceState,active.id);
+  const focused=workspaceState.focus?.[active.id]||widgets[0];
+  const editing=ruangEditId===active.id;
+  const rows=widgets.map((id,i)=>{
+   const m=WIDGET_META[id]||{icon:'▢',title:id};
+   const icon=id==='grafik'?'<span class="ruang-sym-icon" aria-hidden="true">'+esc(ruangSymbolLabel().split('/')[0].slice(0,4))+'</span>':'<span class="ruang-w-icon" aria-hidden="true">'+esc(m.icon)+'</span>';
+   const main=icon+'<span class="ruang-w-text"><span class="ruang-w-name">'+esc(ruangWidgetName(id))+'</span><span class="ruang-w-sub">'+esc(m.title)+'</span></span>';
+   if(editing)return '<div class="ruang-widget-row edit">'+main
+    +'<button type="button" class="ruang-mini" data-ruang="up:'+active.id+':'+id+'" aria-label="Naikkan '+esc(m.title)+'"'+(i===0?' disabled':'')+'>↑</button>'
+    +'<button type="button" class="ruang-mini" data-ruang="down:'+active.id+':'+id+'" aria-label="Turunkan '+esc(m.title)+'"'+(i===widgets.length-1?' disabled':'')+'>↓</button>'
+    +(id==='grafik'?'<span class="ruang-mini ruang-mini-off" aria-hidden="true">×</span>':'<button type="button" class="ruang-mini" data-ruang="delw:'+active.id+':'+id+'" aria-label="Hapus '+esc(m.title)+'">×</button>')+'</div>';
+   return '<button type="button" class="ruang-widget-row'+(id===focused?' active':'')+'" data-ruang="open:'+active.id+':'+id+'">'+main+(id===focused?'<span class="ruang-check" aria-label="Aktif">✓</span>':'')+'</button>';
+  }).join('');
+  const activeCard='<section class="ruang-card current">'
+   +'<div class="ruang-card-head"><span class="ruang-card-title">'+esc(active.label)+'</span>'
+   +'<button type="button" class="ruang-icon-btn" data-ruang="rename:'+active.id+'" aria-label="Ubah nama '+esc(active.label)+'" title="Ubah nama">✎</button>'
+   +'<button type="button" class="ruang-icon-btn" data-ruang="dup:'+active.id+'" aria-label="Duplikat '+esc(active.label)+'" title="Duplikat">⧉</button>'
+   +(active.builtin?'':'<button type="button" class="ruang-icon-btn" data-ruang="del:'+active.id+'" aria-label="Hapus '+esc(active.label)+'" title="Hapus">🗑</button>')
+   +'</div><div class="ruang-widgets">'+rows+'</div>'
+   +'<div class="ruang-card-foot"><button type="button" class="ruang-add-widget" data-ruang="addmenu:'+active.id+'">+ Tambah widget</button>'
+   +'<button type="button" class="ruang-edit" data-ruang="edit:'+active.id+'" aria-pressed="'+editing+'">'+(editing?'Selesai':'Ubah')+'</button></div></section>';
+  const otherRows=others.map((w,i)=>{
+   const ws=workspaceWidgets(workspaceState,w.id);
+   const sub=ws.map(id=>WIDGET_META[id]?.title||id).join(' · ');
+   const icon=ws.length>1?'▥':(WIDGET_META[ws[0]]?.icon||'▦');
+   const main='<span class="ruang-w-icon ruang-other-icon" aria-hidden="true">'+esc(icon)+'</span><span class="ruang-w-text"><span class="ruang-w-name">'+esc(w.label)+'</span><span class="ruang-w-sub">'+esc(sub)+'</span></span>';
+   if(ruangSort)return '<div class="ruang-other-row sort">'+main
+    +'<button type="button" class="ruang-mini" data-ruang="wsup:'+w.id+'" aria-label="Naikkan '+esc(w.label)+'"'+(i===0?' disabled':'')+'>↑</button>'
+    +'<button type="button" class="ruang-mini" data-ruang="wsdown:'+w.id+'" aria-label="Turunkan '+esc(w.label)+'"'+(i===others.length-1?' disabled':'')+'>↓</button></div>';
+   return '<button type="button" class="ruang-other-row" data-ruang="switch:'+w.id+'">'+main
+    +'<span class="ruang-other-end" aria-hidden="true">›</span></button>';
+  }).join('');
+  const othersHtml=others.length?'<div class="ruang-others-head"><span>Ruang kerja lain</span><button type="button" class="ruang-sort-btn" data-ruang="sort" aria-pressed="'+ruangSort+'">'+(ruangSort?'Selesai':'Urutkan')+'</button></div>'
+   +'<div class="ruang-others">'+otherRows
+   +'<button type="button" class="ruang-other-row ruang-new-row" data-ruang="new"><span class="ruang-w-icon ruang-other-icon" aria-hidden="true">+</span><span class="ruang-w-text"><span class="ruang-w-name">Ruang kerja baru</span></span></button></div>'
+   :'<button type="button" class="ruang-new" data-ruang="new"><span class="ruang-new-plus" aria-hidden="true">+</span>Ruang kerja baru</button>';
+  return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Ruang kerja</strong><span class="ruang-head-spacer"></span><button type="button" class="ruang-icon-btn ruang-head-add" data-ruang="new" aria-label="Ruang kerja baru">+</button><button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
+   +activeCard+othersHtml;
+ }
+ function overflowSheetHtml(){
+  const cs=currentChartSettings();
+  const grid=(act,icon,label)=>'<button type="button" class="tt-grid-card" data-v5-act="'+act+'"><svg aria-hidden="true"><use href="#'+icon+'"/></svg><span>'+label+'</span></button>';
+  const tog=(key,on,disabled=false)=>'<button type="button" class="tt-toggle'+(on?' on':'')+'" data-tt-toggle="'+key+'" role="switch" aria-checked="'+!!on+'"'+(disabled?' disabled aria-disabled="true"':'')+'><span></span></button>';
+  const row=(icon,title,sub,extra,cls='')=>'<div class="tt-row '+cls+'"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#'+icon+'"/></svg></span><span class="tt-row-text"><span class="tt-row-title">'+title+'</span>'+(sub?'<span class="tt-row-sub">'+sub+'</span>':'')+'</span>'+extra+'</div>';
+  const actRow=(act,icon,title,cls='')=>'<button type="button" class="tt-row tt-row-btn '+cls+'" data-v5-act="'+act+'"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#'+icon+'"/></svg></span><span class="tt-row-text"><span class="tt-row-title">'+title+'</span></span></button>';
+  const undoOff=!(drawingLayer.undoStack?.length),redoOff=!(drawingLayer.redoStack?.length);
+  return '<div class="ruang-handle" aria-hidden="true"></div>'
+   +'<div class="tt-head"><strong>'+esc(ruangSymbolLabel())+'</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
+   +'<div class="tt-grid">'
+   +grid('ai','i-sparkle','AI')+grid('alert','i-alarm','Alert')+grid('watchlist','i-bookmark','Watchlist')
+   +'<button type="button" class="tt-grid-card" data-v5-act="compare"><span class="tt-vs" aria-hidden="true">VS</span><span>Bandingkan</span></button>'
+   +grid('fullscreen','i-max','Layar penuh')+grid('replay','i-rewind','Replay')+grid('scanai','i-signal','Scan AI')+grid('settings','i-settings','Pengaturan')
+   +'</div>'
+   +'<div class="tt-section">DATA PASAR</div><div class="tt-card">'
+   +row('i-grid','Heatmap','Tidak tersedia untuk simbol ini',tog('heatmap',false,true),'disabled')
+   +row('i-layers','Order Book Profile','Tidak tersedia untuk simbol ini',tog('orderbook',false,true),'disabled')
+   +row('i-alarm','Sesi diperpanjang','',tog('session',cs.symbol.session==='eth'))
+   +row('i-calendar','Dividen dan pemecahan saham','Data peristiwa saham belum tersedia',tog('dividend',false,true),'disabled')
+   +'</div>'
+   +'<div class="tt-section">DATA ANDA</div><div class="tt-card">'
+   +row('i-bell','Alert di grafik','',tog('alertlines',cs.alerts.lines))
+   +row('i-eye','Gambar','',tog('drawings',!drawingLayer.hidden))
+   +'</div>'
+   +'<div class="tt-card tt-gap">'
+   +'<button type="button" class="tt-row tt-row-btn" data-v5-act="display"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#i-candles"/></svg></span><span class="tt-row-text"><span class="tt-row-title">Tampilan grafik</span></span><span class="tt-chev" aria-hidden="true">›</span></button>'
+   +actRow('account','i-settings','Akun dan pengaturan trading')
+   +'</div>'
+   +'<div class="tt-undo-row"><button type="button" class="tt-undo" data-v5-act="undo"'+(undoOff?' disabled':'')+'><svg aria-hidden="true"><use href="#i-undo"/></svg>Urungkan</button>'
+   +'<button type="button" class="tt-undo" data-v5-act="redo"'+(redoOff?' disabled':'')+'><svg aria-hidden="true"><use href="#i-redo"/></svg>Ulangi</button></div>'
+   +'<div class="tt-card">'
+   +actRow('duplicate','i-copy','Duplikat')
+   +actRow('share','i-upload','Bagikan')
+   +actRow('resetview','i-rewind','Atur ulang tampilan')
+   +actRow('cleardraw','i-trash','Hapus gambar','danger')
+   +actRow('clearind','i-trash','Hapus indikator','danger')
+   +actRow('clearchart','i-trash','Hapus Grafik','danger')
+   +'</div>';
+ }
+
+ // Sheet hamburger = Pengaturan gaya Charting (29 Des): profil, paket, posisi,
+ // bilah trading, tema, platform, akun, bahasa, keluar. Sub-halaman di sheet sama.
+ let pgSub=null;
+ function pgRow(act,icon,title,extra='<span class="tt-chev" aria-hidden="true">›</span>'){
+  return '<button type="button" class="tt-row tt-row-btn" data-pg-act="'+act+'"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#'+icon+'"/></svg></span><span class="tt-row-text"><span class="tt-row-title">'+title+'</span></span>'+extra+'</button>';
+ }
+ function pgBack(title,body){
+  return '<div class="ruang-handle" aria-hidden="true"></div>'
+   +'<div class="tt-head"><button type="button" class="ruang-icon-btn" data-pg-act="back" aria-label="Kembali">‹</button><strong>'+title+'</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
+   +body;
+ }
+ function pgSubHtml(kind){
+  const user=window.__twAuth?.user;
+  const note=t=>'<div class="tt-card pg-note-card"><p class="pg-note">'+t+'</p></div>';
+  if(kind==='cashback')return pgBack('Cashback & hadiah',note('Cashback & hadiah belum tersedia di Tradingwise.'));
+  if(kind==='profile')return pgBack('Info pribadi',user?note('Nama: '+esc(user.name||'—')+'<br>Email: '+esc(user.email||'—')):note('Kamu memakai mode Tamu. Masuk untuk menyimpan identitas akunmu.')+(user?'':'<button type="button" class="pg-wide-btn" data-pg-act="login">Masuk / Daftar</button>'));
+  if(kind==='security')return pgBack('Login & keamanan',user?note('Masuk sebagai '+esc(user.email||'')+'. Sesi tersimpan di perangkat ini; data lokal tidak ikut terhapus saat keluar.')+'<button type="button" class="pg-wide-btn" data-pg-act="logout">Keluar dari akun</button>':note('Kamu belum masuk. Tanpa login pun semua fitur tetap bisa dipakai sebagai Tamu.')+'<button type="button" class="pg-wide-btn" data-pg-act="login">Masuk / Daftar</button>');
+  if(kind==='connected')return pgBack('Akun terhubung',note('Akun Tradingwise: '+(user?esc(user.email||'terhubung'):'belum terhubung (Tamu)')+'<br>Broker: trading simulasi lokal, order tidak dikirim ke broker mana pun.'));
+  if(kind==='language'){
+   const cur=readAppSettings(localStorage).language;
+   return pgBack('Bahasa','<div class="tt-card">'
+    +'<button type="button" class="tt-row tt-row-btn" data-pg-lang="id"><span class="pg-flag" aria-hidden="true">🇮🇩</span><span class="tt-row-text"><span class="tt-row-title">Indonesia</span><span class="tt-row-sub">Diterjemahkan penuh</span></span>'+(cur==='id'?'<span class="ruang-check">✓</span>':'')+'</button>'
+    +'<button type="button" class="tt-row tt-row-btn" data-pg-lang="en"><span class="pg-flag" aria-hidden="true">🇬🇧</span><span class="tt-row-text"><span class="tt-row-title">English</span><span class="tt-row-sub">Sebagian — sebagian string masih Bahasa Indonesia</span></span>'+(cur==='en'?'<span class="ruang-check">✓</span>':'')+'</button></div>');
+  }
+  if(kind==='notifications'){
+   const n=readAppSettings(localStorage).notifications;
+   const tog=(key,on)=>'<button type="button" class="tt-toggle'+(on?' on':'')+'" data-pg-notif="'+key+'" role="switch" aria-checked="'+!!on+'"><span></span></button>';
+   const row=(key,title)=>'<div class="tt-row"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#i-bell"/></svg></span><span class="tt-row-text"><span class="tt-row-title">'+title+'</span></span>'+tog(key,n[key])+'</div>';
+   return pgBack('Notifikasi','<p class="pg-note pg-note-top">Notifikasi hanya lokal/in-app di perangkat ini.</p><div class="tt-card">'
+    +row('liveSignals','Sinyal Live')+row('priceAlerts','Garis Peringatan Harga')+row('highImpactNews','Berita High Impact')+row('roomInvites','Undangan & @mention Room')+'</div>');
+  }
+  if(kind==='customtheme'){
+   const cs=currentChartSettings();const violet=cs.symbol.bodyUp==='#b79cff';
+   const opt=(id,name,up,down,on)=>'<button type="button" class="tt-row tt-row-btn" data-pg-candle="'+id+'"><span class="pg-swatch" aria-hidden="true"><i style="background:'+up+'"></i><i style="background:'+down+'"></i></span><span class="tt-row-text"><span class="tt-row-title">'+name+'</span></span>'+(on?'<span class="ruang-check">✓</span>':'')+'</button>';
+   return pgBack('Tema kustom','<div class="tt-section">WARNA CANDLE</div><div class="tt-card">'
+    +opt('violet','Violet Charting','#b79cff','#6d4fc2',violet)
+    +opt('classic','Klasik hijau / merah','#089981','#f23645',!violet)+'</div>');
+  }
+  return menuSheetHtml();
+ }
+ function menuSheetHtml(){
+  if(pgSub)return pgSubHtml(pgSub);
+  const user=window.__twAuth?.user;
+  const name=user?(user.name||user.email||'Akun'):'Tamu';
+  const sub=user?(user.email||''):'Semua fitur tetap terbuka tanpa login';
+  const theme=readAppSettings(localStorage).theme;
+  const bilah=getTradingDisplayPrefs().controls==='buysell';
+  const seg=(id,icon,label)=>'<button type="button" class="pg-seg-btn'+(theme===id?' on':'')+'" data-pg-theme="'+id+'" aria-pressed="'+(theme===id)+'"><svg aria-hidden="true"><use href="#'+icon+'"/></svg><span>'+label+'</span></button>';
+  const chip=(act,label)=>'<button type="button" class="pg-chip" data-v5-act="'+act+'">'+label+'</button>';
+  return '<div class="ruang-handle" aria-hidden="true"></div>'
+   +'<div class="tt-head"><strong>Pengaturan</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
+   +'<div class="tt-card pg-profile"><div class="pg-profile-top"><span class="pg-avatar" aria-hidden="true">'+esc((name.trim()[0]||'T').toUpperCase())+'</span>'
+   +'<span class="tt-row-text"><span class="pg-name">'+esc(name)+'</span><span class="tt-row-sub">'+esc(sub)+'</span></span>'
+   +(user?'':'<button type="button" class="pg-pill-btn" data-pg-act="login">Masuk</button>')+'</div>'
+   +'</div>'
+   +'<div class="tt-card tt-gap">'
+   +pgRow('positions','i-paper','Posisi dan order')
+   +'<div class="tt-row"><span class="tt-row-icon" aria-hidden="true"><svg><use href="#i-horizontal"/></svg></span><span class="tt-row-text"><span class="tt-row-title">Bilah trading</span></span>'
+   +'<button type="button" class="tt-toggle'+(bilah?' on':'')+'" data-pg-toggle="bilah" role="switch" aria-checked="'+bilah+'" aria-label="Bilah trading"><span></span></button></div></div>'
+   +'<div class="tt-section">Tema</div><div class="pg-seg">'+seg('system','i-eye','Otomatis')+seg('dark','i-moon','Gelap')+seg('light','i-sparkle','Terang')+'</div>'
+   +'<div class="tt-card tt-gap">'
+   +pgRow('platform','i-settings','Pengaturan platform')
+   +pgRow('customtheme','i-moon','Tema kustom')
+   +pgRow('help','i-info','Bantuan','<span class="pg-dot" aria-hidden="true"></span><span class="tt-chev" aria-hidden="true">›</span>')
+   +'</div>'
+   +'<div class="tt-card tt-gap">'
+   +pgRow('profile','i-pointer','Info pribadi')
+   +pgRow('security','i-lock','Login & keamanan')
+   +pgRow('notifications','i-bell','Notifikasi')
+   +'</div>'
+   +'<div class="tt-card tt-gap">'
+   +pgRow('connected','i-layers','Akun terhubung')
+   +pgRow('language','i-compass','Bahasa','<span class="pg-flag" aria-hidden="true">'+(readAppSettings(localStorage).language==='en'?'🇬🇧':'🇮🇩')+'</span><span class="tt-chev" aria-hidden="true">›</span>')
+   +'</div>'
+   +'<div class="tt-card tt-gap">'+pgRow('cashback','i-star','Cashback & hadiah')+'</div>'
+   +'<div class="tt-section">Jelajahi</div><div class="pg-chips">'
+   +chip('watchlist','Watchlist')+chip('signal','Signal')+chip('calendar','Kalender')+chip('news','Berita')+chip('explore','Jelajahi')+chip('community','Komunitas')+chip('copilot','AI Copilot')
+   +'</div>'
+   +(user?'<button type="button" class="pg-wide-btn" data-pg-act="logout">⎋ Keluar</button>'
+         :'<button type="button" class="pg-wide-btn" data-pg-act="login">Masuk / Daftar</button>');
+ }
  function openSheet(kind){
   sheetKind=kind;
+  sheet.classList.toggle('ruang-sheet',true);
   if(kind==='workspace'){
-   sheet.innerHTML='<div class="v5-sheet-head">Ruang kerja</div>'
-    +allWorkspaces(workspaceState).map(w=>item('ws:'+w.id,w.label,w.id===workspaceState.tab?'Aktif':'')).join('')
-    +item('ws-add','+ Ruang kerja baru');
+   sheet.innerHTML=ruangSheetHtml();
   }else if(kind==='overflow'){
-   sheet.innerHTML='<div class="v5-sheet-head">Lainnya</div>'
-    +item('buy','Buy','Trading simulasi')+item('sell','Sell','Trading simulasi')+item('connect','Connect Account','Masuk / hubungkan akun')
-    +item('analysis','Pusat analisa')+item('paper','Trading simulasi')+item('replay','Replay')
-    +item('undo','Undo')+item('redo','Redo')+item('snapshot','Snapshot chart')+item('settings','Pengaturan chart');
+   sheet.innerHTML=overflowSheetHtml();
   }else{
-   const user=window.__twAuth?.user;
-   sheet.innerHTML='<div class="v5-sheet-head">Menu</div>'
-    +item('watchlist','Watchlist')+item('signal','Signal')+item('calendar','Kalender ekonomi')+item('news','Berita pasar')
-    +item('explore','Jelajahi')+item('community','Komunitas')+item('copilot','AI Copilot')
-    +item('buy','Buy','Trading simulasi')+item('sell','Sell','Trading simulasi')
-    +item('login',user?(user.name||user.email||'Akun'):'Masuk / Daftar',user?'Akun & Keluar':'Connect Account')
-    +item('settings','Pengaturan chart')+item('menu','Menu lengkap');
+   pgSub=null;
+   sheet.innerHTML=menuSheetHtml();
   }
   sheet.classList.remove('hidden');backdrop.classList.remove('hidden');
  }
  function toggleSheet(kind){if(sheetKind===kind)closeSheet();else openSheet(kind)}
  sheet.addEventListener('click',e=>{
+  if(e.target.closest?.('[data-tt-close]')){closeSheet();return}
+  const tg=e.target.closest?.('[data-tt-toggle]');
+  if(tg&&!tg.disabled){
+   const key=tg.dataset.ttToggle,cs=currentChartSettings();
+   if(key==='session')ui.patchChartSettings('symbol',{session:cs.symbol.session==='eth'?'rth':'eth'});
+   else if(key==='alertlines')ui.patchChartSettings('alerts',{lines:!cs.alerts.lines});
+   else if(key==='drawings'){drawingLayer.hidden=!drawingLayer.hidden;drawingLayer.syncControls();drawingLayer.render()}
+   sheet.innerHTML=overflowSheetHtml();return;
+  }
+
+  const pgTheme=e.target.closest?.('[data-pg-theme]');
+  if(pgTheme){setAppThemePreference(pgTheme.dataset.pgTheme);sheet.innerHTML=menuSheetHtml();return}
+  const pgTog=e.target.closest?.('[data-pg-toggle]');
+  if(pgTog){setBuySellVisible(getTradingDisplayPrefs().controls!=='buysell');sheet.innerHTML=menuSheetHtml();return}
+  const pgLang=e.target.closest?.('[data-pg-lang]');
+  if(pgLang){const st=readAppSettings(localStorage);st.language=pgLang.dataset.pgLang;writeAppSettings(localStorage,st);if(st.language!=='id')toast('English baru sebagian diterjemahkan — sebagian string masih Bahasa Indonesia');sheet.innerHTML=menuSheetHtml();return}
+  const pgNotif=e.target.closest?.('[data-pg-notif]');
+  if(pgNotif){const st=readAppSettings(localStorage);st.notifications[pgNotif.dataset.pgNotif]=!st.notifications[pgNotif.dataset.pgNotif];writeAppSettings(localStorage,st);sheet.innerHTML=menuSheetHtml();return}
+  const pgCandle=e.target.closest?.('[data-pg-candle]');
+  if(pgCandle){
+   const violet=pgCandle.dataset.pgCandle==='violet';
+   ui.patchChartSettings('symbol',violet?{bodyUp:'#b79cff',bodyDown:'#6d4fc2',borderUp:'#b79cff',borderDown:'#6d4fc2',wickUp:'#b79cff',wickDown:'#6d4fc2'}:{bodyUp:'#089981',bodyDown:'#f23645',borderUp:'#089981',borderDown:'#f23645',wickUp:'#089981',wickDown:'#f23645'});
+   sheet.innerHTML=menuSheetHtml();return;
+  }
+  const pg=e.target.closest?.('[data-pg-act]');
+  if(pg){
+   const act=pg.dataset.pgAct;
+   if(act==='back'){pgSub=null;sheet.innerHTML=menuSheetHtml();return}
+   if(['cashback','profile','security','connected','language','notifications','customtheme'].includes(act)){pgSub=act;sheet.innerHTML=menuSheetHtml();sheet.scrollTop=0;return}
+   closeSheet();
+   if(act==='login')window.dispatchEvent(new Event('tw:open-login'));
+   else if(act==='logout'){document.dispatchEvent(new Event('tw:auth-logout'));toast('Keluar — kembali ke mode Tamu. Data lokalmu tetap aman.')}
+   else if(act==='positions')actionClick('paper');
+   else if(act==='platform'){navClick('menu');setTimeout(()=>document.querySelector('[data-mobile-menu-action="appSettings"]')?.click(),60)}
+   else if(act==='help'){navClick('menu');setTimeout(()=>document.querySelector('[data-mobile-menu-action="helpCenter"]')?.click(),60)}
+   return;
+  }
+  const rb=e.target.closest?.('[data-ruang]');
+  if(rb){
+   const [act,wsId,arg]=rb.dataset.ruang.split(':');
+   const rerender=()=>{sheet.innerHTML=ruangSheetHtml()};
+   const save=next=>{if(!next){toast('Tidak bisa dilakukan','error');return false}workspaceState=next;persistWorkspace();renderWorkspaceTabs();syncV5();return true};
+   if(act==='close'){closeSheet();return}
+   if(act==='back'){ruangAddId=null;rerender();return}
+   if(act==='new'){
+    const name=window.prompt('Nama ruang kerja baru:','Ruang Kerja '+(allWorkspaces(workspaceState).length+1));
+    if(name===null)return;
+    if(save(addCustomWorkspace(workspaceState,name))){ruangAddId=null;ruangEditId=null;ruangSort=false;applyWorkspace(workspaceState.tab,{announce:false});rerender();toast('Ruang kerja dibuat')}
+    return;
+   }
+   if(act==='rename'){
+    const cur=allWorkspaces(workspaceState).find(w=>w.id===wsId);
+    const name=window.prompt('Nama ruang kerja:',cur?.label||'');
+    if(name!==null&&save(renameWorkspace(workspaceState,wsId,name)))rerender();
+    return;
+   }
+   if(act==='dup'){if(save(duplicateWorkspace(workspaceState,wsId))){ruangSort=false;applyWorkspace(workspaceState.tab,{announce:false});rerender();toast('Ruang kerja diduplikat')}return}
+   if(act==='del'){
+    const cur=allWorkspaces(workspaceState).find(w=>w.id===wsId);
+    if(allWorkspaces(workspaceState).length<=1){toast('Ruang kerja terakhir tidak bisa dihapus','error');return}
+    if(!window.confirm('Hapus ruang kerja "'+(cur?.label||'')+'"?'))return;
+    if(save(deleteWorkspace(workspaceState,wsId))){ruangEditId=null;applyWorkspace(workspaceState.tab,{announce:false});rerender();toast('Ruang kerja dihapus')}
+    return;
+   }
+   if(act==='sort'){ruangSort=!ruangSort;rerender();return}
+   if(act==='wsup'||act==='wsdown'){if(save(moveWorkspace(workspaceState,wsId,act==='wsup'?-1:1)))rerender();return}
+   if(act==='switch'){ruangSort=false;ruangEditId=null;const f=workspaceState.focus?.[wsId]||workspaceWidgets(workspaceState,wsId)[0];closeSheet();openWorkspaceWidget(wsId,f);return}
+   if(act==='edit'){ruangEditId=ruangEditId===wsId?null:wsId;rerender();return}
+   if(act==='addmenu'){ruangAddId=wsId;rerender();return}
+   if(act==='add'){if(save(addWorkspaceWidget(workspaceState,wsId,arg))){ruangAddId=null;closeSheet();openWorkspaceWidget(wsId,arg)}return}
+   if(act==='delw'){if(save(removeWorkspaceWidget(workspaceState,wsId,arg)))rerender();return}
+   if(act==='up'||act==='down'){if(save(moveWorkspaceWidget(workspaceState,wsId,arg,act==='up'?-1:1)))rerender();return}
+   if(act==='open'){closeSheet();openWorkspaceWidget(wsId,arg);return}
+   return;
+  }
   const b=e.target.closest?.('[data-v5-act]');if(!b)return;
   const act=b.dataset.v5Act;closeSheet();
   if(act.startsWith('ws:')){navClick('chart');applyWorkspace(act.slice(3));syncV5();return}
@@ -1010,10 +1270,20 @@ function installChartingShellV5(){
    paper:()=>actionClick('paper'),replay:()=>clickId('replayBtn'),
    undo:()=>clickId('undoBtn'),redo:()=>clickId('redoBtn'),snapshot:()=>clickId('cameraBtn'),
    settings:()=>clickId('chartSettingsBtn'),
+   ai:()=>panel('copilot'),alert:()=>newAlertModal(),compare:()=>clickId('compareBtn'),
+   fullscreen:()=>actionClick('focus'),scanai:()=>panel('signal'),
+   display:()=>ui.chartSettingsModal('canvas'),
+   account:()=>window.__twAuth?.user?actionClick('paper'):window.dispatchEvent(new Event('tw:open-login')),
+   duplicate:()=>{const next=duplicateWorkspace(workspaceState,workspaceState.tab);if(next){workspaceState=next;persistWorkspace();renderWorkspaceTabs();applyWorkspace(workspaceState.tab,{announce:false});syncV5();toast('Ruang kerja diduplikat')}else toast('Tidak bisa menduplikat','error')},
+   share:()=>clickId('cameraBtn'),
+   resetview:()=>{chart.fit();toast('Tampilan diatur ulang')},
+   cleardraw:()=>{if(confirm('Hapus semua gambar pada chart ini?')){drawingLayer.clear();toast('Gambar dihapus')}},
+   clearind:()=>{if(!state.indicators.length)return toast('Tidak ada indikator aktif');if(confirm('Hapus semua indikator dari grafik?')){state.indicators=[];indicatorsChanged();toast('Indikator dihapus')}},
+   clearchart:()=>{if(confirm('Atur ulang grafik ke bawaan? Simbol, watchlist, alert, dan gambar tetap disimpan.')){state.type='candles';state.compareSeries=null;state.compareSymbol=null;applyChartType();chart.fit();persist();toast('Grafik diatur ulang ke bawaan')}},
   };
   acts[act]?.();
  });
- bar.querySelector('#v5LayoutBtn').onclick=()=>clickId('widgetCatalogBtn');
+ bar.querySelector('#v5LayoutBtn').onclick=()=>toggleSheet('workspace');
  bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('workspace');
  bar.querySelector('#v5PanelBtn').onclick=()=>navClick('watchlist');
  bar.querySelector('#v5MenuBtn').onclick=()=>toggleSheet('menu');

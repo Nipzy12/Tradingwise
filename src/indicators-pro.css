@@ -71,19 +71,30 @@
 .ind-list-toggle{display:inline-flex;align-items:center;gap:5px;min-height:22px;margin-top:4px;padding:1px 8px;border-radius:6px;background:color-mix(in srgb,var(--tw-raised,#1d2230) 82%,transparent);border:1px solid color-mix(in srgb,var(--tw-line,#2a3042) 80%,transparent);color:var(--tw-text,#d6dae3);font-size:11px;font-weight:600;line-height:1;cursor:pointer;pointer-events:auto}
 .ind-list-toggle:hover{filter:brightness(1.15)}
 .ind-list-chev{font-size:12px;line-height:1;color:var(--tw-muted,#9aa3b5)}
-.ind-list-body{display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-height:40vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;pointer-events:auto}
+.ind-list-body{display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-height:40vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;pointer-events:auto}
 .indicator-chips.ind-list-collapsed .ind-list-body{display:none}
 .ind-list-body .ind-row .ind-actions{display:inline-flex}
+/* Chip kecil rapat gaya Charting (user 28 Des 23:31: baris lama kegedean):
+   tinggi 28-32px, lebar mengikuti konten maks 70vw, aksi kecil area tap 32px. */
+.ind-list-body .ind-row.indicator-chip{box-sizing:border-box;width:fit-content;max-width:min(70vw,420px);min-height:28px;padding:0 4px 0 8px;gap:4px;font-size:13px;line-height:1.2;border-radius:6px;background:color-mix(in srgb,var(--tw-raised,#1d2230) 72%,transparent);border-color:color-mix(in srgb,var(--tw-line,#2a3042) 55%,transparent)}
+.ind-list-body .ind-name{max-width:240px}
+.ind-list-body .ind-values{font-size:12px}
+.ind-list-body .ind-act{width:26px;height:26px}
+.ind-list-body .ind-act svg{width:16px;height:16px}
 @media(max-width:760px){
- .ind-list-toggle{min-height:28px;padding:2px 10px;font-size:12px}
- .ind-list-body{max-height:38vh;max-width:78vw}
- .ind-list-body .ind-row.indicator-chip{min-height:40px}
- .ind-list-body .ind-act{width:32px;height:40px}
+ .ind-list-toggle{min-height:26px;padding:2px 9px;font-size:12px}
+ .ind-list-body{max-height:38vh;max-width:72vw}
+ .ind-list-body .ind-row.indicator-chip{min-height:32px;max-width:70vw}
+ .ind-list-body .ind-act{width:32px;height:30px}
+ .ind-list-body .ind-name{max-width:26vw;flex:0 1 auto}
+ .ind-list-body .ind-values{font-size:12px;max-width:20vw;overflow:hidden;text-overflow:ellipsis}
  body.charting-v5 .v5-ind-count{display:none!important}
 }
+@media(max-width:760px){.chart-header-overlay .indicator-chips{max-width:72vw}}
+/* Chip+pill ukuran screenshot Charting mobile: chip 30px font14, pill ∧n 28px. */
 @media(max-width:760px){
- .ind-list-body .ind-values{display:none}
- .ind-list-body .ind-name{max-width:none;flex:1 1 auto}
- .ind-list-body .ind-row.indicator-chip{width:min(78vw,320px)}
+ .ind-list-body .ind-row.indicator-chip{min-height:30px;font-size:14px;padding:0 6px 0 10px;border-radius:7px;gap:5px}
+ .ind-list-body .ind-values{font-size:13px}
+ .ind-list-body .ind-act{height:28px}
+ .ind-list-toggle{min-height:28px;padding:2px 10px;font-size:13px;border-radius:7px;margin-top:6px}
 }
-@media(max-width:760px){.chart-header-overlay .indicator-chips{max-width:min(82vw,330px)}}
