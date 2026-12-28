@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {normalizeWorkspaceState,allWorkspaces,addCustomWorkspace,workspaceLayout,indicatorCountLabel,visibleRangeLabel,clockLabels,MAX_CUSTOM_WORKSPACES} from '../src/workspace-model.js';
 
 test('workspace default grafik, watchlist kanan',()=>{
- assert.deepEqual(normalizeWorkspaceState(null),{tab:'grafik',watchlistSide:'right',custom:[]});
+ const d=normalizeWorkspaceState(null);assert.equal(d.tab,'grafik');assert.equal(d.watchlistSide,'right');assert.deepEqual(d.custom,[]);assert.deepEqual(d.widgets.grafik,['grafik']);
  assert.equal(normalizeWorkspaceState({tab:'ngawur'}).tab,'grafik');
  assert.equal(normalizeWorkspaceState({watchlistSide:'left'}).watchlistSide,'left');
  assert.equal(normalizeWorkspaceState({watchlistSide:'atas'}).watchlistSide,'right');
@@ -15,12 +15,12 @@ test('tab persisten valid + custom dibatasi',()=>{
  assert.deepEqual(s.custom,[{id:'custom-a',label:'Scalping'}]);
  assert.deepEqual(allWorkspaces(s).map(w=>w.id),['grafik','trading','strategi','custom-a']);
 });
-test('addCustomWorkspace: nama wajib, maks 3, langsung aktif',()=>{
+test('addCustomWorkspace: nama wajib, maks custom, langsung aktif',()=>{
  let s=normalizeWorkspaceState(null);
  assert.equal(addCustomWorkspace(s,'  '),null);
  for(let i=0;i<MAX_CUSTOM_WORKSPACES;i++){s=addCustomWorkspace(s,'Ruang '+i);assert.ok(s)}
- assert.equal(s.custom.length,3);
- assert.equal(s.tab,s.custom[2].id);
+ assert.equal(s.custom.length,MAX_CUSTOM_WORKSPACES);
+ assert.equal(s.tab,s.custom.at(-1).id);
  assert.equal(addCustomWorkspace(s,'Keempat'),null);
 });
 test('layout per tab: trading buka panel trade+buysell, strategi editor+signal, grafik tidak memaksa',()=>{
