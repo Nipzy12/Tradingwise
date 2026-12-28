@@ -13,12 +13,14 @@ function fakeRoot(){
 globalThis.CSS={escape:s=>String(s)};
 const rows=[1,2,3].map(i=>({instanceId:'i'+i,title:'EMA',label:'EMA '+(i*9),color:'#a78bfa',hidden:false,values:[{v:100+i,color:'#fff'}]}));
 
-test('daftar indikator aktif: header hitungan, baris mata/gear/hapus, buka-tutup tersimpan',()=>{
+test('daftar indikator aktif: pill ^ n di bawah daftar, baris mata/gear/hapus, buka-tutup tersimpan',()=>{
  const store=new Map();globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
  const root=fakeRoot();
  const ui=mountIndicatorUI({root,getState:()=>({customScripts:[],indicators:[]}),dispatch(){},openModal(){},closeModal(){},toast(){},prefs:()=>({favorites:{indicators:[]}}),toggleFavorite(){}});
  ui.renderLegend(rows);
- assert.match(root.innerHTML,/Indikator \(3\)/);
+ assert.doesNotMatch(root.innerHTML,/Indikator \(3\)/);
+ assert.match(root.innerHTML,/class="ind-list-toggle"[^>]*><span class="ind-list-chev" aria-hidden="true">∧<\/span><span>3<\/span>/);
+ assert.ok(root.innerHTML.indexOf('ind-list-body')<root.innerHTML.indexOf('ind-list-toggle'),'pill di bawah daftar');
  assert.equal((root.innerHTML.match(/data-ind-row=/g)||[]).length,3);
  for(const a of ['toggle','settings','remove'])assert.match(root.innerHTML,new RegExp('data-ind-action="'+a+'"'));
  assert.equal(root.classes.has('ind-list-collapsed'),false);
@@ -33,11 +35,10 @@ test('daftar indikator aktif: header hitungan, baris mata/gear/hapus, buka-tutup
  assert.equal(store.get('tradingwise-indikator-list-open'),'1');
 });
 
-test('daftar indikator kosong tetap menampilkan header Indikator (0)',()=>{
+test('daftar indikator kosong: tidak ada pill toggle',()=>{
  globalThis.localStorage={getItem:()=>'1',setItem(){}};
  const root=fakeRoot();
  const ui=mountIndicatorUI({root,getState:()=>({customScripts:[],indicators:[]}),dispatch(){},openModal(){},closeModal(){},toast(){},prefs:()=>({favorites:{indicators:[]}}),toggleFavorite(){}});
  ui.renderLegend([]);
- assert.match(root.innerHTML,/Indikator \(0\)/);
- assert.match(root.innerHTML,/Belum ada indikator aktif/);
+ assert.equal(root.innerHTML,'');
 });
