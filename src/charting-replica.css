@@ -702,3 +702,27 @@ body.charting-v4 .cell-overflow .overflow-text-btn{justify-content:flex-start}
  .pg-swatch{display:flex;gap:3px;width:40px;justify-content:center}
  .pg-swatch i{width:12px;height:26px;border-radius:3px;display:block}
 }
+@media (max-width:760px){
+ .ruang-add-card{background:#1e2431;border-radius:16px;overflow:hidden;margin-top:8px}
+ .ruang-add-card .ruang-add-item{min-height:64px;border-radius:0;background:none;padding:8px 16px;border-top:1px solid #262d3d;font-size:17px}
+ .ruang-add-card .ruang-add-item:first-child{border-top:0}
+ .ruang-add-card .ruang-w-icon{width:40px;height:40px;flex:0 0 40px;border-radius:50%;background:#141926;display:grid;place-items:center;font-size:17px}
+ .ruang-add-name{flex:1;display:flex;flex-direction:column;gap:2px}
+ .ruang-add-item:disabled{opacity:.55}
+ .catatan-widget textarea{width:100%;box-sizing:border-box;background:#12161f;color:#e6e9f0;border:1px solid #262d3d;border-radius:12px;padding:12px;font:inherit;font-size:15px;resize:vertical}
+ /* Bilah trading: Jual violet gelap | lingkaran nominal | Beli, membulat penuh */
+ body.charting-v5 .buysell-widget{display:none!important}
+ .v5-trade-bar{display:flex;align-items:stretch;gap:0;margin:6px 10px 2px;background:#3b2d63;border-radius:99px;overflow:hidden;min-height:64px;position:relative}
+ .v5-trade-bar.hidden{display:none}
+ .v5-trade-side{flex:1;border:0;background:#3b2d63;color:#e6e9f0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;padding:8px 54px}
+ .v5-trade-side.sell{align-items:flex-start;padding-left:22px;padding-right:54px}
+ .v5-trade-side.buy{align-items:flex-end;padding-right:22px;padding-left:54px}
+ .v5-trade-price{font-size:19px;font-weight:600;letter-spacing:.2px}
+ .v5-trade-label{font-size:13.5px;color:#c9b8ff}
+ .v5-trade-nominal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:4px solid #0d1117;background:#1d2230;color:#e6e9f0;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font-size:19px;font-weight:600}
+ .v5-trade-nominal small{font-size:11px;color:#9aa3b5;font-weight:500}
+ .nominal-stepper{display:flex;align-items:center;justify-content:space-between;margin:14px 0}
+ .nominal-stepper button{width:48px;height:48px;border-radius:50%;border:0;background:#232936;color:#e6e9f0;font-size:24px;cursor:pointer}
+ .nominal-stepper strong{font-size:22px;color:#e6e9f0}
+ .pg-ghost-btn{background:none;border:1px solid #262d3d}
+}

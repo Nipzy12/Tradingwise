@@ -959,10 +959,16 @@ function installChartingShellV5(){
  const bar=document.createElement('div');bar.className='v5-mobile-bar mobile-only';bar.id='v5MobileBar';
  bar.innerHTML='<button type="button" class="v5-layout-pill" id="v5LayoutBtn" title="Widget & layout" aria-label="Widget dan layout"><svg aria-hidden="true"><use href="#i-grid"/></svg><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
   +'<button type="button" class="v5-workspace-pill" id="v5WorkspaceBtn" aria-haspopup="menu"><span class="v5-ws-icon" id="v5WsIcon" aria-hidden="true">Au</span><span id="v5WsLabel">Grafik</span><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
-  +'<button type="button" class="v5-circle" id="v5PanelBtn" title="Watchlist" aria-label="Buka watchlist"><svg aria-hidden="true"><use href="#i-list"/></svg></button>'
+  +'<button type="button" class="v5-circle" id="v5PanelBtn" title="Bilah trading" aria-label="Tampilkan/sembunyikan bilah trading" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><line x1="4" y1="15" x2="20" y2="15"/></svg></button>'
   +'<button type="button" class="v5-circle v5-menu-btn" id="v5MenuBtn" title="Menu" aria-label="Menu utama" aria-haspopup="menu"><svg aria-hidden="true"><use href="#i-menu"/></svg><span class="v5-menu-dot" aria-hidden="true"></span></button>';
  const nav=bottom.querySelector('.mobile-nav');
  bottom.insertBefore(bar,nav||null);
+ // Bilah trading mobile gaya Charting: Jual | nominal USD | Beli di atas bar bawah.
+ const tradeBar=document.createElement('div');tradeBar.className='v5-trade-bar mobile-only hidden';tradeBar.id='v5TradeBar';
+ tradeBar.innerHTML='<button type="button" class="v5-trade-side sell" id="v5TradeSell"><span class="v5-trade-price" id="v5BidPrice">–</span><span class="v5-trade-label" id="v5SellLabel">Jual</span></button>'
+  +'<button type="button" class="v5-trade-nominal" id="v5TradeNominal" aria-label="Atur nominal USD"><span id="v5NominalVal">—</span><small>USD</small></button>'
+  +'<button type="button" class="v5-trade-side buy" id="v5TradeBuy"><span class="v5-trade-price" id="v5AskPrice">–</span><span class="v5-trade-label" id="v5BuyLabel">Beli</span></button>';
+ bottom.insertBefore(tradeBar,bar);
  // Sheet menu (workspace / hamburger / overflow) gaya Charting.
  const backdrop=document.createElement('div');backdrop.className='v5-sheet-backdrop mobile-only hidden';backdrop.id='v5SheetBackdrop';
  const sheet=document.createElement('div');sheet.className='v5-sheet mobile-only hidden';sheet.id='v5Sheet';sheet.setAttribute('role','menu');
@@ -973,7 +979,10 @@ function installChartingShellV5(){
  const item=(act,label,sub='')=>'<button type="button" class="v5-sheet-item" data-v5-act="'+act+'"><span>'+esc(label)+'</span>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</button>';
 
  let ruangEditId=null,ruangAddId=null,ruangSort=false;
- const WIDGET_META={grafik:{icon:'▦',title:'Grafik'},watchlist:{icon:'≡',title:'Watchlist'},signal:{icon:'◎',title:'Signal'},alerts:{icon:'◔',title:'Alerts'},calendar:{icon:'▦',title:'Kalender Ekonomi'},news:{icon:'▤',title:'Berita Pasar'},copilot:{icon:'✦',title:'AI Copilot'},editor:{icon:'</>',title:'Script Editor'},tester:{icon:'∿',title:'Strategy Tester'},trade:{icon:'⇄',title:'Trading Simulasi'},hotlists:{icon:'♨',title:'Hotlists'},objects:{icon:'⧉',title:'Object Tree'}};
+ const WIDGET_META={grafik:{icon:'▦',title:'Grafik'},watchlist:{icon:'≡',title:'Watchlist'},signal:{icon:'◎',title:'Signal'},alerts:{icon:'◔',title:'Alerts'},calendar:{icon:'▦',title:'Kalender Ekonomi'},news:{icon:'▤',title:'Berita Pasar'},copilot:{icon:'✦',title:'AI Copilot'},editor:{icon:'</>',title:'IDE'},tester:{icon:'🤖',title:'Backtest'},trade:{icon:'⇄',title:'Trading Simulasi'},hotlists:{icon:'♨',title:'Hotlists'},objects:{icon:'⧉',title:'Object Tree'},keuangan:{icon:'◍',title:'Keuangan'},catatan:{icon:'▦',title:'Catatan'},screener:{icon:'▽',title:'Screener'},transaksi:{icon:'◷',title:'Transaksi'},feed:{icon:'▤',title:'Feed'},akun:{icon:'▭',title:'Akun'},order:{icon:'⇅',title:'Order'}};
+ // Urutan katalog persis screenshot Charting user; marketdepth jujur nonaktif.
+ const RUANG_CATALOG=['grafik','watchlist','editor','keuangan','catatan','screener','tester','marketdepth','transaksi','feed','akun','order'];
+ const RUANG_EXTRA=['signal','alerts','calendar','copilot','hotlists','objects','trade'];
  function openWorkspaceWidget(wsId,widget){
   const next=focusWorkspaceWidget(workspaceState,wsId,widget);
   if(next){workspaceState=next;persistWorkspace()}
@@ -982,8 +991,21 @@ function installChartingShellV5(){
   if(widget==='grafik'){$('bottomPanel')?.classList.add('collapsed')}
   else if(widget==='editor')setPanel('pine');
   else if(widget==='tester')setPanel('tester');
-  else if(widget==='trade')setPanel('trade');
+  else if(widget==='trade'||widget==='order')setPanel('trade');
+  else if(widget==='keuangan')symbolDetailModal();
+  else if(widget==='catatan')openCatatanWidget();
+  else if(widget==='screener')panel('hotlists');
+  else if(widget==='transaksi')actionClick('paper');
+  else if(widget==='feed')panel('news');
+  else if(widget==='akun'){if(window.__twAuth?.user)actionClick('paper');else window.dispatchEvent(new Event('tw:open-login'))}
   else panel(widget);
+ }
+ function openCatatanWidget(){
+  const key='tradingwise-catatan-v1';let all={};try{all=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+  const symId=state.symbol;
+  openModal('Catatan · '+ruangSymbolLabel(),'<div class="catatan-widget"><textarea id="catatanText" rows="8" placeholder="Tulis catatan untuk simbol ini…">'+esc(all[symId]||'')+'</textarea><p class="settings-note">Tersimpan lokal di perangkat ini, per simbol.</p><button type="button" class="pg-wide-btn" id="catatanSave">Simpan catatan</button></div>',root=>{
+   root.querySelector('#catatanSave').onclick=()=>{all[symId]=root.querySelector('#catatanText').value;try{localStorage.setItem(key,JSON.stringify(all))}catch{}toast('Catatan disimpan');closeModal()};
+  });
  }
  function ruangSymbolLabel(){
   const bare=String(state.symbol||'').split(':').pop().toUpperCase();
@@ -998,9 +1020,14 @@ function installChartingShellV5(){
   if(ruangAddId){
    const have=workspaceWidgets(workspaceState,ruangAddId);
    const ws=allWorkspaces(workspaceState).find(w=>w.id===ruangAddId);
-   return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Tambah widget</strong><span class="ruang-head-sub">'+esc(ws?.label||'')+'</span><button type="button" class="ruang-icon-btn" data-ruang="back" aria-label="Kembali">‹</button><button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
-    +'<div class="ruang-add-list">'+Object.entries(WIDGET_META).filter(([id])=>!have.includes(id)).map(([id,m])=>'<button type="button" class="ruang-add-item" data-ruang="add:'+ruangAddId+':'+id+'"><span class="ruang-w-icon" aria-hidden="true">'+esc(m.icon)+'</span><span>'+esc(m.title)+'</span><span class="ruang-plus" aria-hidden="true">+</span></button>').join('')
-    +'<div class="ruang-add-item disabled"><span class="ruang-w-icon" aria-hidden="true">⌗</span><span>Screener</span><small>Belum tersedia</small></div></div>';
+   const row=id=>{
+    if(id==='marketdepth')return '<div class="ruang-add-item disabled"><span class="ruang-w-icon" aria-hidden="true">▥</span><span class="ruang-add-name">Market Depth<small>Belum tersedia — tidak ada data DOM</small></span><span class="ruang-plus" aria-hidden="true">+</span></div>';
+    const m=WIDGET_META[id],has=have.includes(id);
+    return '<button type="button" class="ruang-add-item" data-ruang="add:'+ruangAddId+':'+id+'"'+(has?' disabled':'')+'><span class="ruang-w-icon" aria-hidden="true">'+esc(m.icon)+'</span><span class="ruang-add-name">'+esc(m.title)+'</span><span class="ruang-plus" aria-hidden="true">'+(has?'✓':'+')+'</span></button>';
+   };
+   return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Tambah widget</strong><span class="ruang-head-spacer"></span><button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
+    +'<div class="ruang-add-card">'+RUANG_CATALOG.map(row).join('')+'</div>'
+    +'<div class="tt-section">Widget Tradingwise</div><div class="ruang-add-card">'+RUANG_EXTRA.map(row).join('')+'</div>';
   }
   const all=allWorkspaces(workspaceState);
   const active=all.find(w=>w.id===workspaceState.tab)||all[0];
@@ -1285,7 +1312,36 @@ function installChartingShellV5(){
  });
  bar.querySelector('#v5LayoutBtn').onclick=()=>toggleSheet('workspace');
  bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('workspace');
- bar.querySelector('#v5PanelBtn').onclick=()=>navClick('watchlist');
+ bar.querySelector('#v5PanelBtn').onclick=()=>{setBuySellVisible(getTradingDisplayPrefs().controls!=='buysell');syncV5()};
+ // Nominal USD bilah trading (persist lokal); tap lingkaran tengah atur nominal.
+ let tradeNominal=Number(localStorage.getItem('tradingwise-trade-nominal'))||0;
+ const setNominal=v=>{tradeNominal=Math.max(0,Math.round(v));try{localStorage.setItem('tradingwise-trade-nominal',String(tradeNominal))}catch{}syncV5()};
+ $id('v5TradeNominal').onclick=()=>{
+  sheetKind='nominal';sheet.classList.add('ruang-sheet');
+  const presets=[10,50,100,500,1000];
+  sheet.innerHTML='<div class="ruang-handle" aria-hidden="true"></div><div class="tt-head"><strong>Nominal order</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
+   +'<div class="tt-card pg-note-card"><p class="pg-note">Nominal simulasi dalam USD untuk '+esc(ruangSymbolLabel())+'. Qty dihitung dari harga live.</p>'
+   +'<div class="nominal-stepper"><button type="button" data-nominal-step="-10" aria-label="Kurangi 10 USD">−</button><strong id="nominalNow">'+(tradeNominal?tradeNominal:'—')+' USD</strong><button type="button" data-nominal-step="10" aria-label="Tambah 10 USD">+</button></div>'
+   +'<div class="pg-chips">'+presets.map(v=>'<button type="button" class="pg-chip" data-nominal-preset="'+v+'">$'+v+'</button>').join('')+'</div></div>';
+  sheet.classList.remove('hidden');backdrop.classList.remove('hidden');
+  sheet.querySelectorAll('[data-nominal-step]').forEach(b=>b.onclick=()=>{setNominal(tradeNominal+Number(b.dataset.nominalStep));sheet.querySelector('#nominalNow').textContent=(tradeNominal?tradeNominal:'—')+' USD'});
+  sheet.querySelectorAll('[data-nominal-preset]').forEach(b=>b.onclick=()=>{setNominal(Number(b.dataset.nominalPreset));closeSheet()});
+ };
+ const confirmTrade=side=>{
+  const price=paperPrice(state.symbol);
+  if(!price)return toast('Harga live belum tersedia','error');
+  if(!tradeNominal)return toast('Atur nominal USD dulu di lingkaran tengah','error');
+  const qty=tradeNominal/price;
+  sheetKind='confirm';sheet.classList.add('ruang-sheet');
+  sheet.innerHTML='<div class="ruang-handle" aria-hidden="true"></div><div class="tt-head"><strong>Konfirmasi order simulasi</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
+   +'<div class="tt-card pg-note-card"><p class="pg-note">'+(side==='buy'?'Beli':'Jual')+' '+esc(ruangSymbolLabel())+'<br>Nominal: $'+tradeNominal+' USD<br>Qty: '+qty.toFixed(6)+' unit<br>Harga: '+esc(displayNum(price,state.symbol))+'<br>Simulasi — bukan uang sungguhan.</p>'
+   +'<button type="button" class="pg-wide-btn" id="v5ConfirmTrade">Konfirmasi '+(side==='buy'?'Beli':'Jual')+'</button>'
+   +'<button type="button" class="pg-wide-btn pg-ghost-btn" data-tt-close>Batal</button></div>';
+  sheet.classList.remove('hidden');backdrop.classList.remove('hidden');
+  sheet.querySelector('#v5ConfirmTrade').onclick=()=>{closeSheet();try{paperOpen({side,qty,leverage:1,confirmed:true});setPanel('trade')}catch(err){toast(err.message,'error')}};
+ };
+ $id('v5TradeSell').onclick=()=>confirmTrade('sell');
+ $id('v5TradeBuy').onclick=()=>confirmTrade('buy');
  bar.querySelector('#v5MenuBtn').onclick=()=>toggleSheet('menu');
  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
  function syncV5(){
@@ -1298,6 +1354,18 @@ function installChartingShellV5(){
   const label=$id('v5WsLabel');
   if(label)label.textContent=allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab)?.label||'Grafik';
   const icon=$id('v5WsIcon');if(icon)icon.textContent=meta.icon||'•';const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
+  const tb=$id('v5TradeBar'),bilah=getTradingDisplayPrefs().controls==='buysell';
+  if(tb){tb.classList.toggle('hidden',!bilah);
+   const last=paperPrice(state.symbol),half=last?Math.max(last*0.00005,0.005):0;
+   const base=ruangSymbolLabel().split('/')[0];
+   if($id('v5BidPrice'))$id('v5BidPrice').textContent=last?displayNum(last-half,state.symbol):'–';
+   if($id('v5AskPrice'))$id('v5AskPrice').textContent=last?displayNum(last+half,state.symbol):'–';
+   if($id('v5SellLabel'))$id('v5SellLabel').textContent='Jual '+base;
+   if($id('v5BuyLabel'))$id('v5BuyLabel').textContent='Beli '+base;
+   const nom=Number(localStorage.getItem('tradingwise-trade-nominal'))||0;
+   if($id('v5NominalVal'))$id('v5NominalVal').textContent=nom?String(nom):'—';
+  }
+  const pb=$id('v5PanelBtn');if(pb)pb.setAttribute('aria-pressed',String(bilah));
  }
  window.addEventListener('tw:ui-render',syncV5);
  window.addEventListener('tw:auth-changed',syncV5);
