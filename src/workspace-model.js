@@ -8,7 +8,7 @@ export const BUILTIN_WORKSPACES=[
  {id:'strategi',label:'Strategi'},
 ];
 export const MAX_CUSTOM_WORKSPACES=6;
-export const WIDGET_IDS=['grafik','watchlist','signal','alerts','calendar','news','copilot','editor','tester','trade','hotlists','objects'];
+export const WIDGET_IDS=['grafik','watchlist','signal','alerts','calendar','news','copilot','editor','tester','trade','hotlists','objects','keuangan','catatan','screener','transaksi','feed','akun','order'];
 const DEFAULT_WIDGETS={grafik:['grafik'],trading:['grafik','trade'],strategi:['grafik','editor','signal']};
 function cleanWidgets(list,fallback=['grafik']){
  const out=[];for(const id of Array.isArray(list)?list:fallback)if(WIDGET_IDS.includes(id)&&!out.includes(id))out.push(id);
