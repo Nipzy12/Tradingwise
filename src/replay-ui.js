@@ -418,7 +418,9 @@ export function mountReplay(d){
 
  // ---------- stats / history (Trading Panel tab) ----------
  function renderStats(){
-  if(!statsRoot.isConnected)return;const st=replayStats(acc);
+  if(!statsRoot.isConnected)return;
+  // Statistik replay hanya saat sesi Bar Replay aktif; panel Trading live tidak boleh dibuka dengan blok ini.
+  statsRoot.classList.toggle('hidden',!session);if(!session){statsRoot.innerHTML='';return}const st=replayStats(acc);
   const pf=st.profitFactor===Infinity?'∞':st.total?st.profitFactor.toFixed(2):'–';
   const rows=acc.history.slice(-50).reverse().map(h=>'<tr><td>'+esc(String(h.symbol).split(':').pop())+'</td><td class="'+(h.side==='buy'?'up':'down')+'">'+(h.side==='buy'?'BUY':'SELL')+'</td><td>'+h.lots+'</td><td>'+esc(fpFor(h.entry))+'</td><td>'+esc(fpFor(h.exit))+'</td><td>'+({tp:'TP',sl:'SL',manual:'Manual',exit:'Keluar',reselect:'Pilih ulang'}[h.reason]||esc(h.reason))+'</td><td class="'+(h.pnl>=0?'up':'down')+'">'+signed(h.pnl)+(h.approx?'*':'')+'</td><td>'+esc(fmtTime(h.closedAt))+'</td></tr>').join('');
   statsRoot.innerHTML='<div class="replay-stats-head"><b>Bar Replay · Riwayat & Statistik</b><span class="trade-note">Akun simulasi replay terpisah dari paper trade live.</span><div class="grow"></div>'+
