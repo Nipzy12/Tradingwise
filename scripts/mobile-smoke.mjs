@@ -53,7 +53,7 @@ try{
  await tap('#v5ChartTypeBtn');
  assert.equal(await page.locator('#modalBody [aria-checked=true]').getAttribute('data-chart-type'),'heikin','mobile choice applied');
  await tap('#modalBody [data-chart-type=candles]');await page.waitForTimeout(150);
- await tap('#v5PanelBtn');await visible('#watchlistView');assert.ok((await page.locator('#rightbar').boundingBox()).width>=390,'watchlist overlay penuh menutupi chart');
+ await tap('#v5PanelBtn');await visible('#v5TradeBar');assert.ok((await page.locator('#v5TradeSell').innerText()).includes('Jual'),'bilah trading Jual tampil');await tap('#v5PanelBtn');assert.equal(await page.locator('#v5TradeBar').isVisible(),false,'bilah trading sembunyi lagi');await page.evaluate(()=>document.querySelector('[data-mobile-nav="watchlist"]')?.click());await visible('#watchlistView');assert.ok((await page.locator('#rightbar').boundingBox()).width>=390,'watchlist overlay penuh menutupi chart');
  await tap('[data-watch-filter=FAVORITES]');assert.equal(await page.locator('#watchRows .watch-row:not(.mobile-filter-hidden)').count(),2);
  await snap('02-watchlist');await tap('[data-watch-filter=ALL]');
  await tap('#watchRows [data-symbol="BIQUOTE:XAUUSD"] .watch-symbol-name');await visible('#mobileChartToolbar');
