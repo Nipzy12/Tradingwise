@@ -214,12 +214,15 @@ export function resetAccount(account,balance=account.initial||PAPER_DEFAULT_BALA
  const fresh=createAccount(balance);Object.assign(account,fresh);return account;
 }
 
+// Qty ringkas untuk badge: maks 4 angka signifikan (0.0027854222 -> 0.002785).
+export function formatQty(qty){const n=Number(qty);if(!Number.isFinite(n))return String(qty);return String(Number(n.toPrecision(4)))}
+
 // Lines to draw on the chart for open positions of the current symbol.
 export function chartMarkers(account,symbol){
  const out=[];
  for(const p of account.positions){
   if(p.symbol!==symbol)continue;
-  const tag=(p.side==='buy'?'LONG ':'SHORT ')+p.qty;
+  const tag=(p.side==='buy'?'LONG ':'SHORT ')+formatQty(p.qty);
   out.push({price:p.entry,kind:'entry',title:'Sim '+tag});
   if(p.sl!==null)out.push({price:p.sl,kind:'sl',title:'SL'});
   if(p.tp!==null)out.push({price:p.tp,kind:'tp',title:'TP'});
@@ -235,7 +238,7 @@ export function styledChartMarkers(account,symbol,mark,prefs={},fmt=null){
  const out=[];
  for(const p of account.positions){
   if(p.symbol!==symbol)continue;
-  const tag=(p.side==='buy'?'LONG ':'SHORT ')+p.qty;
+  const tag=(p.side==='buy'?'LONG ':'SHORT ')+formatQty(p.qty);
   const pnl=p0.pnl&&fmt&&Number.isFinite(mark)?' '+fmt(p,mark,p0.pnlPosition):'';
   const bracket=price=>p0.pnl&&fmt?' '+fmt(p,price,p0.pnlBracket):'';
   const common={id:p.id,lineVisible:p0.extendLines,openedAt:p.openedAt,side:p.side,align:p0.align};

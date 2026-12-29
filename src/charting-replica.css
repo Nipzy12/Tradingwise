@@ -726,3 +726,8 @@ body.charting-v4 .cell-overflow .overflow-text-btn{justify-content:flex-start}
  .nominal-stepper strong{font-size:22px;color:#e6e9f0}
  .pg-ghost-btn{background:none;border:1px solid #262d3d}
 }
+
+/* Panel bawah terbuka selalu punya bar tab + tombol × (mobile & desktop) */
+body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{display:flex!important;height:40px;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--cr-border);background:var(--cr-panel)}
+.panel-close-x{font-size:20px;line-height:1;width:36px;height:36px;flex:0 0 36px}
+@media (max-width:760px){body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{padding:0 4px;gap:2px}body.charting-v3 .bottom-panel .panel-tabs .tab{padding:0 8px;font-size:12px;white-space:nowrap}body.charting-v3 .bottom-panel .panel-close-x{margin-left:auto}}
