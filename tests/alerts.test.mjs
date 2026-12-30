@@ -30,6 +30,15 @@ async function fixture({deliveryFetch=async()=>({ok:true}),webhookUrl='https://h
  await engine.start();return {engine,store,m,folder,close:async()=>{await engine.close();await rm(folder,{recursive:true,force:true})}};
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,30));
+// Poll instead of a fixed sleep: under parallel CI load the engine's async
+// candle handling can take longer than one tick, which made these tests flaky.
+async function waitFor(condition,label,timeoutMs=5000){
+ const deadline=Date.now()+timeoutMs;
+ while(!condition()){
+  if(Date.now()>deadline)throw Error(`Timed out waiting for ${label}`);
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+}
 
 test('Webhook URL validation enforces https and disallows embedded credentials',()=>{
  assert.throws(()=>validateWebhookURL('http://evil.example.com'),/HTTPS/);
@@ -47,12 +56,12 @@ test('SMC event emitted ONLY for final closed candle, with stable id and entry v
 test('Engine persists rule, emits on confirmed bar once, signs webhook and prevents duplicate delivery',async()=>{
  const requests=[];const f=await fixture({deliveryFetch:async(url,options)=>{requests.push({url,options});return {ok:true}}});
  try{
-  const rule=await f.engine.createRule(baseRule);await tick();
-  assert.equal(f.engine.active.size,1);assert.equal(f.store.data.rules[0].cursor,bars[index-1].time);
+  const rule=await f.engine.createRule(baseRule);
+  await waitFor(()=>f.engine.active.size===1&&f.store.data.rules[0].cursor===bars[index-1].time,'rule activation and cursor');
   f.m.emit({type:'candle',id:rule.symbol,interval:rule.interval,bar:{...bars[index],isOpen:true}});await tick();
   assert.equal(f.engine.listEvents().length,0,'do not fire until candle closes');
-  f.m.emit({type:'candle',id:rule.symbol,interval:rule.interval,bar:{...bars[index],isOpen:false}});await tick();
-  assert.equal(f.engine.listEvents().length,1);
+  f.m.emit({type:'candle',id:rule.symbol,interval:rule.interval,bar:{...bars[index],isOpen:false}});
+  await waitFor(()=>f.engine.listEvents().length===1,'event after candle close');
   await f.engine.flush();assert.equal(requests.length,1);
   const req=requests[0],sha=createHmac('sha256','sample-secret').update(req.options.body).digest('hex');
   assert.equal(req.options.headers['X-Lumavun-Signature-256'],'sha256='+sha);
@@ -66,8 +75,10 @@ test('Engine persists rule, emits on confirmed bar once, signs webhook and preve
 test('Webhook outbox retries failures then marks delivered, deletes rules cleanly',async()=>{
  let now=10000000,tries=0;const f=await fixture({clock:()=>now,deliveryFetch:async()=>{tries++;if(tries===1)return {ok:false,status:503};return {ok:true}}});
  try{
-  const rule=await f.engine.createRule(baseRule);await tick();f.m.emit({type:'candle',id:rule.symbol,interval:rule.interval,bar:{...bars[index],isOpen:false}});await tick();
-  assert.equal(f.store.data.outbox[0].status,'pending');assert.equal(f.store.data.outbox[0].attempts,1);
+  const rule=await f.engine.createRule(baseRule);
+  await waitFor(()=>f.engine.active.size===1&&f.store.data.rules[0].cursor===bars[index-1].time,'rule activation and cursor');
+  f.m.emit({type:'candle',id:rule.symbol,interval:rule.interval,bar:{...bars[index],isOpen:false}});
+  await waitFor(()=>f.store.data.outbox[0]?.status==='pending'&&f.store.data.outbox[0]?.attempts===1,'first failed delivery attempt');
   now+=100000;await f.engine.flush();assert.equal(f.store.data.outbox[0].status,'delivered');assert.equal(tries,2);
   await f.engine.deleteRule(rule.id);assert.equal(f.engine.active.size,0);assert.equal(f.engine.listRules().length,0);
  }finally{await f.close()}
