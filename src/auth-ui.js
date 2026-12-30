@@ -1,6 +1,6 @@
 // UI login gaya Charting: dialog "Masuk atau daftar" (Google/Email), tombol
 // Masuk / avatar di top bar, menu akun + Keluar. Guest tetap penuh tanpa login.
-import {createAuthClient} from './auth-client.js';
+import {createAuthClient,authRedirectUrl} from './auth-client.js';
 
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
@@ -53,8 +53,7 @@ export function mountAuth({toast=()=>{}}={}){
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();menu.classList.add('hidden')}});
  $('authSwitch').onclick=()=>setMode(mode==='masuk'?'daftar':'masuk');
  $('authGoogle').onclick=()=>{
-  const redirect=location.origin+location.pathname;
-  location.href=client.googleUrl(redirect);
+  location.href=client.googleUrl(authRedirectUrl(location));
  };
  $('authForm').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -67,7 +66,7 @@ export function mountAuth({toast=()=>{}}={}){
     await client.signIn(email,password);
     close();toast('Berhasil masuk sebagai '+email,'success');
    }else{
-    const {needsConfirmation}=await client.signUp(email,password);
+    const {needsConfirmation}=await client.signUp(email,password,authRedirectUrl(location));
     if(needsConfirmation)setOk('Akunmu hampir jadi! Kami kirim email konfirmasi ke '+email+' — klik link di email itu, lalu Masuk di sini.');
     else{close();toast('Akun berhasil dibuat. Selamat datang!','success')}
    }
@@ -79,9 +78,12 @@ export function mountAuth({toast=()=>{}}={}){
   const user=client.user;
   if(user){
    const label=user.name||user.email||'Akun';
-   btn.className='auth-btn auth-avatar';btn.textContent=(label.trim()[0]||'A').toUpperCase();
+   btn.className='auth-btn auth-avatar';
+   if(user.avatar){btn.innerHTML='<img class="auth-avatar-img" alt="" src="'+esc(user.avatar)+'">'}
+   else btn.textContent=(label.trim()[0]||'A').toUpperCase();
    btn.title=label;btn.setAttribute('aria-label','Akun '+label);
    menu.innerHTML='<div class="auth-menu-head"><strong>'+esc(label)+'</strong><small>'+esc(user.email)+'</small></div>'
+    +'<button type="button" data-auth-act="photo">Ganti foto profil</button>'
     +'<button type="button" data-auth-act="account">Akun saya</button>'
     +'<button type="button" data-auth-act="logout">Keluar</button>';
   }else{
@@ -104,6 +106,7 @@ export function mountAuth({toast=()=>{}}={}){
   menu.classList.add('hidden');
   if(act==='logout'){await client.signOut();toast('Keluar — kembali ke mode Guest. Data lokalmu tetap aman.')}
   if(act==='account')toast('Masuk sebagai '+(client.user?.email||''));
+  if(act==='photo')pickPhoto();
  });
  if(topRight){
   const trade=document.getElementById('tradeCtaBtn');
@@ -114,9 +117,25 @@ export function mountAuth({toast=()=>{}}={}){
   const btnM=document.createElement('button');btnM.type='button';btnM.id='authBtnMobile';
   btnM.onclick=()=>btn.click();
   mTop.insertBefore(btnM,mTop.querySelector('.mobile-trade'));
-  const syncM=()=>{btnM.className=btn.className;btnM.textContent=btn.textContent;btnM.title=btn.title};
+  const syncM=()=>{btnM.className=btn.className;btnM.innerHTML=btn.innerHTML;btnM.title=btn.title};
   client.onChange(syncM);window.addEventListener('tw:auth-changed',syncM);syncM();
  }
+ const fileInput=document.createElement('input');
+ fileInput.type='file';fileInput.accept='image/*';fileInput.className='hidden';fileInput.id='authPhotoInput';
+ document.body.appendChild(fileInput);
+ function pickPhoto(){fileInput.value='';fileInput.click()}
+ fileInput.addEventListener('change',async()=>{
+  const file=fileInput.files?.[0];if(!file)return;
+  try{
+   const bmp=await createImageBitmap(file);
+   const scale=Math.min(1,256/Math.max(bmp.width,bmp.height));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(bmp.width*scale));canvas.height=Math.max(1,Math.round(bmp.height*scale));
+   canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);
+   await client.updateAvatar(canvas.toDataURL('image/jpeg',0.82));
+   toast('Foto profil tersimpan di akunmu — login email yang sama di perangkat lain fotonya sama.','success');
+  }catch(err){toast(err.message||'Gagal menyimpan foto profil.','error')}
+ });
  client.onChange(render);
  document.addEventListener('tw:open-login',open);
  document.addEventListener('tw:auth-logout',async()=>{await client.signOut()});
