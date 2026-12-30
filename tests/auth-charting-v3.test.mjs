@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createAuthClient,parseCallbackHash,authErrorMessage,AUTH_SESSION_KEY} from '../src/auth-client.js';
+import {createAuthClient,parseCallbackHash,authErrorMessage,authRedirectUrl,AUTH_SESSION_KEY} from '../src/auth-client.js';
 
 const storage=()=>{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),map:m}};
 const jsonRes=(status,data)=>({ok:status<300,status,json:async()=>data});
@@ -67,4 +67,36 @@ test('v3 struktural: shell memindah kontrol ke sel, watchlist kiri, tanpa footer
  assert.match(css,/\.cell-toolbar\{height:40px/);
  const ui=readFileSync(new URL('../src/workspace-ui.js',import.meta.url),'utf8');
  assert.ok(ui.includes("['1m','5m','15m','1h','4h']"));
+});
+
+test('auth: redirect balik ke origin Tradingwise, bukan Site URL modalnol',async()=>{
+ assert.equal(authRedirectUrl({origin:'https://tradingwise.vercel.app',pathname:'/'}),'https://tradingwise.vercel.app/');
+ assert.equal(authRedirectUrl({origin:'https://tradingwise.vercel.app/',pathname:'/index.html'}),'https://tradingwise.vercel.app/index.html');
+ let seen=null;
+ const client=createAuthClient({url:'https://x.supabase.co',key:'anon',storage:storage(),fetchImpl:async(url)=>{
+  seen=url;return jsonRes(200,{id:'u3',identities:[{id:'i2'}]});
+ }});
+ await client.signUp('a@b.id','rahasia123','https://tradingwise.vercel.app/');
+ assert.equal(seen,'https://x.supabase.co/auth/v1/signup?redirect_to=https%3A%2F%2Ftradingwise.vercel.app%2F');
+ const ui=readFileSync(new URL('../src/auth-ui.js',import.meta.url),'utf8');
+ assert.ok(ui.includes('client.googleUrl(authRedirectUrl(location))'));
+ assert.ok(!ui.includes('modalnol'));
+});
+
+test('auth: avatar Google terbaca & foto tersimpan di user_metadata akun',async()=>{
+ const store=storage();let seen=null;
+ const client=createAuthClient({url:'https://x.supabase.co',key:'anon',storage:store,fetchImpl:async(url,opts)=>{
+  seen={url,opts};
+  if(url.includes('grant_type=password'))return jsonRes(200,{access_token:'at',refresh_token:'rt',expires_in:3600,
+   user:{id:'u1',email:'a@b.id',user_metadata:{full_name:'Dwi',avatar_url:'https://lh3.googleusercontent.com/foto'}}});
+  return jsonRes(200,{id:'u1',email:'a@b.id',user_metadata:{full_name:'Dwi',avatar_url:'data:image/jpeg;base64,baru'}});
+ }});
+ const session=await client.signIn('a@b.id','rahasia123');
+ assert.equal(session.user.avatar,'https://lh3.googleusercontent.com/foto');
+ const user=await client.updateAvatar('data:image/jpeg;base64,baru');
+ assert.equal(seen.url,'https://x.supabase.co/auth/v1/user');
+ assert.equal(seen.opts.method,'PUT');
+ assert.deepEqual(JSON.parse(seen.opts.body),{data:{avatar_url:'data:image/jpeg;base64,baru'}});
+ assert.equal(user.avatar,'data:image/jpeg;base64,baru');
+ assert.equal(JSON.parse(store.map.get(AUTH_SESSION_KEY)).user.avatar,'data:image/jpeg;base64,baru');
 });
