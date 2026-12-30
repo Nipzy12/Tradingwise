@@ -279,11 +279,12 @@ export class DrawingLayer{
     line(a,b,'',t==='ray'?'ray':t==='extended'?'extended':'segment');
     if(t==='arrow'){const ang=Math.atan2(b.y-a.y,b.x-a.x),size=11;group.push('<polygon points="'+xy(b)+' '+xy({x:b.x-size*Math.cos(ang-.5),y:b.y-size*Math.sin(ang-.5)})+' '+xy({x:b.x-size*Math.cos(ang+.5),y:b.y-size*Math.sin(ang+.5)})+'" fill="'+color+'"/>')}
     if(t==='ruler'){const q=rangeStats(d,this.chart.candles);rect(a.x,a.y,b.x,b.y);label(Math.min(a.x,b.x)+5,Math.min(a.y,b.y)-5,round(q.diff)+' ('+round(q.percent)+'%) · '+q.bars+' bars')}
+    else if(d.text)label(Math.max(2,Math.min(right-120,(a.x+b.x)/2+6)),(a.y+b.y)/2-6,d.text)
    }else if(['horizontal','horizontalRay','liquidity','crossline'].includes(t)){
     line({x:['horizontalRay','liquidity'].includes(t)?a.x:0,y:a.y},{x:right,y:a.y});
     if(t==='crossline')line({x:a.x,y:0},{x:a.x,y:bottom});
     if(t==='liquidity')label(Math.min(right-80,a.x+5),a.y-5,d.text||'Liquidity');
-    else label(Math.max(0,right-92),a.y-5,this.chart.formatPrice(d.a.price));
+    else{if(d.text)label(Math.max(2,Math.min(a.x+5,Math.max(2,right-190))),a.y-5,d.text);label(Math.max(0,right-92),a.y-5,this.chart.formatPrice(d.a.price))}
    }else if(t==='vertical'){line({x:a.x,y:0},{x:a.x,y:bottom})}
    else if(['rectangle','obZone','fvgZone'].includes(t)){
     rect(a.x,a.y,style.extend?right:b.x,b.y);if(t!=='rectangle'||d.text)label(Math.max(0,Math.min(a.x,b.x)+5),Math.min(a.y,b.y)+13,d.text||({obZone:'OB',fvgZone:'FVG'}[t]||''));
@@ -313,6 +314,7 @@ export class DrawingLayer{
    }else if(freehand(t)){
     const points=(d.points||[d.a,d.b]).map(p=>this.point(p)).filter(Boolean),coords=points.map(xy).join(' ');
     group.push('<polyline points="'+coords+'" fill="none" stroke="'+color+'" stroke-width="'+style.width+'" stroke-opacity="'+(t==='highlighter'?Math.max(.08,style.opacity):1)+'" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"/><polyline points="'+coords+'" fill="none" stroke="transparent" stroke-width="'+Math.max(style.width,16)+'" pointer-events="stroke"/>');
+    if(d.text&&points.length)label(Math.max(2,Math.min(right-120,points[0].x+5)),points[0].y-6,d.text);
    }else if(position(t)){
     renderPosition({d,a,b,c,right,bottom,style,group,showStats:!d.id||active||this.hover===d.id||normalizePositionStyle(d.pos).alwaysStats,chart:this.chart,symbol:this.chart.getSymbol?.(),n,enc,dash});
    }else if(t==='priceRange'||t==='dateRange'){

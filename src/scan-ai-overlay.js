@@ -68,7 +68,7 @@ export function scanGlyph(ev){
 
 export class ScanAiOverlay{
  // opts: {format(price), isVisible(), scaleWidth(), mode, currentPrice(),
- //        trendText(), onAccept(ev), onAcceptAll(list), onMode(mode), onAskAi(ev)}
+ //        trendText(), onAccept(ev), onAcceptAll(list), onMode(mode), onAskAi(ev), onClose()}
  constructor(chart,root,iconsRoot,barRoot,cardRoot,opts={}){
   this.chart=chart;this.root=root;this.iconsRoot=iconsRoot;this.barRoot=barRoot;this.cardRoot=cardRoot;this.opts=opts;
   this.data=null;this.queue=[];this.accepted=new Set();this.mode=opts.mode==='mendalam'?'mendalam':'normal';
@@ -98,6 +98,7 @@ export class ScanAiOverlay{
   barRoot?.addEventListener?.('click',e=>{
    const modeBtn=e.target.closest?.('[data-scan-mode]');
    if(modeBtn){if(modeBtn.dataset.scanMode!==this.mode)this.opts.onMode?.(modeBtn.dataset.scanMode);return}
+   if(e.target.closest?.('[data-scan-close]')){this.opts.onClose?.();return}
    if(e.target.closest?.('[data-scan-accept-all]'))this.opts.onAcceptAll?.(this.visible());
   });
   cardRoot?.addEventListener?.('click',e=>{
@@ -164,7 +165,8 @@ export class ScanAiOverlay{
    `<button type="button" data-scan-mode="mendalam" class="${this.mode==='mendalam'?'on':''}" aria-pressed="${this.mode==='mendalam'}">Mendalam</button>`+
    `<button type="button" data-scan-mode="normal" class="${this.mode==='normal'?'on':''}" aria-pressed="${this.mode==='normal'}">Normal</button></span>`+
    `<span class="scan-bar-count">Saran · ${count}</span>`+
-   `<button type="button" class="scan-bar-accept" data-scan-accept-all ${count?'':'disabled'}>Terima semua (${count})</button>`;
+   `<button type="button" class="scan-bar-accept" data-scan-accept-all ${count?'':'disabled'}>Terima semua (${count})</button>`+
+   `<button type="button" class="scan-bar-close" data-scan-close aria-label="Tutup Scan AI" title="Tutup Scan AI">×</button>`;
  }
  render(){
   const {root,iconsRoot,chart,data}=this;if(!root)return;
