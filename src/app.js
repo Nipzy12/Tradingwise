@@ -62,6 +62,7 @@ import {scopeIdForType,eventInScope,categoriesForScopes,isFibScope,isPatternScop
 import {AutoFiboOverlay} from './auto-fibo-overlay.js';
 import {detectPatterns,patternTrackPatch} from './auto-pattern.js';
 import {AutoPatternOverlay} from './auto-pattern-overlay.js';
+import {ScanAiOverlay,buildScanAiData} from './scan-ai-overlay.js';
 import {detectSnDZones} from './snd-zones.js';
 import {normalizeTf,tfSeconds,shortLabel,fullLabel,isSyntheticTf,isStreamTf,tfKind,parseTf} from './timeframes.js';
 import {effectiveChartType} from './chart-types.js';
@@ -199,6 +200,57 @@ const autoFiboTouch=createTouchAlert();
 const autoCrossAlerts={fan:createCrossAlert(),trendline:createCrossAlert(),channel:createCrossAlert()};
 const autoPatternOverlay=new AutoPatternOverlay(chart,$('autoPatternOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 let autoFiboKey='',autoPatternKey='',autoFiboHtf={key:'',data:null,note:'',at:0};
+// Scan AI (30 Des): saat master Signal aktif, overlay pola otomatis gaya Charting —
+// fibo A/B/C putus-putus violet + pola mesin Auto-Detect existing, ikon bisa ditekan.
+const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}},onSelect:ev=>showScanAiCard(ev)});
+let scanAiKey='';
+function showScanAiCard(ev){
+ const card=$('scanAiCard');if(!card)return;
+ if(!ev){card.classList.add('hidden');card.innerHTML='';return}
+ const zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
+ const dir=ev.direction==='bullish'?'Bullish ▲':ev.direction==='bearish'?'Bearish ▼':'Netral ◆';
+ const row=(k,v)=>v==null||v===''?'':'<span>'+k+'</span><b>'+esc(v)+'</b>';
+ card.innerHTML='<div class="scan-ai-card-head"><strong>'+esc(ev.label)+'</strong>'
+  +'<span class="scan-ai-dir '+esc(ev.direction||'neutral')+'">'+dir+'</span>'
+  +'<button type="button" class="scan-ai-card-x" data-scan-card-close aria-label="Tutup detail pola">×</button></div>'
+  +'<div class="scan-ai-card-rows">'
+  +row('Zona atas',zone?displayNum(zone.top,state.symbol):null)
+  +row('Zona bawah',zone?displayNum(zone.bottom,state.symbol):null)
+  +row('Neckline',Number.isFinite(ev.neckline)?displayNum(ev.neckline,state.symbol):null)
+  +row('Target',Number.isFinite(ev.target)?displayNum(ev.target,state.symbol):null)
+  +row('Kualitas',Number.isFinite(ev.quality)?'★ '+ev.quality+'%':null)
+  +row('Kategori',ev.category)
+  +'</div>';
+ card.classList.remove('hidden');
+ card.querySelector('[data-scan-card-close]').onclick=()=>scanAiOverlay.select(null);
+}
+function updateScanAi(force=false){
+ if(!signalMasterOn()||!signalOverlayAllowed()){scanAiOverlay.clear();scanAiKey='';showScanAiCard(null);return}
+ const candles=autoFiboCandles();
+ if(candles.length<10){scanAiOverlay.clear();showScanAiCard(null);return}
+ const last=candles.at(-1);
+ const key=[state.symbol,state.tf,last.time,candles.length,autoFiboSettings.sensitivity].join('|');
+ if(!force&&key===scanAiKey){scanAiOverlay.render();return}
+ scanAiKey=key;
+ // Jendela 160 candle terakhir agar A/B/C + pola dekat area terlihat (gaya Charting),
+ // indeks digeser kembali ke koordinat chart penuh.
+ const win=candles.slice(-160),off=candles.length-win.length;
+ const shiftPt=p=>p?{...p,index:p.index+off}:p;
+ const {pivots}=detectSwingPivots(win,{sensitivity:autoFiboSettings.sensitivity});
+ const events=detectPatterns(win,{sensitivity:autoFiboSettings.sensitivity,
+  settings:{direction:'all',closeLock:true,categories:{candlestick:true,classic:true,harmonic:true,liquidity:true,gap:true,compression:true,trendline:true,score:true}},history:2})
+  .map(ev=>({...ev,startIndex:ev.startIndex+off,endIndex:ev.endIndex+off,
+   points:(ev.points||[]).map(shiftPt),markers:(ev.markers||[]).map(shiftPt),
+   lines:(ev.lines||[]).map(l=>({from:shiftPt(l.from),to:shiftPt(l.to),dash:l.dash})),
+   zones:(ev.zones||[]).map(z=>({...z,fromIndex:z.fromIndex+off,toIndex:z.toIndex+off}))}));
+ scanAiOverlay.setData(buildScanAiData(candles,{pivots:pivots.map(shiftPt),events}));
+}
+// Tap di luar ikon/kartu menutup sorotan pola.
+$('chartStage')?.addEventListener('pointerdown',e=>{
+ if(!scanAiOverlay.selectedId)return;
+ if(e.target.closest?.('#scanAiIcons,#scanAiCard'))return;
+ scanAiOverlay.select(null);
+},true);
 let lastPatternEvents=[]; // Stage 3: confirmed pattern events on the active chart
 function autoFiboCandles(){
  let list=state.candles;
@@ -223,6 +275,7 @@ function activeAutoScopes(){
  return set;
 }
 function updateAutoPattern(force=false){
+ updateScanAi(force);
  const s=autoFiboSettings;
  const active=[...activeAutoScopes()].filter(isPatternScope);
  if(!signalOverlayAllowed()||!active.length){autoPatternOverlay.clear();autoPatternKey='';lastPatternEvents=[];return}
@@ -450,7 +503,8 @@ function signalMasterOn(){return signalSettings.master!==false}
 function setSignalMaster(on){
  signalSettings=normalizeSignalSettings({...signalSettings,master:!!on});saveSignalSettings();
  pinnedSignal=null;overlayUserChosen=false;lastSeedKey='';lastEngineBarTime=0;
- if(!on){seedRun++;signalOverlay.clear();return signalSettings}
+ if(!on){seedRun++;signalOverlay.clear();updateScanAi(true);return signalSettings}
+ updateScanAi(true);
  void seedSignalsNow({force:true});
  return signalSettings;
 }
@@ -524,8 +578,8 @@ const sourceMenu=mountSourceMenu({anchors:[$('legendExchange'),$('mobileMarketBa
 // Close live sockets when leaving the page; reopen if the page comes back from the back/forward cache.
 addEventListener('pagehide',()=>stopSocket());
 addEventListener('pageshow',e=>{if(e.persisted)loadMarket({fit:false})});
-chart.engine.onSize=()=>{drawingLayer.renderSoon();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();econBadges.render();replay?.render()};
-chart.engine.onVisible=range=>{drawingLayer.render();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
+chart.engine.onSize=()=>{drawingLayer.renderSoon();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();scanAiOverlay.render();econBadges.render();replay?.render()};
+chart.engine.onVisible=range=>{drawingLayer.render();paperOverlay?.render();csOverlay.render();smcOverlay.render();sessionOverlay.render();signalOverlay.render();autoFiboOverlay.render();autoPatternOverlay.render();scanAiOverlay.render();econBadges.render();replay?.render();historyPager.onRange(range??chart.visibleLogicalRange())};
 // Infinite historical scroll: older candles load when the chart is dragged near its left edge (Binance / Deriv).
 const historyPager=createHistoryPager({
  getCandles:()=>state.candles,getRange:()=>chart.visibleLogicalRange(),isPaused:()=>state.replay||state.loading||!chart.isLW,maxBars:MAX_HISTORY_BARS,
@@ -1083,7 +1137,9 @@ function installChartingShellV5(){
    +'<div class="tt-grid">'
    +grid('ai','i-sparkle','AI')+grid('alert','i-alarm','Alert')+grid('watchlist','i-bookmark','Watchlist')
    +'<button type="button" class="tt-grid-card" data-v5-act="compare"><span class="tt-vs" aria-hidden="true">VS</span><span>Bandingkan</span></button>'
-   +grid('fullscreen','i-max','Layar penuh')+grid('replay','i-rewind','Replay')+grid('scanai','i-signal','Scan AI')+grid('settings','i-settings','Pengaturan')
+   +grid('fullscreen','i-max','Layar penuh')+grid('replay','i-rewind','Replay')
+   +'<button type="button" class="tt-grid-card tt-scanai'+(signalMasterOn()?' on':'')+'" data-v5-act="scanai" aria-pressed="'+signalMasterOn()+'" aria-label="Scan AI"><svg aria-hidden="true"><use href="#i-signal"/></svg><span>Scan AI</span></button>'
+   +grid('settings','i-settings','Pengaturan')
    +'</div>'
    +'<div class="tt-section">DATA PASAR</div><div class="tt-card">'
    +row('i-grid','Heatmap','Tidak tersedia untuk simbol ini',tog('heatmap',false,true),'disabled')
@@ -1283,7 +1339,18 @@ function installChartingShellV5(){
    return;
   }
   const b=e.target.closest?.('[data-v5-act]');if(!b)return;
-  const act=b.dataset.v5Act;closeSheet();
+  const act=b.dataset.v5Act;
+  // Scan AI = toggle pemindaian Signal (master switch yang sama dengan panel Signal):
+  // aktif kartu lavender terang, nonaktif kembali gelap; sheet tetap terbuka agar
+  // perubahan warnanya terlihat, state tersimpan lewat saveSignalSettings.
+  if(act==='scanai'){
+   const on=!signalMasterOn();setSignalMaster(on);
+   b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
+   try{renderSignalDrawer()}catch{}
+   toast(on?'Scan AI aktif — sinyal dipindai di chart':'Scan AI nonaktif');
+   return;
+  }
+  closeSheet();
   if(act.startsWith('ws:')){navClick('chart');applyWorkspace(act.slice(3));syncV5();return}
   if(act==='ws-add'){document.querySelector('[data-workspace-add]')?.click();return}
   const panel=name=>{navClick('chart');setTimeout(()=>setRight(name),30)};
