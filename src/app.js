@@ -1259,7 +1259,7 @@ function installChartingShellV5(){
   const chip=(act,label)=>'<button type="button" class="pg-chip" data-v5-act="'+act+'">'+label+'</button>';
   return '<div class="ruang-handle" aria-hidden="true"></div>'
    +'<div class="tt-head"><strong>Pengaturan</strong><button type="button" class="ruang-icon-btn" data-tt-close aria-label="Tutup">×</button></div>'
-   +'<div class="tt-card pg-profile"><div class="pg-profile-top"><span class="pg-avatar" aria-hidden="true">'+esc((name.trim()[0]||'T').toUpperCase())+'</span>'
+   +'<div class="tt-card pg-profile"><div class="pg-profile-top"><span class="pg-avatar" aria-hidden="true">'+(user?.avatar?'<img class="pg-avatar-img" alt="" src="'+esc(user.avatar)+'">':esc((name.trim()[0]||'T').toUpperCase()))+'</span>'
    +'<span class="tt-row-text"><span class="pg-name">'+esc(name)+'</span><span class="tt-row-sub">'+esc(sub)+'</span></span>'
    +(user?'':'<button type="button" class="pg-pill-btn" data-pg-act="login">Masuk</button>')+'</div>'
    +'</div>'

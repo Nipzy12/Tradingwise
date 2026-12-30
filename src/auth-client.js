@@ -6,6 +6,18 @@ import {SUPABASE_URL,SUPABASE_ANON_KEY} from './auth-config.js';
 
 export const AUTH_SESSION_KEY='tradingwise-auth-session-v1';
 
+// Tujuan balik sesudah OAuth/email WAJIB origin Tradingwise saat ini.
+// Tanpa ini Supabase memakai Site URL proyek (modalnol) karena proyek
+// Auth-nya berbagi dengan Zero Capital. Domain ini juga harus ada di
+// Authentication > URL Configuration > Redirect URLs dashboard Supabase
+// (https://tradingwise.vercel.app/**), kalau tidak Supabase tetap
+// mengabaikan redirect_to dan jatuh ke Site URL.
+export function authRedirectUrl(loc=globalThis.location){
+ const origin=String(loc?.origin||'').replace(/\/+$/,'');
+ const path=String(loc?.pathname||'/');
+ return origin+(path.startsWith('/')?path:'/'+path);
+}
+
 export function authErrorMessage(error){
  const msg=String(error?.msg||error?.message||error?.error_description||error||'').toLowerCase();
  if(msg.includes('invalid login credentials'))return 'Email atau kata sandi salah. Cek lagi ya.';
@@ -51,24 +63,26 @@ export function createAuthClient({url=SUPABASE_URL,key=SUPABASE_ANON_KEY,fetchIm
   if(!res.ok)throw new Error(authErrorMessage(data||{message:'HTTP '+res.status}));
   return data;
  }
+ const userInfo=u=>({id:u.id,email:u.email||'',name:u.user_metadata?.full_name||u.user_metadata?.name||'',
+  avatar:u.user_metadata?.avatar_url||u.user_metadata?.picture||''});
  const normalize=data=>data?.access_token?{
   access_token:data.access_token,
   refresh_token:data.refresh_token||'',
   token_type:data.token_type||'bearer',
   expires_at:data.expires_at||Math.floor(Date.now()/1000)+(Number(data.expires_in)||3600),
-  user:data.user?{id:data.user.id,email:data.user.email||'',name:data.user.user_metadata?.full_name||data.user.user_metadata?.name||''}:null,
+  user:data.user?userInfo(data.user):null,
  }:null;
  return {
   get session(){return session},
   get user(){return session?.user||null},
   onChange(fn){listeners.add(fn);return()=>listeners.delete(fn)},
-  googleUrl(redirectTo){return url+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(redirectTo)},
+  googleUrl(redirectTo=authRedirectUrl()){return url+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(redirectTo)},
   async signIn(email,password){
    const data=await call('/token?grant_type=password',{body:{email,password}});
    return save(normalize(data));
   },
-  async signUp(email,password){
-   const data=await call('/signup',{body:{email,password}});
+  async signUp(email,password,redirectTo=authRedirectUrl()){
+   const data=await call('/signup?redirect_to='+encodeURIComponent(redirectTo),{body:{email,password}});
    const identities=data?.identities??data?.user?.identities;
    if(Array.isArray(identities)&&identities.length===0)throw new Error(authErrorMessage({message:'User already registered'}));
    const next=normalize(data);
@@ -88,7 +102,7 @@ export function createAuthClient({url=SUPABASE_URL,key=SUPABASE_ANON_KEY,fetchIm
    if(!session.user){
     try{
      const user=await call('/user',{method:'GET',token:session.access_token});
-     session={...session,user:{id:user.id,email:user.email||'',name:user.user_metadata?.full_name||user.user_metadata?.name||''}};
+     session={...session,user:userInfo(user)};
      save(session);
     }catch{return this.refresh()}
    }
@@ -97,6 +111,14 @@ export function createAuthClient({url=SUPABASE_URL,key=SUPABASE_ANON_KEY,fetchIm
   async adoptCallback(hash){
    const parsed=parseCallbackHash(hash);if(!parsed)return null;
    save(parsed);return this.ensureSession();
+  },
+  // Foto profil disimpan di user_metadata akun Supabase yang sama, jadi
+  // login email yang sama di web/mobile/APK menampilkan foto yang sama.
+  // Upload dikecilkan jadi data URL JPEG <=256px di auth-ui sebelum ke sini.
+  async updateAvatar(avatar){
+   if(!session?.access_token)throw new Error('Masuk dulu untuk mengganti foto profil.');
+   const user=await call('/user',{method:'PUT',token:session.access_token,body:{data:{avatar_url:avatar}}});
+   session={...session,user:userInfo(user)};save(session);return session.user;
   },
   async signOut(){
    const token=session?.access_token;
