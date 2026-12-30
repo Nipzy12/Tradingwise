@@ -735,18 +735,9 @@ body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{display:flex!importan
 .panel-close-x{font-size:20px;line-height:1;width:36px;height:36px;flex:0 0 36px}
 @media (max-width:760px){body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{padding:0 4px;gap:2px}body.charting-v3 .bottom-panel .panel-tabs .tab{padding:0 8px;font-size:12px;white-space:nowrap}body.charting-v3 .bottom-panel .panel-close-x{margin-left:auto}}
 
-/* Scan AI overlay pola (30 Des): fibo/garis putus-putus violet, ikon pola tekan, kartu detail */
+/* Scan AI overlay pola (30 Des): fibo/garis putus-putus violet, ikon pola tekan -> gambar zona oranye */
 #scanAiOverlay{position:absolute;inset:0;width:100%!important;height:100%!important;pointer-events:none;z-index:6;overflow:hidden}
 #chartStage.chart-nontime #scanAiOverlay,#chartStage.chart-nontime #scanAiIcons{display:none}
 #scanAiIcons{position:absolute;inset:0;pointer-events:none;z-index:7;overflow:hidden}
 .scan-ai-icon{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:8px;background:#1d2330e6;border:1px solid #a78bfa88;font-size:11px;line-height:1;display:grid;place-items:center;cursor:pointer;pointer-events:auto;padding:0;box-shadow:0 2px 8px #0008}
 .scan-ai-icon.on{background:#d8ccff;border-color:#d8ccff}
-.scan-ai-card{position:absolute;left:10px;right:10px;bottom:12px;z-index:9;background:#1d2330f2;border:1px solid #a78bfa66;border-radius:16px;padding:12px 14px;color:#e6e9f0;box-shadow:0 10px 30px #000a;max-width:420px}
-.scan-ai-card-head{display:flex;align-items:center;gap:8px}
-.scan-ai-card-head strong{font-size:15px;flex:1;min-width:0}
-.scan-ai-dir{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#2a3042;color:#c9b8ff}
-.scan-ai-dir.bullish{color:#26a69a}.scan-ai-dir.bearish{color:#f23645}
-.scan-ai-card-x{width:32px;height:32px;font-size:18px;color:#c9b8ff;flex:0 0 32px}
-.scan-ai-card-rows{margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:12.5px}
-.scan-ai-card-rows span{color:#8b93a7}
-.scan-ai-card-rows b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}

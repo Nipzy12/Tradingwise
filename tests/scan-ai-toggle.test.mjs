@@ -38,11 +38,37 @@ test('overlay pola Scan AI terhubung ke mesin existing dan ikon bisa ditekan',()
   assert.ok(app.includes('detectPatterns(win,{sensitivity:autoFiboSettings.sensitivity,'));
   assert.ok(app.includes('categories:{candlestick:true,classic:true,harmonic:true,liquidity:true,gap:true,compression:true,trendline:true,score:true}'));
   assert.match(app,/if\(!signalMasterOn\(\)\|\|!signalOverlayAllowed\(\)\)\{scanAiOverlay\.clear\(\)/);
-  assert.match(app,/onSelect:ev=>showScanAiCard\(ev\)/);
+  assert.ok(!app.includes('showScanAiCard'),'tidak ada kartu detail pola');
+  assert.ok(!app.includes('scanAiCard'));
   const overlay=readFileSync(new URL('../src/scan-ai-overlay.js',import.meta.url),'utf8');
   assert.match(overlay,/data-scan-fib/);
   assert.match(overlay,/data-scan-pattern/);
   assert.match(overlay,/stroke-dasharray="5 4"/);
   assert.match(css,/\.scan-ai-icon\{position:absolute;width:26px;height:26px/);
-  assert.match(css,/\.scan-ai-card\{position:absolute/);
+  assert.ok(!css.includes('.scan-ai-card'),'CSS kartu detail dihapus');
+});
+
+test('tap ikon pola memunculkan gambar zona oranye, bukan kartu detail',async()=>{
+  const {ScanAiOverlay,buildScanAiData}=await import('../src/scan-ai-overlay.js');
+  const candles=Array.from({length:60},(_,i)=>({time:i,open:100+i,high:101+i,low:99+i,close:100+i}));
+  const chart={candles,logicalToCoordinate:i=>i*6,priceToCoordinate:p=>600-(p-90)*3};
+  const root={dataset:{},parentElement:{clientWidth:390,clientHeight:600},setAttribute(){},innerHTML:''};
+  const icons={innerHTML:'',addEventListener(){}};
+  const ov=new ScanAiOverlay(chart,root,icons,{format:v=>v.toFixed(2),scaleWidth:()=>60});
+  const ev={kind:'double-bottom',label:'Double Bottom',direction:'bullish',startIndex:10,endIndex:40,
+    zone:{top:145,bottom:105},neckline:145,target:160,
+    points:[{index:10,price:105},{index:25,price:145},{index:40,price:106}],
+    lines:[{from:{index:10,price:105},to:{index:40,price:106}}],
+    markers:[{index:40,price:106}]};
+  ov.setData(buildScanAiData(candles,{pivots:[{index:5,price:95},{index:25,price:145},{index:45,price:110}],events:[ev]}));
+  assert.ok(!root.innerHTML.includes('data-scan-zone-orange'),'sebelum ditekan belum ada zona oranye');
+  ov.select(ov.data.events[0]);
+  assert.match(root.innerHTML,/data-scan-zone-orange="1"/);
+  assert.match(root.innerHTML,/Resistance 145\.00/);
+  assert.match(root.innerHTML,/Support 105\.00/);
+  assert.match(root.innerHTML,/Garis tren resistance/);
+  assert.match(root.innerHTML,/data-scan-fib-band/);
+  assert.match(root.innerHTML,/#f5a623/);
+  ov.select(null);
+  assert.ok(!root.innerHTML.includes('data-scan-zone-orange'),'tap lagi zona hilang');
 });
