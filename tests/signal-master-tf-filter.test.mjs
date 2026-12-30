@@ -112,7 +112,7 @@ test('event pane: master switch, pil tf, dan klik kartu Riwayat lewat facade',as
 test('app wiring: OFF jeda scan + bersihkan overlay/sematan, ON pindai ulang, kartu Riwayat menyematkan',()=>{
  const app=read('src/app.js');
  assert.match(app,/function setSignalMaster\(on\)/);
- assert.ok(app.includes('if(!on){seedRun++;signalOverlay.clear();updateScanAi(true);return signalSettings}'));
+ assert.ok(app.includes('if(!on){seedRun++;signalOverlay.clear();return signalSettings}')); // Scan AI terpisah dari master Signal (30 Des)
  assert.match(app,/void seedSignalsNow\(\{force:true\}\)/);
  assert.match(app,/async function runSignalEngineNow\(\)\{\n if\(!signalMasterOn\(\)\)return;/);
  assert.match(app,/if\(!signalMasterOn\(\)\)return \[\]; \/\/ master OFF/);
