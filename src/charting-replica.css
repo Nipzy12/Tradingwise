@@ -737,7 +737,32 @@ body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{display:flex!importan
 
 /* Scan AI overlay pola (30 Des): fibo/garis putus-putus violet, ikon pola tekan -> gambar zona oranye */
 #scanAiOverlay{position:absolute;inset:0;width:100%!important;height:100%!important;pointer-events:none;z-index:6;overflow:hidden}
-#chartStage.chart-nontime #scanAiOverlay,#chartStage.chart-nontime #scanAiIcons{display:none}
+#chartStage.chart-nontime #scanAiOverlay,#chartStage.chart-nontime #scanAiIcons,#chartStage.chart-nontime #scanAiBar,#chartStage.chart-nontime #scanAiCard{display:none}
 #scanAiIcons{position:absolute;inset:0;pointer-events:none;z-index:7;overflow:hidden}
-.scan-ai-icon{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:8px;background:#1d2330e6;border:1px solid #a78bfa88;font-size:11px;line-height:1;display:grid;place-items:center;cursor:pointer;pointer-events:auto;padding:0;box-shadow:0 2px 8px #0008}
-.scan-ai-icon.on{background:#d8ccff;border-color:#d8ccff}
+.scan-ai-icon{position:absolute;width:36px;height:25px;margin:-13px 0 0 -18px;border-radius:13px;background:#171c26f2;border:1px solid #ffffff38;display:grid;place-items:center;cursor:pointer;pointer-events:auto;padding:0;box-shadow:0 2px 8px #0009}
+.scan-ai-icon:hover{border-color:#d8ccff;background:#232a3b}
+.scan-ai-bar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:10px;background:#171c26f2;border:1px solid #ffffff26;border-radius:999px;padding:5px 8px 5px 12px;box-shadow:0 4px 16px #000a;white-space:nowrap}
+.scan-ai-bar.hidden{display:none}
+.scan-bar-spark{color:#d8ccff;font-size:14px}
+.scan-bar-seg{display:flex;background:#0d1117;border-radius:999px;padding:2px}
+.scan-bar-seg button{border:0;background:transparent;color:#9aa3b5;font:600 12px inherit;padding:4px 10px;border-radius:999px;cursor:pointer}
+.scan-bar-seg button.on{background:#2a3042;color:#e6e9f0}
+.scan-bar-count{color:#e6e9f0;font-size:12.5px;font-weight:600}
+.scan-bar-accept{border:0;background:#d8ccff;color:#171321;font:700 12.5px inherit;padding:6px 12px;border-radius:999px;cursor:pointer}
+.scan-bar-accept:disabled{opacity:.45;cursor:default}
+.scan-ai-card{position:absolute;z-index:9;width:244px;background:#1a1f2cf5;border:1px solid #ffffff2b;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px #000c;color:#e6e9f0}
+.scan-ai-card.hidden{display:none}
+.scan-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.scan-card-head strong{font-size:14px}
+.scan-card-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#2a3042;color:#c9d1e0}
+.scan-card-badge.bullish{background:#26a69a33;color:#4fd1c5}
+.scan-card-badge.bearish{background:#f2364533;color:#ff8a94}
+.scan-card-price{font-size:15px;font-weight:700;margin-top:6px}
+.scan-card-price .up{color:#26a69a}.scan-card-price .down{color:#f23645}
+.scan-card-reason{font-size:12.5px;line-height:1.45;color:#c9d1e0;margin:6px 0 0}
+.scan-card-trend{font-size:12px;color:#9aa3b5;margin-top:6px}
+.scan-card-actions{display:flex;gap:8px;margin-top:10px}
+.scan-card-actions button{flex:1;border:1px solid #ffffff2b;background:#232a3b;color:#e6e9f0;font:600 12.5px inherit;padding:8px 6px;border-radius:9px;cursor:pointer}
+.scan-card-actions button[data-scan-add]{background:#d8ccff;border-color:#d8ccff;color:#171321}
+body.charting-v4 .cell-toolbar .scan-ai-btn.on{background:#d8ccff;color:#171321}
+@media (max-width:760px){.scan-ai-bar{top:58px;gap:7px;padding:4px 6px 4px 10px}.scan-bar-seg button{padding:4px 8px}.scan-bar-count{font-size:12px}.scan-bar-accept{padding:6px 10px;font-size:12px}}

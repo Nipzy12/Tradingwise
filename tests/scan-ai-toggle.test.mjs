@@ -3,72 +3,100 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
 const css=readFileSync(new URL('../src/charting-replica.css',import.meta.url),'utf8');
-test('Scan AI titik tiga adalah toggle master Signal dengan kartu lavender saat aktif',()=>{
-  // State awal kartu dibaca dari master switch Signal yang sama (tersimpan).
-  assert.ok(app.includes("tt-scanai'+(signalMasterOn()?' on':'')"));
-  assert.ok(app.includes('aria-pressed="'+"'"+'+signalMasterOn()'));
-  // Tap membalik master (ON: pindai+overlay, OFF: overlay dibersihkan) tanpa menutup sheet.
-  assert.match(app,/if\(act==='scanai'\)\{\s*const on=!signalMasterOn\(\);setSignalMaster\(on\);/);
-  assert.match(app,/b\.classList\.toggle\('on',on\);b\.setAttribute\('aria-pressed',String\(on\)\)/);
-  assert.match(app,/toast\(on\?'Scan AI aktif/);
-  assert.match(app,/Scan AI nonaktif/);
-  // setSignalMaster menyimpan state dan membersihkan overlay saat OFF.
-  assert.match(app,/function setSignalMaster\(on\)\{\s*signalSettings=normalizeSignalSettings\(\{\.\.\.signalSettings,master:!!on\}\);saveSignalSettings\(\);/);
-  assert.ok(app.includes('signalOverlay.clear();updateScanAi(true);return signalSettings'));
-  // Kartu aktif lavender terang teks gelap persis screenshot Charting.
+const overlay=readFileSync(new URL('../src/scan-ai-overlay.js',import.meta.url),'utf8');
+
+test('Scan AI state terpisah dari master Signal',()=>{
+  assert.ok(app.includes("const SCAN_AI_KEY='tradingwise-scan-ai-v1'"));
+  assert.match(app,/if\(act==='scanai'\)\{\s*const on=!scanAiState\.on;setScanAi\(on\);/);
+  assert.ok(app.includes("tt-scanai'+(scanAiState.on?' on':'')"));
+  const seg=app.slice(app.indexOf('function setSignalMaster'),app.indexOf('function setSignalMaster')+400);
+  assert.ok(!seg.includes('updateScanAi'),'master Signal tidak menyentuh Scan AI');
+  assert.match(app,/if\(!scanAiState\.on\|\|!signalOverlayAllowed\(\)\)\{scanAiOverlay\.clear\(\)/);
   assert.match(css,/\.tt-grid-card\.on\{background:#d8ccff;color:#171321\}/);
-  assert.match(css,/\.tt-grid-card\.on svg\{stroke:#171321\}/);
 });
 
-import {buildScanAiData,SCAN_FIB_RATIOS} from '../src/scan-ai-overlay.js';
-test('buildScanAiData: fibo A/B/C rasio Charting + event pola dibatasi terbaru',()=>{
-  const candles=Array.from({length:50},(_,i)=>({time:i,open:100,high:101,low:99,close:100}));
-  const pivots=[{index:5,price:100},{index:20,price:120},{index:35,price:110}];
-  const events=Array.from({length:15},(_,i)=>({kind:'pin',label:'Pin Bar',direction:'bullish',startIndex:i,endIndex:i+2}));
-  const d=buildScanAiData(candles,{pivots,events});
+test('toolbar Saran Mendalam/Normal, hitungan, Terima semua',()=>{
+  assert.match(overlay,/data-scan-mode="mendalam"/);
+  assert.match(overlay,/data-scan-mode="normal"/);
+  assert.match(overlay,/Saran · \$\{count\}/);
+  assert.match(overlay,/Terima semua \(\$\{count\}\)/);
+  assert.match(css,/\.scan-ai-bar\{position:absolute/);
+  assert.match(css,/\.scan-ai-icon\{position:absolute;width:36px;height:25px;margin:-13px 0 0 -18px;border-radius:13px/);
+  assert.ok(app.includes("candles.slice(deep?-320:-160)"));
+  assert.ok(app.includes('history:deep?3:2'));
+});
+
+test('klik ikon = drawing solid permanen sistem drawing existing',()=>{
+  assert.match(app,/function acceptScanSuggestion\(ev/);
+  assert.ok(app.includes("addDraw('rectangle'"));
+  assert.ok(app.includes("'Resistance '+fmt(zone.top)"));
+  assert.ok(app.includes("'Support '+fmt(zone.bottom)"));
+  assert.ok(app.includes("'Garis tren resistance'"));
+  assert.ok(app.includes("addDraw('fibo'"));
+  assert.ok(app.includes("dash:'solid'"));
+  assert.ok(app.includes('scanAiOverlay.accept(ev.scanId)'));
+  assert.ok(!overlay.includes('data-scan-zone-orange'),'zona oranye sementara dihapus');
+  assert.ok(!app.includes('scanAiOverlay.select'));
+});
+
+const fakeEl=()=>({dataset:{},innerHTML:'',style:{},classList:{_s:new Set(['hidden']),
+  add(c){this._s.add(c)},remove(c){this._s.delete(c)},contains(c){return this._s.has(c)}},
+  parentElement:{clientWidth:390,clientHeight:700},setAttribute(){},addEventListener(){}});
+const candles=Array.from({length:80},(_,i)=>({time:i,open:100+i,high:101+i,low:99+i,close:100+i}));
+const chart={candles,logicalToCoordinate:i=>i*5,priceToCoordinate:p=>700-(p-90)*3};
+const mkEv=(i)=>({kind:'double-bottom',category:'classic',label:'Double Bottom',direction:'bullish',
+  startIndex:10+i,endIndex:40+i,zone:{top:145,bottom:105},neckline:145,target:160,
+  points:[{index:10+i,price:105},{index:25+i,price:145},{index:40+i,price:106}],
+  lines:[{from:{index:10+i,price:105},to:{index:40+i,price:106}}],markers:[{index:40+i,price:106}]});
+
+test('antrean saran: ikon diterima diganti berikutnya, total tetap',async()=>{
+  const {ScanAiOverlay,buildScanAiData,SCAN_FIB_RATIOS}=await import('../src/scan-ai-overlay.js');
   assert.deepEqual([...SCAN_FIB_RATIOS],[0,0.236,0.382,0.5,0.618,1]);
-  assert.equal(d.fib.levels[0].price,120); // rasio 0 di B
-  assert.equal(d.fib.levels.at(-1).price,100); // rasio 1 di A
-  assert.ok(Math.abs(d.fib.levels[4].price-(120-20*0.618))<1e-9);
-  assert.equal(d.events.length,10);
-  assert.ok(d.events.every(e=>e.scanId));
-  assert.equal(buildScanAiData(candles,{pivots:pivots.slice(0,2),events:[]}).fib,null);
-});
-test('overlay pola Scan AI terhubung ke mesin existing dan ikon bisa ditekan',()=>{
-  assert.ok(app.includes('detectPatterns(win,{sensitivity:autoFiboSettings.sensitivity,'));
-  assert.ok(app.includes('categories:{candlestick:true,classic:true,harmonic:true,liquidity:true,gap:true,compression:true,trendline:true,score:true}'));
-  assert.match(app,/if\(!signalMasterOn\(\)\|\|!signalOverlayAllowed\(\)\)\{scanAiOverlay\.clear\(\)/);
-  assert.ok(!app.includes('showScanAiCard'),'tidak ada kartu detail pola');
-  assert.ok(!app.includes('scanAiCard'));
-  const overlay=readFileSync(new URL('../src/scan-ai-overlay.js',import.meta.url),'utf8');
-  assert.match(overlay,/data-scan-fib/);
-  assert.match(overlay,/data-scan-pattern/);
-  assert.match(overlay,/stroke-dasharray="5 4"/);
-  assert.match(css,/\.scan-ai-icon\{position:absolute;width:26px;height:26px/);
-  assert.ok(!css.includes('.scan-ai-card'),'CSS kartu detail dihapus');
+  const root=fakeEl(),icons=fakeEl(),bar=fakeEl(),card=fakeEl();
+  const ov=new ScanAiOverlay(chart,root,icons,bar,card,{format:v=>v.toFixed(2),scaleWidth:()=>60,currentPrice:()=>150,trendText:()=>'Tren 5M: naik 1.20% (20 candle)'});
+  const events=Array.from({length:12},(_,i)=>mkEv(i));
+  ov.setData(buildScanAiData(candles,{pivots:[{index:5,price:95},{index:25,price:145},{index:45,price:110}],events}));
+  assert.match(bar.innerHTML,/Saran · 6/);
+  assert.match(bar.innerHTML,/Terima semua \(6\)/);
+  assert.equal(ov.visible().length,6);
+  assert.ok(ov.queue.length>6);
+  assert.match(root.innerHTML,/stroke-dasharray="5 4"/);
+  assert.match(icons.innerHTML,/data-scan-pattern/);
+  const first=ov.visible()[0];
+  ov.accept(first.scanId);
+  assert.equal(ov.visible().length,6,'total tetap, diganti saran berikutnya');
+  assert.ok(!ov.visible().some(e=>e.scanId===first.scanId));
+  assert.match(bar.innerHTML,/Saran · 6/);
+  ov.setMode('mendalam');
+  assert.equal(ov.visible().length,10);
+  assert.match(bar.innerHTML,/Saran · 10/);
+  const before=ov.queue.length;
+  const taken=ov.acceptAllVisible();
+  assert.equal(taken.length,10);
+  assert.equal(ov.queue.length,before-10);
+  ov.clear();
+  assert.equal(bar.innerHTML,'');
+  assert.ok(bar.classList.contains('hidden'));
+  assert.equal(icons.innerHTML,'');
 });
 
-test('tap ikon pola memunculkan gambar zona oranye, bukan kartu detail',async()=>{
+test('hover/long-press kartu penjelasan + Tambahkan ke grafik + Tanya AI',async()=>{
   const {ScanAiOverlay,buildScanAiData}=await import('../src/scan-ai-overlay.js');
-  const candles=Array.from({length:60},(_,i)=>({time:i,open:100+i,high:101+i,low:99+i,close:100+i}));
-  const chart={candles,logicalToCoordinate:i=>i*6,priceToCoordinate:p=>600-(p-90)*3};
-  const root={dataset:{},parentElement:{clientWidth:390,clientHeight:600},setAttribute(){},innerHTML:''};
-  const icons={innerHTML:'',addEventListener(){}};
-  const ov=new ScanAiOverlay(chart,root,icons,{format:v=>v.toFixed(2),scaleWidth:()=>60});
-  const ev={kind:'double-bottom',label:'Double Bottom',direction:'bullish',startIndex:10,endIndex:40,
-    zone:{top:145,bottom:105},neckline:145,target:160,
-    points:[{index:10,price:105},{index:25,price:145},{index:40,price:106}],
-    lines:[{from:{index:10,price:105},to:{index:40,price:106}}],
-    markers:[{index:40,price:106}]};
-  ov.setData(buildScanAiData(candles,{pivots:[{index:5,price:95},{index:25,price:145},{index:45,price:110}],events:[ev]}));
-  assert.ok(!root.innerHTML.includes('data-scan-zone-orange'),'sebelum ditekan belum ada zona oranye');
-  ov.select(ov.data.events[0]);
-  assert.match(root.innerHTML,/data-scan-zone-orange="1"/);
-  assert.match(root.innerHTML,/Resistance 145\.00/);
-  assert.match(root.innerHTML,/Support 105\.00/);
-  assert.match(root.innerHTML,/Garis tren resistance/);
-  assert.match(root.innerHTML,/data-scan-fib-band/);
-  assert.match(root.innerHTML,/#f5a623/);
-  ov.select(null);
-  assert.ok(!root.innerHTML.includes('data-scan-zone-orange'),'tap lagi zona hilang');
+  const root=fakeEl(),icons=fakeEl(),bar=fakeEl(),card=fakeEl();
+  const ov=new ScanAiOverlay(chart,root,icons,bar,card,{format:v=>v.toFixed(2),scaleWidth:()=>60,currentPrice:()=>150,trendText:()=>'Tren 5M: naik 1.20% (20 candle)'});
+  ov.setData(buildScanAiData(candles,{pivots:[],events:[mkEv(0)]}));
+  const ev=ov.visible()[0];
+  ov.showCard(ev,{style:{left:'200px',top:'300px'}});
+  assert.ok(!card.classList.contains('hidden'));
+  assert.match(card.innerHTML,/Double Bottom/);
+  assert.match(card.innerHTML,/Bullish/);
+  assert.match(card.innerHTML,/145\.00/);
+  assert.match(card.innerHTML,/-3\.33%/);
+  assert.match(card.innerHTML,/Tren 5M: naik/);
+  assert.match(card.innerHTML,/data-scan-add>Tambahkan ke grafik/);
+  assert.match(card.innerHTML,/data-scan-ask>Tanya AI/);
+  ov.hideCard();
+  assert.ok(card.classList.contains('hidden'));
+  assert.match(overlay,/longPressFired=true;this\.showCard\(ev,btn\)\},450\)/);
+  assert.match(overlay,/pointerover/);
 });

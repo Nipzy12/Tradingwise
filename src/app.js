@@ -200,37 +200,98 @@ const autoFiboTouch=createTouchAlert();
 const autoCrossAlerts={fan:createCrossAlert(),trendline:createCrossAlert(),channel:createCrossAlert()};
 const autoPatternOverlay=new AutoPatternOverlay(chart,$('autoPatternOverlay'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 let autoFiboKey='',autoPatternKey='',autoFiboHtf={key:'',data:null,note:'',at:0};
-// Scan AI (30 Des): saat master Signal aktif, overlay pola otomatis gaya Charting —
-// fibo A/B/C putus-putus violet + pola mesin Auto-Detect existing, ikon bisa ditekan.
-const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
-let scanAiKey='';
+// Scan AI (30 Des, koreksi observasi Charting): state TERPISAH dari master
+// Signal. Aktif = toolbar Saran + ikon saran pill; klik ikon menambahkan
+// drawing solid permanen, ikon diganti saran berikutnya; hover/long-press
+// kartu penjelasan. Matikan: toolbar+ikon hilang, drawing tetap.
+const SCAN_AI_KEY='tradingwise-scan-ai-v1';
+let scanAiState=(()=>{try{const v=JSON.parse(localStorage.getItem(SCAN_AI_KEY)||'{}');return{on:v.on===true,mode:v.mode==='mendalam'?'mendalam':'normal'}}catch{return{on:false,mode:'normal'}}})();
+function saveScanAiState(){try{localStorage.setItem(SCAN_AI_KEY,JSON.stringify(scanAiState))}catch{}}
+function scanAiTrendText(){
+ const cs=autoFiboCandles();if(cs.length<21)return'';
+ const a=cs.at(-21).close,b=cs.at(-1).close;if(!a)return'';
+ const pct=(b-a)/Math.abs(a)*100;
+ return 'Tren '+String(state.tf).toUpperCase()+': '+(pct>=0?'naik ':'turun ')+Math.abs(pct).toFixed(2)+'% (20 candle)';
+}
+const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),$('scanAiBar'),$('scanAiCard'),{
+ format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),
+ scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}},
+ mode:scanAiState.mode,
+ currentPrice:()=>state.candles.at(-1)?.close,
+ trendText:scanAiTrendText,
+ onAccept:ev=>acceptScanSuggestion(ev),
+ onAcceptAll:list=>{let n=0;for(const ev of [...list])if(acceptScanSuggestion(ev,{quiet:true}))n++;if(n)toast(n+' saran ditambahkan ke grafik','success')},
+ onMode:mode=>{scanAiState.mode=mode;saveScanAiState();scanAiOverlay.setMode(mode);scanAiKey='';updateScanAi(true)},
+ onAskAi:ev=>{
+  setRight('copilot');
+  const q='Jelaskan saran Scan AI "'+ev.label+'" ('+(ev.direction||'netral')+') pada '+state.symbol+' '+state.tf+
+   (Number.isFinite(ev.price)?', level '+displayNum(ev.price,state.symbol):'')+
+   (Number.isFinite(ev.target)?', target '+displayNum(ev.target,state.symbol):'')+
+   '. Apa alasan pola ini, risiko invalidasinya, dan level kunci yang harus diperhatikan?';
+  setTimeout(()=>{const input=$('aiInput');if(input){input.value=q;input.focus()}},60);
+ }});
+let scanAiKey='',scanAiCtx='';
+function setScanAi(on){
+ scanAiState.on=!!on;saveScanAiState();
+ document.querySelectorAll('.scan-ai-btn').forEach(b=>{b.classList.toggle('on',scanAiState.on);b.setAttribute('aria-pressed',String(scanAiState.on))});
+ scanAiKey='';updateScanAi(true);
+}
 function updateScanAi(force=false){
- if(!signalMasterOn()||!signalOverlayAllowed()){scanAiOverlay.clear();scanAiKey='';return}
+ if(!scanAiState.on||!signalOverlayAllowed()){scanAiOverlay.clear();scanAiKey='';return}
  const candles=autoFiboCandles();
  if(candles.length<10){scanAiOverlay.clear();return}
+ const ctx=state.symbol+'|'+state.tf;
+ if(ctx!==scanAiCtx){scanAiCtx=ctx;scanAiOverlay.resetAccepted()}
  const last=candles.at(-1);
- const key=[state.symbol,state.tf,last.time,candles.length,autoFiboSettings.sensitivity].join('|');
+ const key=[ctx,last.time,candles.length,autoFiboSettings.sensitivity,scanAiState.mode].join('|');
  if(!force&&key===scanAiKey){scanAiOverlay.render();return}
  scanAiKey=key;
- // Jendela 160 candle terakhir agar A/B/C + pola dekat area terlihat (gaya Charting),
- // indeks digeser kembali ke koordinat chart penuh.
- const win=candles.slice(-160),off=candles.length-win.length;
+ // Normal: jendela 160 candle. Mendalam: 320 candle + riwayat pola lebih
+ // dalam, sehingga saran lebih banyak/lebih jauh.
+ const deep=scanAiState.mode==='mendalam';
+ const win=candles.slice(deep?-320:-160),off=candles.length-win.length;
  const shiftPt=p=>p?{...p,index:p.index+off}:p;
  const {pivots}=detectSwingPivots(win,{sensitivity:autoFiboSettings.sensitivity});
  const events=detectPatterns(win,{sensitivity:autoFiboSettings.sensitivity,
-  settings:{direction:'all',closeLock:true,categories:{candlestick:true,classic:true,harmonic:true,liquidity:true,gap:true,compression:true,trendline:true,score:true}},history:2})
+  settings:{direction:'all',closeLock:true,categories:{candlestick:true,classic:true,harmonic:true,liquidity:true,gap:true,compression:true,trendline:true,score:true}},history:deep?3:2})
   .map(ev=>({...ev,startIndex:ev.startIndex+off,endIndex:ev.endIndex+off,
    points:(ev.points||[]).map(shiftPt),markers:(ev.markers||[]).map(shiftPt),
    lines:(ev.lines||[]).map(l=>({from:shiftPt(l.from),to:shiftPt(l.to),dash:l.dash})),
    zones:(ev.zones||[]).map(z=>({...z,fromIndex:z.fromIndex+off,toIndex:z.toIndex+off}))}));
- scanAiOverlay.setData(buildScanAiData(candles,{pivots:pivots.map(shiftPt),events}));
+ scanAiOverlay.setData(buildScanAiData(candles,{pivots:pivots.map(shiftPt),events,maxQueue:deep?40:30}));
 }
-// Tap di luar ikon menghilangkan gambar zona pola.
-$('chartStage')?.addEventListener('pointerdown',e=>{
- if(!scanAiOverlay.selectedId)return;
- if(e.target.closest?.('#scanAiIcons'))return;
- scanAiOverlay.select(null);
-},true);
+// Klik ikon saran = Tambahkan ke grafik: drawing SOLID permanen sistem
+// drawing existing (tersimpan per simbol, bisa dipilih/dihapus user).
+function acceptScanSuggestion(ev,{quiet=false}={}){
+ if(!ev||!drawingLayer.ready)return false;
+ const cs=state.candles,fmt=v=>displayNum(v,state.symbol);
+ const at=(i,price)=>drawAnchor(cs,Math.max(0,Math.min(cs.length+60,i)),price);
+ const style={color:'#f5a623',fill:'#f5a623',width:2,opacity:.13,dash:'solid'};
+ let added=0;
+ const addDraw=(type,pts,text='')=>{const item=drawingLayer.make(type,pts);item.style={...style};if(text)item.text=text.slice(0,60);if(drawingLayer.add(item))added++};
+ if(ev.kind==='fib'&&ev.fib){
+  addDraw('fibo',[at(ev.fib.a.index,ev.fib.a.price),at(ev.fib.b.index,ev.fib.b.price)],'Fibonacci A/B/C');
+ }else{
+  const zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
+  if(zone&&Number.isFinite(zone.top)&&Number.isFinite(zone.bottom)){
+   addDraw('rectangle',[at(ev.startIndex,zone.top),at(ev.endIndex+40,zone.bottom)],ev.label);
+   addDraw('horizontal',[at(ev.startIndex,zone.top)],'Resistance '+fmt(zone.top));
+   addDraw('horizontal',[at(ev.startIndex,zone.bottom)],'Support '+fmt(zone.bottom));
+  }
+  for(const l of ev.lines||[])
+   addDraw('trend',[at(l.from.index,l.from.price),at(l.to.index,l.to.price)],
+    l.to.price>l.from.price?'Garis tren resistance':'Garis tren support');
+  if(ev.points?.length>1)addDraw('polyline',ev.points.map(p=>at(p.index,p.price)),ev.label);
+  if(Number.isFinite(ev.neckline))addDraw('horizontal',[at(ev.startIndex,ev.neckline)],(ev.direction==='bearish'?'Support ':'Resistance ')+fmt(ev.neckline));
+  if(Number.isFinite(ev.target))addDraw('horizontal',[at(ev.startIndex,ev.target)],'Target '+fmt(ev.target));
+  if(!added&&Number.isFinite(ev.price))addDraw('horizontal',[at(ev.endIndex,ev.price)],ev.label+' '+fmt(ev.price));
+ }
+ if(!added)return false;
+ drawingLayer.select(null);
+ scanAiOverlay.accept(ev.scanId);
+ if(!quiet)toast('Ditambahkan ke grafik: '+ev.label,'success');
+ return true;
+}
 let lastPatternEvents=[]; // Stage 3: confirmed pattern events on the active chart
 function autoFiboCandles(){
  let list=state.candles;
@@ -483,8 +544,7 @@ function signalMasterOn(){return signalSettings.master!==false}
 function setSignalMaster(on){
  signalSettings=normalizeSignalSettings({...signalSettings,master:!!on});saveSignalSettings();
  pinnedSignal=null;overlayUserChosen=false;lastSeedKey='';lastEngineBarTime=0;
- if(!on){seedRun++;signalOverlay.clear();updateScanAi(true);return signalSettings}
- updateScanAi(true);
+ if(!on){seedRun++;signalOverlay.clear();return signalSettings}
  void seedSignalsNow({force:true});
  return signalSettings;
 }
@@ -891,9 +951,9 @@ function installChartingShellV4(){
  // layout, Scan AI, Replay, undo/redo, overflow. Simbol pindah ke legend.
  const bar=$id('cellToolbar'),overflow=$id('cellOverflow');
  if(bar){
-  const scan=document.createElement('button');scan.type='button';scan.id='scanAiBtn';scan.className='header-action scan-ai-btn';scan.title='Scan AI — AI Copilot';
+  const scan=document.createElement('button');scan.type='button';scan.id='scanAiBtn';scan.className='header-action scan-ai-btn';scan.title='Scan AI — saran pola di chart';
   scan.innerHTML='<svg aria-hidden="true"><use href="#i-sparkle"/></svg><span>Scan AI</span>';
-  scan.onclick=()=>setRight('copilot');
+  scan.classList.toggle('on',scanAiState.on);scan.setAttribute('aria-pressed',String(scanAiState.on));scan.onclick=()=>{setScanAi(!scanAiState.on);toast(scanAiState.on?'Scan AI aktif — saran pola di chart':'Scan AI nonaktif')};
   const replay=$id('replayBtn');if(replay)bar.insertBefore(scan,replay);else bar.appendChild(scan);
   const cmp=$id('compareBtn');if(cmp){cmp.classList.add('vs-btn');cmp.innerHTML='<span>VS</span>'}
   if(overflow)for(const id of ['alertBtn','cameraBtn','chartSettingsBtn','fullscreenBtn','watchlistSideBtn']){const el=$id(id);if(el)overflow.appendChild(el)}
@@ -1118,7 +1178,7 @@ function installChartingShellV5(){
    +grid('ai','i-sparkle','AI')+grid('alert','i-alarm','Alert')+grid('watchlist','i-bookmark','Watchlist')
    +'<button type="button" class="tt-grid-card" data-v5-act="compare"><span class="tt-vs" aria-hidden="true">VS</span><span>Bandingkan</span></button>'
    +grid('fullscreen','i-max','Layar penuh')+grid('replay','i-rewind','Replay')
-   +'<button type="button" class="tt-grid-card tt-scanai'+(signalMasterOn()?' on':'')+'" data-v5-act="scanai" aria-pressed="'+signalMasterOn()+'" aria-label="Scan AI"><svg aria-hidden="true"><use href="#i-signal"/></svg><span>Scan AI</span></button>'
+   +'<button type="button" class="tt-grid-card tt-scanai'+(scanAiState.on?' on':'')+'" data-v5-act="scanai" aria-pressed="'+scanAiState.on+'" aria-label="Scan AI"><svg aria-hidden="true"><use href="#i-signal"/></svg><span>Scan AI</span></button>'
    +grid('settings','i-settings','Pengaturan')
    +'</div>'
    +'<div class="tt-section">DATA PASAR</div><div class="tt-card">'
@@ -1320,14 +1380,13 @@ function installChartingShellV5(){
   }
   const b=e.target.closest?.('[data-v5-act]');if(!b)return;
   const act=b.dataset.v5Act;
-  // Scan AI = toggle pemindaian Signal (master switch yang sama dengan panel Signal):
-  // aktif kartu lavender terang, nonaktif kembali gelap; sheet tetap terbuka agar
-  // perubahan warnanya terlihat, state tersimpan lewat saveSignalSettings.
+  // Scan AI = toggle saran pola (state sendiri, terpisah dari master Signal):
+  // aktif kartu lavender + toolbar Saran di chart; sheet tetap terbuka agar
+  // perubahan warnanya terlihat.
   if(act==='scanai'){
-   const on=!signalMasterOn();setSignalMaster(on);
+   const on=!scanAiState.on;setScanAi(on);
    b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
-   try{renderSignalDrawer()}catch{}
-   toast(on?'Scan AI aktif — sinyal dipindai di chart':'Scan AI nonaktif');
+   toast(on?'Scan AI aktif — saran pola di chart':'Scan AI nonaktif');
    return;
   }
   closeSheet();
