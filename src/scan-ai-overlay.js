@@ -2,12 +2,13 @@
 // Data dari mesin Auto-Detect existing (swing pivots + detectPatterns) — modul ini
 // hanya menggambar: garis Fibonacci putus-putus violet (A/B/C), garis tren/channel/
 // neckline pola, zona pola, dan ikon penanda pola kecil yang bisa DITEKAN.
-// Ikon = tombol HTML di atas SVG; tap memilih pola (sorotan zona/garis + kartu detail
-// diurus app), tap ikon yang sama / × kartu melepas pilihan.
+// Ikon = tombol HTML di atas SVG; tap ikon memunculkan GAMBAR ZONA pola itu langsung
+// di chart gaya oranye (blok zona, Support/Resistance berlabel, garis tren berlabel,
+// pita fibo berwarna) — BUKAN kartu detail. Tap ikon sama/di luar: zona hilang.
 const esc=t=>String(t??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const ok=Number.isFinite;
 export const SCAN_FIB_RATIOS=Object.freeze([0,0.236,0.382,0.5,0.618,1]);
-const VIOLET='#a78bfa',LAV='#d8ccff';
+const VIOLET='#a78bfa',LAV='#d8ccff',ORANGE='#f5a623';
 const DIR_COLOR={bullish:'#26a69a',bearish:'#f23645',neutral:'#8b93a7'};
 
 // Bangun data Scan AI dari candle tertutup: fibo dari 3 pivot terakhir (A-B-C)
@@ -88,6 +89,20 @@ export class ScanAiOverlay{
     }
    }
   }
+  // --- Pita zona fibo berwarna (hijau/merah/cokelat) saat pola dipilih, gaya Charting
+  if(this.selectedId&&data.fib){
+   const {a,b,c,levels}=data.fib,fx0=px(a.index),fx1=px(c.index);
+   const bandColors=['#26a69a','#f23645','#8a6d1f','#26a69a','#f23645'];
+   if([fx0,fx1].every(ok)&&visible(fx0,fx1)){
+    for(let i=0;i<levels.length-1;i++){
+     const y0=py(levels[i].price),y1=py(levels[i+1].price);if(![y0,y1].every(ok))continue;
+     const bx=Math.max(0,Math.min(fx0,fx1)),bw=Math.max(1,Math.min(Math.max(fx0,fx1),plotW)-bx);
+     parts.push(`<rect data-scan-fib-band="${levels[i].ratio}" x="${cap(bx)}" y="${cap(Math.min(y0,y1))}" width="${cap(bw)}" height="${Math.max(1,Math.abs(y1-y0))}" fill="${bandColors[i%bandColors.length]}" fill-opacity=".16"/>`);
+     const pct=b.price?((levels[i].price-b.price)/Math.abs(b.price)*100):0;
+     parts.push(text(bx+4,Math.min(y0,y1)+13,ORANGE,(pct>0?'+':'')+pct.toFixed(2)+'%',9.5));
+    }
+   }
+  }
   // --- Pola: zona, garis (tren/channel/neckline), titik pola, ikon tekan
   let drawn=0;
   for(const ev of data.events||[]){
@@ -96,27 +111,52 @@ export class ScanAiOverlay{
    const xa=px(ev.startIndex),xb=px(ev.endIndex+8);
    if(![xa,xb].every(ok)||!visible(xa,xb))continue;
    drawn++;
-   const zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
+   let zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
+   // Zona terpilih = struktur pola penuh (titik pola + neckline), bukan hanya
+   // zona sempit candlestick — gaya gambar zona Charting.
+   if(sel&&(zone||ev.points?.length)){
+    const prices=[zone?.top,zone?.bottom,ev.neckline,...(ev.points||[]).map(pt=>pt.price)].filter(ok);
+    if(prices.length)zone={top:Math.max(...prices),bottom:Math.min(...prices)};
+   }
    if(zone&&ok(zone.top)&&ok(zone.bottom)){
     const zy0=py(zone.top),zy1=py(zone.bottom);
-    if([zy0,zy1].every(ok))parts.push(`<rect data-scan-zone="${esc(ev.scanId)}" x="${cap(Math.max(0,xa))}" y="${cap(Math.min(zy0,zy1))}" width="${Math.max(1,Math.min(xb,plotW)-Math.max(0,xa))}" height="${Math.max(1,Math.abs(zy1-zy0))}" fill="${color}" fill-opacity="${sel?.28:.1}" stroke="${color}" stroke-opacity="${sel?.95:.45}" stroke-width="${sel?1.6:1}" ${sel?'':'stroke-dasharray="5 4"'}/>`);
+    if([zy0,zy1].every(ok)){
+     if(sel){
+      // Gambar zona oranye memanjang ke kanan: blok transparan + garis
+      // Resistance (atas) / Support (bawah) berlabel harga, gaya Charting.
+      const zx=Math.max(0,xa);
+      parts.push(`<rect data-scan-zone="${esc(ev.scanId)}" data-scan-zone-orange="1" x="${cap(zx)}" y="${cap(Math.min(zy0,zy1))}" width="${Math.max(1,plotW-zx)}" height="${Math.max(1,Math.abs(zy1-zy0))}" fill="${ORANGE}" fill-opacity=".13"/>`);
+      parts.push(`<line data-scan-resistance="1" x1="${cap(zx)}" y1="${cap(zy0)}" x2="${cap(plotW)}" y2="${cap(zy0)}" stroke="${ORANGE}" stroke-width="2"/>`+text(plotW-4,zy0-5,ORANGE,'Resistance '+fmt(zone.top),10.5,'end'));
+      parts.push(`<line data-scan-support="1" x1="${cap(zx)}" y1="${cap(zy1)}" x2="${cap(plotW)}" y2="${cap(zy1)}" stroke="${ORANGE}" stroke-width="2"/>`+text(plotW-4,zy1-5,ORANGE,'Support '+fmt(zone.bottom),10.5,'end'));
+     }else{
+      parts.push(`<rect data-scan-zone="${esc(ev.scanId)}" x="${cap(Math.max(0,xa))}" y="${cap(Math.min(zy0,zy1))}" width="${Math.max(1,Math.min(xb,plotW)-Math.max(0,xa))}" height="${Math.max(1,Math.abs(zy1-zy0))}" fill="${color}" fill-opacity=".1" stroke="${color}" stroke-opacity=".45" stroke-width="1" stroke-dasharray="5 4"/>`);
+     }
+    }
    }
    if(ev.points?.length>1){
     const pts=ev.points.map(p=>[px(p.index),py(p.price)]).filter(([x,y])=>ok(x)&&ok(y));
-    if(pts.length>1)parts.push(`<polyline data-scan-points="${esc(ev.scanId)}" points="${pts.map(([x,y])=>cap(x)+','+cap(y)).join(' ')}" fill="none" stroke="${VIOLET}" stroke-opacity="${sel?1:.65}" stroke-width="${sel?1.8:1.2}" stroke-dasharray="6 4"/>`);
+    if(pts.length>1)parts.push(`<polyline data-scan-points="${esc(ev.scanId)}" points="${pts.map(([x,y])=>cap(x)+','+cap(y)).join(' ')}" fill="none" stroke="${sel?ORANGE:VIOLET}" stroke-opacity="${sel?1:.65}" stroke-width="${sel?2:1.2}" ${sel?'':'stroke-dasharray="6 4"'}/>`);
    }
    for(const l of ev.lines||[]){
     const x1=px(l.from.index),y1=py(l.from.price),x2=px(l.to.index),y2=py(l.to.price);
     if(![x1,y1,x2,y2].every(ok)||!visible(x1,x2))continue;
-    parts.push(`<line data-scan-line="${esc(ev.scanId)}" x1="${cap(x1)}" y1="${cap(y1)}" x2="${cap(x2)}" y2="${cap(y2)}" stroke="${VIOLET}" stroke-opacity="${sel?1:.7}" stroke-width="${sel?1.8:1.2}" stroke-dasharray="6 4"/>`);
+    if(sel){
+     const slope=x2!==x1?(y2-y1)/(x2-x1):0,ex=plotW,ey=y2+slope*(ex-x2);
+     const ang=Math.atan2(ey-y1,ex-x1)*180/Math.PI;
+     const rising=l.to.price>l.from.price;
+     parts.push(`<line data-scan-line="${esc(ev.scanId)}" data-scan-trendline="1" x1="${cap(x1)}" y1="${cap(y1)}" x2="${cap(ex)}" y2="${cap(ey)}" stroke="${ORANGE}" stroke-width="1.8"/>`);
+     parts.push(`<text data-scan-trendlabel="1" x="${cap((x1+Math.min(ex,x2+80))/2)}" y="${cap((y1+y2)/2-6)}" fill="${ORANGE}" font-size="10.5" font-weight="700" text-anchor="middle" transform="rotate(${ang.toFixed(1)} ${cap((x1+x2)/2)} ${cap((y1+y2)/2)})" paint-order="stroke" stroke="var(--tw-bg,#131722)" stroke-width="3">${rising?'Garis tren resistance':'Garis tren support'}</text>`);
+    }else{
+     parts.push(`<line data-scan-line="${esc(ev.scanId)}" x1="${cap(x1)}" y1="${cap(y1)}" x2="${cap(x2)}" y2="${cap(y2)}" stroke="${VIOLET}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="6 4"/>`);
+    }
    }
    if(sel&&ok(ev.neckline)){
     const y=py(ev.neckline);
-    if(ok(y))parts.push(`<line data-scan-neckline="1" x1="${cap(Math.max(0,xa))}" y1="${cap(y)}" x2="${cap(Math.min(xb,plotW))}" y2="${cap(y)}" stroke="${LAV}" stroke-width="1.4" stroke-dasharray="2 3"/>`+text(Math.max(0,xa)+4,y-4,LAV,'Neckline '+fmt(ev.neckline),9.5));
+    if(ok(y))parts.push(`<line data-scan-neckline="1" x1="${cap(Math.max(0,xa))}" y1="${cap(y)}" x2="${cap(plotW)}" y2="${cap(y)}" stroke="${ORANGE}" stroke-width="2"/>`+text(plotW-4,y-5,ORANGE,(ev.direction==='bearish'?'Support ':'Resistance ')+fmt(ev.neckline),10.5,'end'));
    }
    if(sel&&ok(ev.target)){
     const y=py(ev.target);
-    if(ok(y))parts.push(`<line data-scan-target="1" x1="${cap(Math.max(0,xa))}" y1="${cap(y)}" x2="${cap(Math.min(xb,plotW))}" y2="${cap(y)}" stroke="${color}" stroke-width="1.4" stroke-dasharray="6 4"/>`+text(Math.max(0,xa)+4,y-4,color,'Target '+fmt(ev.target),9.5));
+    if(ok(y))parts.push(`<line data-scan-target="1" x1="${cap(Math.max(0,xa))}" y1="${cap(y)}" x2="${cap(plotW)}" y2="${cap(y)}" stroke="${ORANGE}" stroke-width="1.6" stroke-dasharray="6 4"/>`+text(plotW-4,y-5,ORANGE,'Target '+fmt(ev.target),10.5,'end'));
    }
    // Ikon penanda di titik akhir pola (atau marker pertama), bisa ditekan.
    const anchor=ev.markers?.at(-1)||ev.points?.at(-1)||{index:ev.endIndex,price:zone?.top};

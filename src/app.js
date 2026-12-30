@@ -202,32 +202,12 @@ const autoPatternOverlay=new AutoPatternOverlay(chart,$('autoPatternOverlay'),{f
 let autoFiboKey='',autoPatternKey='',autoFiboHtf={key:'',data:null,note:'',at:0};
 // Scan AI (30 Des): saat master Signal aktif, overlay pola otomatis gaya Charting —
 // fibo A/B/C putus-putus violet + pola mesin Auto-Detect existing, ikon bisa ditekan.
-const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}},onSelect:ev=>showScanAiCard(ev)});
+const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),{format:v=>displayNum(v,state.symbol),isVisible:()=>signalOverlayAllowed(),scaleWidth:()=>{try{return chart.engine?.chart?.priceScale('right').width()||60}catch{return 60}}});
 let scanAiKey='';
-function showScanAiCard(ev){
- const card=$('scanAiCard');if(!card)return;
- if(!ev){card.classList.add('hidden');card.innerHTML='';return}
- const zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
- const dir=ev.direction==='bullish'?'Bullish ▲':ev.direction==='bearish'?'Bearish ▼':'Netral ◆';
- const row=(k,v)=>v==null||v===''?'':'<span>'+k+'</span><b>'+esc(v)+'</b>';
- card.innerHTML='<div class="scan-ai-card-head"><strong>'+esc(ev.label)+'</strong>'
-  +'<span class="scan-ai-dir '+esc(ev.direction||'neutral')+'">'+dir+'</span>'
-  +'<button type="button" class="scan-ai-card-x" data-scan-card-close aria-label="Tutup detail pola">×</button></div>'
-  +'<div class="scan-ai-card-rows">'
-  +row('Zona atas',zone?displayNum(zone.top,state.symbol):null)
-  +row('Zona bawah',zone?displayNum(zone.bottom,state.symbol):null)
-  +row('Neckline',Number.isFinite(ev.neckline)?displayNum(ev.neckline,state.symbol):null)
-  +row('Target',Number.isFinite(ev.target)?displayNum(ev.target,state.symbol):null)
-  +row('Kualitas',Number.isFinite(ev.quality)?'★ '+ev.quality+'%':null)
-  +row('Kategori',ev.category)
-  +'</div>';
- card.classList.remove('hidden');
- card.querySelector('[data-scan-card-close]').onclick=()=>scanAiOverlay.select(null);
-}
 function updateScanAi(force=false){
- if(!signalMasterOn()||!signalOverlayAllowed()){scanAiOverlay.clear();scanAiKey='';showScanAiCard(null);return}
+ if(!signalMasterOn()||!signalOverlayAllowed()){scanAiOverlay.clear();scanAiKey='';return}
  const candles=autoFiboCandles();
- if(candles.length<10){scanAiOverlay.clear();showScanAiCard(null);return}
+ if(candles.length<10){scanAiOverlay.clear();return}
  const last=candles.at(-1);
  const key=[state.symbol,state.tf,last.time,candles.length,autoFiboSettings.sensitivity].join('|');
  if(!force&&key===scanAiKey){scanAiOverlay.render();return}
@@ -245,10 +225,10 @@ function updateScanAi(force=false){
    zones:(ev.zones||[]).map(z=>({...z,fromIndex:z.fromIndex+off,toIndex:z.toIndex+off}))}));
  scanAiOverlay.setData(buildScanAiData(candles,{pivots:pivots.map(shiftPt),events}));
 }
-// Tap di luar ikon/kartu menutup sorotan pola.
+// Tap di luar ikon menghilangkan gambar zona pola.
 $('chartStage')?.addEventListener('pointerdown',e=>{
  if(!scanAiOverlay.selectedId)return;
- if(e.target.closest?.('#scanAiIcons,#scanAiCard'))return;
+ if(e.target.closest?.('#scanAiIcons'))return;
  scanAiOverlay.select(null);
 },true);
 let lastPatternEvents=[]; // Stage 3: confirmed pattern events on the active chart
