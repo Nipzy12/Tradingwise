@@ -750,6 +750,8 @@ body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{display:flex!importan
 .scan-bar-count{color:#e6e9f0;font-size:12.5px;font-weight:600}
 .scan-bar-accept{border:0;background:#d8ccff;color:#171321;font:700 12.5px inherit;padding:6px 12px;border-radius:999px;cursor:pointer}
 .scan-bar-accept:disabled{opacity:.45;cursor:default}
+.scan-bar-close{border:0;background:#2a3042;color:#e6e9f0;width:28px;height:28px;border-radius:999px;font-size:17px;line-height:1;cursor:pointer;display:grid;place-items:center;flex:0 0 auto}
+.scan-bar-close:hover{background:#343b52}
 .scan-ai-card{position:absolute;z-index:9;width:244px;background:#1a1f2cf5;border:1px solid #ffffff2b;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px #000c;color:#e6e9f0}
 .scan-ai-card.hidden{display:none}
 .scan-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -765,4 +767,4 @@ body.charting-v3 .bottom-panel:not(.collapsed) .panel-tabs{display:flex!importan
 .scan-card-actions button{flex:1;border:1px solid #ffffff2b;background:#232a3b;color:#e6e9f0;font:600 12.5px inherit;padding:8px 6px;border-radius:9px;cursor:pointer}
 .scan-card-actions button[data-scan-add]{background:#d8ccff;border-color:#d8ccff;color:#171321}
 body.charting-v4 .cell-toolbar .scan-ai-btn.on{background:#d8ccff;color:#171321}
-@media (max-width:760px){.scan-ai-bar{top:58px;gap:7px;padding:4px 6px 4px 10px}.scan-bar-seg button{padding:4px 8px}.scan-bar-count{font-size:12px}.scan-bar-accept{padding:6px 10px;font-size:12px}}
+@media (max-width:760px){.scan-ai-bar{top:58px;gap:5px;padding:4px 5px 4px 8px;max-width:calc(100vw - 12px)}.scan-bar-seg button{padding:4px 6px;font-size:11.5px}.scan-bar-count{font-size:11.5px}.scan-bar-accept{padding:6px 8px;font-size:11.5px}.scan-bar-close{width:26px;height:26px}}

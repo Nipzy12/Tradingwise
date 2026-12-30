@@ -222,6 +222,7 @@ const scanAiOverlay=new ScanAiOverlay(chart,$('scanAiOverlay'),$('scanAiIcons'),
  onAccept:ev=>acceptScanSuggestion(ev),
  onAcceptAll:list=>{let n=0;for(const ev of [...list])if(acceptScanSuggestion(ev,{quiet:true}))n++;if(n)toast(n+' saran ditambahkan ke grafik','success')},
  onMode:mode=>{scanAiState.mode=mode;saveScanAiState();scanAiOverlay.setMode(mode);scanAiKey='';updateScanAi(true)},
+ onClose:()=>{setScanAi(false);toast('Scan AI ditutup — drawing yang ditambahkan tetap')},
  onAskAi:ev=>{
   setRight('copilot');
   const q='Jelaskan saran Scan AI "'+ev.label+'" ('+(ev.direction||'netral')+') pada '+state.symbol+' '+state.tf+
@@ -268,9 +269,9 @@ function acceptScanSuggestion(ev,{quiet=false}={}){
  const at=(i,price)=>drawAnchor(cs,Math.max(0,Math.min(cs.length+60,i)),price);
  const style={color:'#f5a623',fill:'#f5a623',width:2,opacity:.13,dash:'solid'};
  let added=0;
- const addDraw=(type,pts,text='')=>{const item=drawingLayer.make(type,pts);item.style={...style};if(text)item.text=text.slice(0,60);if(drawingLayer.add(item))added++};
+ const addDraw=(type,pts,text='')=>{const item=drawingLayer.make(type,pts);item.style={...style};if(text)item.text=text.slice(0,60);if(type==='fibo')item.fib={...(item.fib||{}),showText:true,textPos:'top-left'};if(drawingLayer.add(item))added++};
  if(ev.kind==='fib'&&ev.fib){
-  addDraw('fibo',[at(ev.fib.a.index,ev.fib.a.price),at(ev.fib.b.index,ev.fib.b.price)],'Fibonacci A/B/C');
+  addDraw('fibo',[at(ev.fib.a.index,ev.fib.a.price),at(ev.fib.b.index,ev.fib.b.price)],'Fibonacci');
  }else{
   const zone=ev.zone||(ev.zones?.[0]?{top:ev.zones[0].top,bottom:ev.zones[0].bottom}:null);
   if(zone&&Number.isFinite(zone.top)&&Number.isFinite(zone.bottom)){
@@ -280,7 +281,7 @@ function acceptScanSuggestion(ev,{quiet=false}={}){
   }
   for(const l of ev.lines||[])
    addDraw('trend',[at(l.from.index,l.from.price),at(l.to.index,l.to.price)],
-    l.to.price>l.from.price?'Garis tren resistance':'Garis tren support');
+    l.to.price>l.from.price?'Trendline resistance':'Trendline support');
   if(ev.points?.length>1)addDraw('polyline',ev.points.map(p=>at(p.index,p.price)),ev.label);
   if(Number.isFinite(ev.neckline))addDraw('horizontal',[at(ev.startIndex,ev.neckline)],(ev.direction==='bearish'?'Support ':'Resistance ')+fmt(ev.neckline));
   if(Number.isFinite(ev.target))addDraw('horizontal',[at(ev.startIndex,ev.target)],'Target '+fmt(ev.target));

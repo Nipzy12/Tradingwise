@@ -31,7 +31,7 @@ test('klik ikon = drawing solid permanen sistem drawing existing',()=>{
   assert.ok(app.includes("addDraw('rectangle'"));
   assert.ok(app.includes("'Resistance '+fmt(zone.top)"));
   assert.ok(app.includes("'Support '+fmt(zone.bottom)"));
-  assert.ok(app.includes("'Garis tren resistance'"));
+  assert.ok(app.includes("'Trendline resistance'"));
   assert.ok(app.includes("addDraw('fibo'"));
   assert.ok(app.includes("dash:'solid'"));
   assert.ok(app.includes('scanAiOverlay.accept(ev.scanId)'));
@@ -99,4 +99,31 @@ test('hover/long-press kartu penjelasan + Tambahkan ke grafik + Tanya AI',async(
   assert.ok(card.classList.contains('hidden'));
   assert.match(overlay,/longPressFired=true;this\.showCard\(ev,btn\)\},450\)/);
   assert.match(overlay,/pointerover/);
+});
+
+test('tombol × toolbar Saran menutup Scan AI, drawing tetap',async()=>{
+  const {ScanAiOverlay,buildScanAiData}=await import('../src/scan-ai-overlay.js');
+  const root=fakeEl(),icons=fakeEl(),bar=fakeEl(),card=fakeEl();
+  let closed=0;const handlers={};
+  bar.addEventListener=(t,f)=>{handlers[t]=f};
+  const ov=new ScanAiOverlay(chart,root,icons,bar,card,{format:v=>v.toFixed(2),scaleWidth:()=>60,onClose:()=>{closed++;ov.clear()}});
+  ov.setData(buildScanAiData(candles,{pivots:[],events:[mkEv(0)]}));
+  assert.match(bar.innerHTML,/data-scan-close aria-label="Tutup Scan AI"/);
+  assert.ok(bar.innerHTML.indexOf('Terima semua')<bar.innerHTML.indexOf('data-scan-close'),'× sesudah Terima semua');
+  handlers.click({target:{closest:sel=>sel==='[data-scan-close]'?{}:null}});
+  assert.equal(closed,1);
+  assert.equal(bar.innerHTML,'');assert.ok(bar.classList.contains('hidden'));
+  assert.equal(icons.innerHTML,'');
+  assert.match(app,/onClose:\(\)=>\{setScanAi\(false\)/);
+  assert.match(css,/\.scan-bar-close\{/);
+});
+
+test('drawing hasil Scan AI berlabel teks jenisnya',()=>{
+  const drawings=readFileSync(new URL('../src/drawings.js',import.meta.url),'utf8');
+  assert.ok(app.includes("'Trendline resistance'")&&app.includes("'Trendline support'"));
+  assert.ok(app.includes("'Resistance '+fmt(zone.top)")&&app.includes("'Support '+fmt(zone.bottom)"));
+  assert.ok(app.includes("addDraw('fibo'")&&app.includes("showText:true"));
+  assert.match(drawings,/else if\(d\.text\)label\(Math\.max\(2,Math\.min\(right-120,\(a\.x\+b\.x\)\/2\+6\)\)/,'label trendline');
+  assert.match(drawings,/if\(d\.text\)label\(Math\.max\(2,Math\.min\(a\.x\+5/,'label support/resistance');
+  assert.match(drawings,/if\(d\.text&&points\.length\)label/,'label pola polyline');
 });
