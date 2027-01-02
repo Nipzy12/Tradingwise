@@ -480,7 +480,11 @@ body.charting-v4 .cell-overflow .overflow-text-btn{justify-content:flex-start}
  body.charting-v5 .v5-layout-pill svg{width:19px;height:19px}
  body.charting-v5 .v5-chev{width:13px!important;height:13px!important;color:#9aa3b5}
  body.charting-v5 .v5-workspace-pill{flex:1;min-width:0;height:48px;border-radius:999px;background:#1d2230;border:1px solid #262c3b;color:#eef1f8;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:16px;font-weight:600;cursor:pointer;padding:0 14px}
- body.charting-v5 .v5-ws-icon{width:30px;height:30px;border-radius:8px;background:#14101f;color:#f5c518;display:grid;place-items:center;font-size:12px;font-weight:800;flex:0 0 auto}
+ body.charting-v5 .v5-widget-tabs{flex:1;min-width:0;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+body.charting-v5 .v5-widget-tabs::-webkit-scrollbar{display:none}
+body.charting-v5 .v5-widget-tab{flex:0 0 auto;scroll-snap-align:start;height:44px;border-radius:999px;background:transparent;border:1px solid transparent;color:#6e7688;display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:600;cursor:pointer;padding:0 14px;white-space:nowrap}
+body.charting-v5 .v5-widget-tab.active{background:#232936;border-color:#2c3345;color:#eef1f8}
+body.charting-v5 .v5-ws-icon{width:30px;height:30px;border-radius:8px;background:#14101f;color:#f5c518;display:grid;place-items:center;font-size:12px;font-weight:800;flex:0 0 auto}
  body.charting-v5 .v5-menu-dot{position:absolute;top:7px;right:9px;width:7px;height:7px;border-radius:50%;background:var(--cr-accent)}
  body.charting-v5 .v5-sheet-backdrop{display:block;position:fixed;inset:0;z-index:92;background:#05070b99}
  body.charting-v5 .v5-sheet-backdrop.hidden{display:none}
