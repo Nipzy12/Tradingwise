@@ -84,9 +84,11 @@ export function duplicateWorkspace(state,id){
 export function deleteWorkspace(state,id){
  const cur=normalizeWorkspaceState(state);
  const visible=allWorkspaces(cur);
- // Ruang bawaan terkunci (ikon kunci di sheet): tidak bisa dihapus.
- if(visible.length<=1||!visible.some(w=>w.id===id)||isBuiltinWorkspace(id))return null;
- let next={...cur,custom:cur.custom.filter(w=>w.id!==id),order:cur.order.filter(x=>x!==id)};
+ // Ruang terakhir tidak bisa dihapus; bawaan dihapus = disembunyikan dari daftar.
+ if(visible.length<=1||!visible.some(w=>w.id===id))return null;
+ let next=isBuiltinWorkspace(id)
+  ?{...cur,hidden:[...cur.hidden,id],order:cur.order.filter(x=>x!==id)}
+  :{...cur,custom:cur.custom.filter(w=>w.id!==id),order:cur.order.filter(x=>x!==id)};
  if(next.tab===id)next={...next,tab:allWorkspaces(next)[0].id};
  return normalizeWorkspaceState(next);
 }

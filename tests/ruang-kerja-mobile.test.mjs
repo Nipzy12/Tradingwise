@@ -36,16 +36,20 @@ test('rename builtin+custom, duplikat menyalin widget',()=>{
  s=renameWorkspace(s,copy.id,'Scalping');
  assert.equal(allWorkspaces(s).at(-1).label,'Scalping');
 });
-test('hapus ruang: bawaan terkunci, custom bisa, tab pindah',()=>{
+test('hapus ruang: bawaan+custom bisa, tab pindah, terakhir terkunci',()=>{
  let s=normalizeWorkspaceState(null);
  assert.equal(isBuiltinWorkspace('grafik'),true);
- assert.equal(deleteWorkspace(s,'grafik'),null);
- assert.equal(deleteWorkspace(s,'strategi'),null);
+ const delBuiltin=deleteWorkspace(s,'grafik');
+ assert.deepEqual(allWorkspaces(delBuiltin).map(w=>w.id),['trading','strategi']);
+ assert.equal(delBuiltin.tab,'trading');
  s=addCustomWorkspace(s,'Ruang saya');
  const id=s.tab;
  s=deleteWorkspace(s,id);
  assert.deepEqual(allWorkspaces(s).map(w=>w.id),['grafik','trading','strategi']);
  assert.equal(s.tab,'grafik');
+ s=deleteWorkspace(s,'grafik');s=deleteWorkspace(s,'trading');
+ assert.deepEqual(allWorkspaces(s).map(w=>w.id),['strategi']);
+ assert.equal(deleteWorkspace(s,'strategi'),null);
 });
 test('urutkan ruang kerja lain tersimpan',()=>{
  let s=normalizeWorkspaceState(null);
@@ -77,4 +81,11 @@ test('wiring mobile: pill kiri membuka sheet ruang, struktur kartu',()=>{
  assert.ok(css.includes('max-height:60dvh'),'sheet kompak maks 60dvh');
  assert.ok(!app.includes('🔒'),'tanpa logo kunci di UI');
  assert.ok(!css.includes('ruang-lock'),'tanpa CSS kunci');
+});
+
+test('tombol hapus ruang selalu tampil di kartu aktif, nonaktif bila terakhir',()=>{
+ const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+ assert.match(app,/ruang-del-btn/);
+ assert.match(app,/Ruang kerja terakhir tidak bisa dihapus/);
+ assert.doesNotMatch(app,/active\.builtin\?'':.*data-ruang="del:/);
 });

@@ -1144,7 +1144,7 @@ function installChartingShellV5(){
    +'<div class="ruang-card-head"><span class="ruang-card-title">'+esc(active.label)+'</span>'
    +'<button type="button" class="ruang-icon-btn" data-ruang="rename:'+active.id+'" aria-label="Ubah nama '+esc(active.label)+'" title="Ubah nama">✎</button>'
    +'<button type="button" class="ruang-icon-btn" data-ruang="dup:'+active.id+'" aria-label="Duplikat '+esc(active.label)+'" title="Duplikat">⧉</button>'
-   +(active.builtin?'':'<button type="button" class="ruang-icon-btn" data-ruang="del:'+active.id+'" aria-label="Hapus '+esc(active.label)+'" title="Hapus">🗑</button>')
+   +'<button type="button" class="ruang-icon-btn ruang-del-btn" data-ruang="del:'+active.id+'" aria-label="Hapus '+esc(active.label)+'" title="'+(all.length<=1?'Ruang kerja terakhir tidak bisa dihapus':'Hapus')+'"'+(all.length<=1?' disabled':'')+'>🗑</button>'
    +'</div><div class="ruang-widgets">'+rows+'</div>'
    +'<div class="ruang-card-foot"><button type="button" class="ruang-add-widget" data-ruang="addmenu:'+active.id+'">+ Tambah widget</button>'
    +'<button type="button" class="ruang-edit" data-ruang="edit:'+active.id+'" aria-pressed="'+editing+'">'+(editing?'Selesai':'Ubah')+'</button></div></section>';
