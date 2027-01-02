@@ -772,3 +772,6 @@ body.charting-v4 .cell-toolbar .scan-ai-btn.on{background:#d8ccff;color:#171321}
 .auth-avatar-img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 .pg-avatar{overflow:hidden}
 .pg-avatar-img{width:100%;height:100%;object-fit:cover;display:block}
+/* Sheet Widget (pill tengah): Urutkan pill + baris Tambah widget */
+.ruang-head .ruang-sort-btn{min-height:36px;padding:0 16px;border-radius:999px;background:#232838;font-size:14px}
+.ruang-add-row .ruang-w-name{font-size:15px}
