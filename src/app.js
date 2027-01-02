@@ -1053,7 +1053,7 @@ function installChartingShellV5(){
  // Bar paling bawah: layout | workspace pill | panel + hamburger.
  const bar=document.createElement('div');bar.className='v5-mobile-bar mobile-only';bar.id='v5MobileBar';
  bar.innerHTML='<button type="button" class="v5-layout-pill" id="v5LayoutBtn" title="Widget & layout" aria-label="Widget dan layout"><svg aria-hidden="true"><use href="#i-grid"/></svg><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
-  +'<button type="button" class="v5-workspace-pill" id="v5WorkspaceBtn" aria-haspopup="menu"><span class="v5-ws-icon" id="v5WsIcon" aria-hidden="true">Au</span><span id="v5WsLabel">Grafik</span><svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>'
+  +'<div class="v5-widget-tabs" id="v5WidgetTabs" role="tablist" aria-label="Tab widget aktif"></div>'
   +'<button type="button" class="v5-circle" id="v5PanelBtn" title="Bilah trading" aria-label="Tampilkan/sembunyikan bilah trading" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><line x1="4" y1="15" x2="20" y2="15"/></svg></button>'
   +'<button type="button" class="v5-circle v5-menu-btn" id="v5MenuBtn" title="Menu" aria-label="Menu utama" aria-haspopup="menu"><svg aria-hidden="true"><use href="#i-menu"/></svg><span class="v5-menu-dot" aria-hidden="true"></span></button>';
  const nav=bottom.querySelector('.mobile-nav');
@@ -1443,7 +1443,6 @@ function installChartingShellV5(){
   acts[act]?.();
  });
  bar.querySelector('#v5LayoutBtn').onclick=()=>toggleSheet('workspace');
- bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('widget');
  bar.querySelector('#v5PanelBtn').onclick=()=>{setBuySellVisible(getTradingDisplayPrefs().controls!=='buysell');syncV5()};
  // Nominal USD bilah trading (persist lokal); tap lingkaran tengah atur nominal.
  let tradeNominal=Number(localStorage.getItem('tradingwise-trade-nominal'))||0;
@@ -1483,10 +1482,26 @@ function installChartingShellV5(){
   const count=$id('v5IndCount');
   if(count){const n=state.indicators?state.indicators.length:state.enabled.length;const hidden=$id('indicatorChips')?.classList.contains('ind-list-collapsed');count.textContent=(hidden?'∨ ':'∧ ')+n}
   document.querySelectorAll('#mobilePairWheel button').forEach(b=>{const t=b.textContent.trim();if(/^[A-Z]{6,7}$/.test(t))b.textContent=t.endsWith('USDT')?t.slice(0,-4)+'/USDT':t.slice(0,-3)+'/'+t.slice(-3)});
-  const label=$id('v5WsLabel');
   const focusedWidget=workspaceState.focus?.[workspaceState.tab]||workspaceWidgets(workspaceState,workspaceState.tab)[0]||'grafik';
-  if(label)label.textContent=WIDGET_META[focusedWidget]?.title||'Grafik';
-  const icon=$id('v5WsIcon');if(icon)icon.textContent=focusedWidget==='grafik'?(meta.icon||'•'):(WIDGET_META[focusedWidget]?.icon||'•');const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
+  const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
+  // Tab widget bawah gaya Charting: deretan tab widget aktif bisa digeser,
+  // tap pindah widget, tap tab aktif (chevron) membuka sheet Widget.
+  const tabsEl=$id('v5WidgetTabs');
+  if(tabsEl){
+   const widgets=workspaceWidgets(workspaceState,workspaceState.tab);
+   const sig=workspaceState.tab+'|'+widgets.join(',')+'|'+focusedWidget+'|'+(meta.icon||'');
+   if(tabsEl.dataset.sig!==sig){
+    tabsEl.dataset.sig=sig;
+    tabsEl.innerHTML=widgets.map(id=>{const m=WIDGET_META[id]||{icon:'•',title:id};const active=id===focusedWidget;
+     return '<button type="button" role="tab" aria-selected="'+active+'" class="v5-widget-tab'+(active?' active':'')+'" data-widget-tab="'+id+'"><span class="v5-ws-icon" aria-hidden="true">'+esc(id==='grafik'?(meta.icon||'•'):m.icon)+'</span><span>'+esc(m.title)+'</span>'+(active?'<svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg>':'')+'</button>'}).join('');
+    tabsEl.querySelectorAll('[data-widget-tab]').forEach(b=>b.onclick=()=>{
+     const id=b.dataset.widgetTab;
+     if(id===(workspaceState.focus?.[workspaceState.tab]||widgets[0]))toggleSheet('widget');
+     else openWorkspaceWidget(workspaceState.tab,id);
+    });
+    tabsEl.querySelector('.v5-widget-tab.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+   }
+  }
   const tb=$id('v5TradeBar'),bilah=getTradingDisplayPrefs().controls==='buysell';
   if(tb){tb.classList.toggle('hidden',!bilah);
    const last=paperPrice(state.symbol),half=last?Math.max(last*0.00005,0.005):0;
