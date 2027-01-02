@@ -1073,7 +1073,7 @@ function installChartingShellV5(){
  backdrop.onclick=closeSheet;
  const item=(act,label,sub='')=>'<button type="button" class="v5-sheet-item" data-v5-act="'+act+'"><span>'+esc(label)+'</span>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</button>';
 
- let ruangEditId=null,ruangAddId=null,ruangSort=false;
+ let ruangEditId=null,ruangAddId=null,ruangSort=false,widgetSort=false;
  const WIDGET_META={grafik:{icon:'▦',title:'Grafik'},watchlist:{icon:'≡',title:'Watchlist'},signal:{icon:'◎',title:'Signal'},alerts:{icon:'◔',title:'Alerts'},calendar:{icon:'▦',title:'Kalender Ekonomi'},news:{icon:'▤',title:'Berita Pasar'},copilot:{icon:'✦',title:'AI Copilot'},editor:{icon:'</>',title:'IDE'},tester:{icon:'🤖',title:'Backtest'},trade:{icon:'⇄',title:'Trading Simulasi'},hotlists:{icon:'♨',title:'Hotlists'},objects:{icon:'⧉',title:'Object Tree'},keuangan:{icon:'◍',title:'Keuangan'},catatan:{icon:'▦',title:'Catatan'},screener:{icon:'▽',title:'Screener'},transaksi:{icon:'◷',title:'Transaksi'},feed:{icon:'▤',title:'Feed'},akun:{icon:'▭',title:'Akun'},order:{icon:'⇅',title:'Order'}};
  // Urutan katalog persis screenshot Charting user; marketdepth jujur nonaktif.
  const RUANG_CATALOG=['grafik','watchlist','editor','keuangan','catatan','screener','tester','marketdepth','transaksi','feed','akun','order'];
@@ -1165,6 +1165,27 @@ function installChartingShellV5(){
    :'<button type="button" class="ruang-new" data-ruang="new"><span class="ruang-new-plus" aria-hidden="true">+</span>Ruang kerja baru</button>';
   return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Ruang kerja</strong><span class="ruang-head-spacer"></span><button type="button" class="ruang-icon-btn ruang-head-add" data-ruang="new" aria-label="Ruang kerja baru">+</button><button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
    +activeCard+othersHtml;
+ }
+ function widgetSheetHtml(){
+  if(ruangAddId)return ruangSheetHtml();
+  const active=allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab);
+  const widgets=workspaceWidgets(workspaceState,active.id);
+  const focused=workspaceState.focus?.[active.id]||widgets[0];
+  const rows=widgets.map((id,i)=>{
+   const m=WIDGET_META[id]||{icon:'▢',title:id};
+   const icon=id==='grafik'?'<span class="ruang-sym-icon" aria-hidden="true">'+esc(ruangSymbolLabel().split('/')[0].slice(0,4))+'</span>':'<span class="ruang-w-icon" aria-hidden="true">'+esc(m.icon)+'</span>';
+   const main=icon+'<span class="ruang-w-text"><span class="ruang-w-name">'+esc(ruangWidgetName(id))+'</span><span class="ruang-w-sub">'+esc(m.title)+'</span></span>';
+   if(widgetSort)return '<div class="ruang-widget-row edit">'+main
+    +'<button type="button" class="ruang-mini" data-ruang="up:'+active.id+':'+id+'" aria-label="Naikkan '+esc(m.title)+'"'+(i===0?' disabled':'')+'>↑</button>'
+    +'<button type="button" class="ruang-mini" data-ruang="down:'+active.id+':'+id+'" aria-label="Turunkan '+esc(m.title)+'"'+(i===widgets.length-1?' disabled':'')+'>↓</button></div>';
+   return '<button type="button" class="ruang-widget-row'+(id===focused?' active':'')+'" data-ruang="open:'+active.id+':'+id+'">'+main+(id===focused?'<span class="ruang-check" aria-label="Aktif">✓</span>':'')+'</button>';
+  }).join('');
+  return '<div class="ruang-handle" aria-hidden="true"></div><div class="ruang-head"><strong>Widget</strong><span class="ruang-head-spacer"></span>'
+   +'<button type="button" class="ruang-sort-btn" data-ruang="wsort" aria-pressed="'+widgetSort+'">'+(widgetSort?'Selesai':'Urutkan')+'</button>'
+   +'<button type="button" class="ruang-icon-btn" data-ruang="close" aria-label="Tutup">×</button></div>'
+   +'<section class="ruang-card current"><div class="ruang-widgets">'+rows
+   +'<button type="button" class="ruang-widget-row ruang-add-row" data-ruang="addmenu:'+active.id+'"><span class="ruang-w-icon" aria-hidden="true">+</span><span class="ruang-w-text"><span class="ruang-w-name">Tambah widget</span></span></button>'
+   +'</div></section>';
  }
  function overflowSheetHtml(){
   const cs=currentChartSettings();
@@ -1294,6 +1315,9 @@ function installChartingShellV5(){
   sheet.classList.toggle('ruang-sheet',true);
   if(kind==='workspace'){
    sheet.innerHTML=ruangSheetHtml();
+  }else if(kind==='widget'){
+   widgetSort=false;ruangAddId=null;
+   sheet.innerHTML=widgetSheetHtml();
   }else if(kind==='overflow'){
    sheet.innerHTML=overflowSheetHtml();
   }else{
@@ -1344,7 +1368,7 @@ function installChartingShellV5(){
   const rb=e.target.closest?.('[data-ruang]');
   if(rb){
    const [act,wsId,arg]=rb.dataset.ruang.split(':');
-   const rerender=()=>{sheet.innerHTML=ruangSheetHtml()};
+   const rerender=()=>{sheet.innerHTML=sheetKind==='widget'?widgetSheetHtml():ruangSheetHtml()};
    const save=next=>{if(!next){toast('Tidak bisa dilakukan','error');return false}workspaceState=next;persistWorkspace();renderWorkspaceTabs();syncV5();return true};
    if(act==='close'){closeSheet();return}
    if(act==='back'){ruangAddId=null;rerender();return}
@@ -1369,6 +1393,7 @@ function installChartingShellV5(){
     return;
    }
    if(act==='sort'){ruangSort=!ruangSort;rerender();return}
+   if(act==='wsort'){widgetSort=!widgetSort;rerender();return}
    if(act==='wsup'||act==='wsdown'){if(save(moveWorkspace(workspaceState,wsId,act==='wsup'?-1:1)))rerender();return}
    if(act==='switch'){ruangSort=false;ruangEditId=null;const f=workspaceState.focus?.[wsId]||workspaceWidgets(workspaceState,wsId)[0];closeSheet();openWorkspaceWidget(wsId,f);return}
    if(act==='edit'){ruangEditId=ruangEditId===wsId?null:wsId;rerender();return}
@@ -1418,7 +1443,7 @@ function installChartingShellV5(){
   acts[act]?.();
  });
  bar.querySelector('#v5LayoutBtn').onclick=()=>toggleSheet('workspace');
- bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('workspace');
+ bar.querySelector('#v5WorkspaceBtn').onclick=()=>toggleSheet('widget');
  bar.querySelector('#v5PanelBtn').onclick=()=>{setBuySellVisible(getTradingDisplayPrefs().controls!=='buysell');syncV5()};
  // Nominal USD bilah trading (persist lokal); tap lingkaran tengah atur nominal.
  let tradeNominal=Number(localStorage.getItem('tradingwise-trade-nominal'))||0;
@@ -1459,8 +1484,9 @@ function installChartingShellV5(){
   if(count){const n=state.indicators?state.indicators.length:state.enabled.length;const hidden=$id('indicatorChips')?.classList.contains('ind-list-collapsed');count.textContent=(hidden?'∨ ':'∧ ')+n}
   document.querySelectorAll('#mobilePairWheel button').forEach(b=>{const t=b.textContent.trim();if(/^[A-Z]{6,7}$/.test(t))b.textContent=t.endsWith('USDT')?t.slice(0,-4)+'/USDT':t.slice(0,-3)+'/'+t.slice(-3)});
   const label=$id('v5WsLabel');
-  if(label)label.textContent=allWorkspaces(workspaceState).find(w=>w.id===workspaceState.tab)?.label||'Grafik';
-  const icon=$id('v5WsIcon');if(icon)icon.textContent=meta.icon||'•';const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
+  const focusedWidget=workspaceState.focus?.[workspaceState.tab]||workspaceWidgets(workspaceState,workspaceState.tab)[0]||'grafik';
+  if(label)label.textContent=WIDGET_META[focusedWidget]?.title||'Grafik';
+  const icon=$id('v5WsIcon');if(icon)icon.textContent=focusedWidget==='grafik'?(meta.icon||'•'):(WIDGET_META[focusedWidget]?.icon||'•');const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
   const tb=$id('v5TradeBar'),bilah=getTradingDisplayPrefs().controls==='buysell';
   if(tb){tb.classList.toggle('hidden',!bilah);
    const last=paperPrice(state.symbol),half=last?Math.max(last*0.00005,0.005):0;
