@@ -1083,8 +1083,8 @@ function installChartingShellV5(){
   if(next){workspaceState=next;persistWorkspace()}
   navClick('chart');applyWorkspace(wsId,{announce:false});syncV5();
   const panel=name=>setTimeout(()=>setRight(name),30);
-  if(widget==='grafik'){$('bottomPanel')?.classList.add('collapsed')}
-  else if(widget==='editor')setPanel('pine');
+  if(widget==='grafik'){$('bottomPanel')?.classList.add('collapsed');document.body.classList.remove('ide-full')}
+  else if(widget==='editor'){setPanel('pine');syncV5()}
   else if(widget==='tester')setPanel('tester');
   else if(widget==='trade'||widget==='order')setPanel('trade');
   else if(widget==='keuangan')symbolDetailModal();
@@ -1475,6 +1475,15 @@ function installChartingShellV5(){
  $id('v5TradeBuy').onclick=()=>confirmTrade('buy');
  bar.querySelector('#v5MenuBtn').onclick=()=>toggleSheet('menu');
  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+ // Geser tab widget: tab yang berhenti di snap tengah langsung aktif
+ // (debounce settle, bukan aktivasi beruntun saat scroll cepat).
+ let tabScrollTimer=null,tabProgrammaticUntil=0,tabScrollKeepLeft=null;
+ function centerWidgetTab(tabsEl,behavior='auto'){
+  const act=tabsEl.querySelector('.v5-widget-tab.active');if(!act)return;
+  tabProgrammaticUntil=Date.now()+450;
+  const c=act.getBoundingClientRect().left-tabsEl.getBoundingClientRect().left+tabsEl.scrollLeft+act.offsetWidth/2;
+  tabsEl.scrollTo({left:c-tabsEl.clientWidth/2,behavior});
+ }
  function syncV5(){
   const meta=sym(),display=meta.symbol||state.symbol;
   const title=$id('v5LegendTitle');
@@ -1486,12 +1495,39 @@ function installChartingShellV5(){
   const sic=$id('v5SymbolIcon');if(sic)sic.textContent=meta.icon||'•';
   // Tab widget bawah gaya Charting: deretan tab widget aktif bisa digeser,
   // tap pindah widget, tap tab aktif (chevron) membuka sheet Widget.
+  // IDE mobile full halaman: editor memenuhi layar, tidak terbagi chart.
+  const ideFull=window.matchMedia('(max-width:760px)').matches&&focusedWidget==='editor'&&!$('bottomPanel')?.classList.contains('collapsed');
+  document.body.classList.toggle('ide-full',ideFull);
+  if(ideFull){
+   const run=$id('runPine');if(run&&run.dataset.ideLabel!=='1'){run.dataset.ideLabel='1';run.textContent='Tambahkan ke grafik'}
+   const lab=document.querySelector('.editor-label');if(lab&&/untitled/i.test(lab.textContent))lab.textContent='Skrip belum disimpan';
+  }
   const tabsEl=$id('v5WidgetTabs');
   if(tabsEl){
    const widgets=workspaceWidgets(workspaceState,workspaceState.tab);
+   if(!tabsEl.dataset.scrollBound){
+    tabsEl.dataset.scrollBound='1';
+    tabsEl.addEventListener('scroll',()=>{
+     if(Date.now()<tabProgrammaticUntil)return;
+     clearTimeout(tabScrollTimer);
+     tabScrollTimer=setTimeout(()=>{
+      const center=tabsEl.scrollLeft+tabsEl.clientWidth/2;
+      let best=null,bestDist=Infinity;
+      tabsEl.querySelectorAll('[data-widget-tab]').forEach(b=>{
+       const bc=b.getBoundingClientRect().left-tabsEl.getBoundingClientRect().left+tabsEl.scrollLeft+b.offsetWidth/2;
+       const d=Math.abs(bc-center);
+       if(d<bestDist){bestDist=d;best=b}
+      });
+      const id=best?.dataset.widgetTab;
+      const cur=workspaceState.focus?.[workspaceState.tab]||workspaceWidgets(workspaceState,workspaceState.tab)[0];
+      if(id&&id!==cur){tabScrollKeepLeft=tabsEl.scrollLeft;openWorkspaceWidget(workspaceState.tab,id)}
+     },160);
+    },{passive:true});
+   }
    const sig=workspaceState.tab+'|'+widgets.join(',')+'|'+focusedWidget+'|'+(meta.icon||'');
    if(tabsEl.dataset.sig!==sig){
     tabsEl.dataset.sig=sig;
+    const keepLeft=tabScrollKeepLeft;tabScrollKeepLeft=null;
     tabsEl.innerHTML=widgets.map(id=>{const m=WIDGET_META[id]||{icon:'•',title:id};const active=id===focusedWidget;
      return '<button type="button" role="tab" aria-selected="'+active+'" class="v5-widget-tab'+(active?' active':'')+'" data-widget-tab="'+id+'"><span class="v5-ws-icon" aria-hidden="true">'+esc(id==='grafik'?(meta.icon||'•'):m.icon)+'</span><span>'+esc(m.title)+'</span>'+(active?'<svg class="v5-chev" aria-hidden="true"><use href="#i-chevron"/></svg>':'')+'</button>'}).join('');
     tabsEl.querySelectorAll('[data-widget-tab]').forEach(b=>b.onclick=()=>{
@@ -1499,7 +1535,8 @@ function installChartingShellV5(){
      if(id===(workspaceState.focus?.[workspaceState.tab]||widgets[0]))toggleSheet('widget');
      else openWorkspaceWidget(workspaceState.tab,id);
     });
-    tabsEl.querySelector('.v5-widget-tab.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(keepLeft!=null){tabsEl.scrollLeft=keepLeft;centerWidgetTab(tabsEl,'smooth')}
+    else centerWidgetTab(tabsEl);
    }
   }
   const tb=$id('v5TradeBar'),bilah=getTradingDisplayPrefs().controls==='buysell';
@@ -1972,7 +2009,7 @@ function installEvents(){
  $('hotlistRows').onclick=e=>{const row=e.target.closest('[data-hot-symbol]');if(row)openHotSymbol(row.dataset.hotSymbol)};$('hotlistRows').onkeydown=e=>{const row=e.target.closest('[data-hot-symbol]');if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openHotSymbol(row.dataset.hotSymbol)}};
  document.querySelectorAll('[data-notif-filter]').forEach(b=>b.onclick=()=>{notifFilter=b.dataset.notifFilter;renderNotifications()});$('notifReadAll').onclick=()=>{notifications.markAllRead();updateNotifBadge();renderNotifications()};$('notifClear').onclick=()=>{notifications.clear();updateNotifBadge();renderNotifications()};
  $('rightToggle').onclick=()=>{const sidebar=$('rightbar');sidebar.classList.toggle('shrunk');sidebar.classList.toggle('expanded',!sidebar.classList.contains('shrunk'));ui.setLayout('sidebarCollapsed',sidebar.classList.contains('shrunk'));syncRightToggle();if(!sidebar.classList.contains('shrunk')&&state.rightView==='hotlists')void loadHotlists()};$('rightMoreBtn').onclick=ui.watchlistSettings;
- document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));$('panelCollapse').onclick=()=>{const panel=$('bottomPanel');panel.classList.add('collapsed');ui.setLayout('panelCollapsed',true)};let resizing=null;$('panelResizer').addEventListener('pointerdown',e=>{if(e.button!==0)return;resizing={y:e.clientY,height:$('bottomPanel').getBoundingClientRect().height};$('panelResizer').setPointerCapture(e.pointerId);e.preventDefault()});$('panelResizer').addEventListener('pointermove',e=>{if(!resizing)return;const h=Math.max(100,Math.min(innerHeight-190,resizing.height+resizing.y-e.clientY));$('bottomPanel').style.height=h+'px';$('bottomPanel').classList.remove('collapsed');ui.setLayout('panelCollapsed',false)});$('panelResizer').addEventListener('pointerup',()=>resizing=null);$('panelResizer').addEventListener('pointercancel',()=>resizing=null);$('pineCode').value=state.pineCode;renderCodeLines();$('pineCode').oninput=()=>{state.pineCode=$('pineCode').value;renderCodeLines()};$('pineCode').onscroll=e=>{$('lineNumbers').style.transform=`translateY(-${e.target.scrollTop}px)`};$('pineCode').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target,pos=t.selectionStart;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');renderCodeLines()}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();executePine()}};$('runPine').onclick=executePine;$('savePineNew').onclick=saveScriptAsNew;renderEditorLabel();$('loadExample').onclick=()=>{$('pineCode').value=EXAMPLE;state.pineCode=EXAMPLE;state.editorTarget=null;renderEditorLabel();renderCodeLines();toast('Example script loaded')};$('exportPine').onclick=()=>download($('pineCode').value,`${state.symbol}-study.pine`);
+ document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));$('panelCollapse').onclick=()=>{const panel=$('bottomPanel');panel.classList.add('collapsed');ui.setLayout('panelCollapsed',true)};let resizing=null;$('panelResizer').addEventListener('pointerdown',e=>{if(e.button!==0)return;resizing={y:e.clientY,height:$('bottomPanel').getBoundingClientRect().height};$('panelResizer').setPointerCapture(e.pointerId);e.preventDefault()});$('panelResizer').addEventListener('pointermove',e=>{if(!resizing)return;const h=Math.max(100,Math.min(innerHeight-190,resizing.height+resizing.y-e.clientY));$('bottomPanel').style.height=h+'px';$('bottomPanel').classList.remove('collapsed');ui.setLayout('panelCollapsed',false)});$('panelResizer').addEventListener('pointerup',()=>resizing=null);$('panelResizer').addEventListener('pointercancel',()=>resizing=null);$('pineCode').value=state.pineCode;renderCodeLines();$('pineCode').oninput=()=>{state.pineCode=$('pineCode').value;renderCodeLines()};$('pineCode').onscroll=e=>{$('lineNumbers').style.transform=`translateY(-${e.target.scrollTop}px)`};$('pineCode').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target,pos=t.selectionStart;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');renderCodeLines()}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();executePine()}};$('runPine').onclick=executePine;const ideHist=c=>{const t=$('pineCode');t.focus({preventScroll:true});document.execCommand(c);state.pineCode=t.value;renderCodeLines()};$('ideUndo').onclick=()=>ideHist('undo');$('ideRedo').onclick=()=>ideHist('redo');$('savePineNew').onclick=saveScriptAsNew;renderEditorLabel();$('loadExample').onclick=()=>{$('pineCode').value=EXAMPLE;state.pineCode=EXAMPLE;state.editorTarget=null;renderEditorLabel();renderCodeLines();toast('Example script loaded')};$('exportPine').onclick=()=>download($('pineCode').value,`${state.symbol}-study.pine`);
  $('runBacktest').onclick=runBacktest;$('paperSubmit').onclick=paperOrder;
  $('paperOrderType').onchange=()=>{const pending=$('paperOrderType').value!=='market';$('paperPriceWrap').classList.toggle('hidden',!pending);if(pending&&!$('paperOrderPrice').value){const last=paperPrice(state.symbol);if(last)$('paperOrderPrice').value=last}};
  $('paperCloseAll').onclick=()=>{if(!state.paper.positions.length)return toast('Tidak ada posisi','');const last=paperPrice(state.symbol);if(!last)return toast('Harga belum tersedia','error');const closed=closeAllPositions(state.paper,state.symbol,last,{reason:'manual'});journalTradesLive(closed);paperChanged();renderJournal();tradeToast('Tutup semua: '+closed.length+' posisi ditutup','success')};

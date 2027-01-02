@@ -480,9 +480,9 @@ body.charting-v4 .cell-overflow .overflow-text-btn{justify-content:flex-start}
  body.charting-v5 .v5-layout-pill svg{width:19px;height:19px}
  body.charting-v5 .v5-chev{width:13px!important;height:13px!important;color:#9aa3b5}
  body.charting-v5 .v5-workspace-pill{flex:1;min-width:0;height:48px;border-radius:999px;background:#1d2230;border:1px solid #262c3b;color:#eef1f8;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:16px;font-weight:600;cursor:pointer;padding:0 14px}
- body.charting-v5 .v5-widget-tabs{flex:1;min-width:0;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+ body.charting-v5 .v5-widget-tabs{flex:1;min-width:0;display:flex;gap:8px;overflow-x:auto;padding-inline:max(0px,calc(50% - 72px));scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 body.charting-v5 .v5-widget-tabs::-webkit-scrollbar{display:none}
-body.charting-v5 .v5-widget-tab{flex:0 0 auto;scroll-snap-align:start;height:44px;border-radius:999px;background:transparent;border:1px solid transparent;color:#6e7688;display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:600;cursor:pointer;padding:0 14px;white-space:nowrap}
+body.charting-v5 .v5-widget-tab{flex:0 0 auto;scroll-snap-align:center;height:44px;border-radius:999px;background:transparent;border:1px solid transparent;color:#6e7688;display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:600;cursor:pointer;padding:0 14px;white-space:nowrap}
 body.charting-v5 .v5-widget-tab.active{background:#232936;border-color:#2c3345;color:#eef1f8}
 body.charting-v5 .v5-ws-icon{width:30px;height:30px;border-radius:8px;background:#14101f;color:#f5c518;display:grid;place-items:center;font-size:12px;font-weight:800;flex:0 0 auto}
  body.charting-v5 .v5-menu-dot{position:absolute;top:7px;right:9px;width:7px;height:7px;border-radius:50%;background:var(--cr-accent)}
@@ -779,3 +779,31 @@ body.charting-v4 .cell-toolbar .scan-ai-btn.on{background:#d8ccff;color:#171321}
 /* Sheet Widget (pill tengah): Urutkan pill + baris Tambah widget */
 .ruang-head .ruang-sort-btn{min-height:36px;padding:0 16px;border-radius:999px;background:#232838;font-size:14px}
 .ruang-add-row .ruang-w-name{font-size:15px}
+
+/* IDE mobile full halaman gaya Charting: editor memenuhi layar di atas
+   bar tab widget, bar aksi editor di bawah (Skrip belum disimpan /
+   Tambahkan ke grafik), chart tidak ikut terbagi. */
+@media (max-width:760px){
+ body.charting-v5.ide-full .bottom-panel{position:fixed!important;inset:0 0 60px 0!important;width:auto!important;height:auto!important;max-height:none!important;z-index:70;background:#0b0e14;border:0;display:flex;flex-direction:column}
+ body.charting-v5.ide-full .bottom-panel .panel-tabs,body.charting-v5.ide-full .bottom-panel #panelResizer{display:none!important}
+ body.charting-v5.ide-full #panePine{display:flex;flex-direction:column;flex:1;min-height:0}
+ body.charting-v5.ide-full .editor-wrap{order:1;flex:1;min-height:0;background:#0b0e14}
+ body.charting-v5.ide-full .editor-status{order:2}
+ body.charting-v5.ide-full #pineCode{font-size:12px;line-height:17px;padding:8px 10px}
+ body.charting-v5.ide-full .line-numbers{width:34px;min-width:34px;font-size:11px;line-height:17px;padding:8px 7px 8px 0}
+ body.charting-v5.ide-full .editor-status{height:20px;min-height:20px;font-size:10.5px;padding:0 10px}
+ body.charting-v5.ide-full .editor-toolbar{order:3;height:auto;min-height:52px;padding:7px 8px;gap:5px;border-top:1px solid #1b2130;border-bottom:0;background:#0d1017;overflow:hidden;flex-wrap:nowrap;align-items:center}
+ body.charting-v5.ide-full .editor-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;background:#1d2230;border:1px solid #262c3b;border-radius:999px;padding:0 10px;height:36px;line-height:36px;font-size:12px;font-weight:500;color:#d6dae3;white-space:nowrap}
+ body.charting-v5.ide-full .editor-toolbar .grow{display:none}
+ body.charting-v5.ide-full .editor-badge,body.charting-v5.ide-full #loadExample,body.charting-v5.ide-full #exportPine{display:none!important}
+ body.charting-v5.ide-full .ide-act{display:inline-flex!important;flex:0 0 auto;width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;background:#1d2230;border:1px solid #262c3b;color:#d6dae3;font-size:15px;align-items:center;justify-content:center}
+ body.charting-v5.ide-full #savePineNew{flex:0 0 auto;width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;background:#1d2230;border:1px solid #262c3b;color:transparent;overflow:hidden;position:relative}
+ body.charting-v5.ide-full #savePineNew:after{content:'▣';color:#d6dae3;font-size:15px;position:absolute;inset:0;display:grid;place-items:center}
+ body.charting-v5.ide-full #runPine{flex:0 0 auto;height:36px;min-height:36px;border-radius:999px;background:#d8ccff;color:#17122b;font-size:12px;font-weight:600;padding:0 11px;white-space:nowrap}
+ body.charting-v5.ide-full #runPine svg{display:none}
+ body.charting-v5.ide-full .v5-mobile-bar{position:relative;z-index:71}
+}
+
+@media (max-width:760px){body.charting-v5.ide-full #mobileChartToolbar{display:none!important}}
+
+.ide-act{display:none!important}
